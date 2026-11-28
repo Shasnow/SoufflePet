@@ -60,8 +60,7 @@ public sealed partial class ChatTools
 
     /// <summary>
     /// grep 核心：root 为目录时递归扫描，singleFile 非空时只搜该文件。
-    /// 结果按文件分组、组内按行号排列，单行内容与总条数都做截断；
-    /// 扫描文件数达到 <see cref="SearchMaxScannedFiles" /> 或取消请求时提前返回。
+    /// 结果按文件分组、组内按行号排列，单行内容与总条数都做截断；用户取消请求时提前返回。
     /// </summary>
     internal static string GrepIn(
         string root,
@@ -90,17 +89,11 @@ public sealed partial class ChatTools
         var groups = new List<GrepFileMatches>();
         var timedOut = false;
         var scanned = 0;
-        var scanLimitReached = false;
 
         IEnumerable<string> candidates = singleFile is null ? EnumerateSearchFiles(root) : [singleFile];
         foreach (var file in candidates)
         {
             if (cancellationToken.IsCancellationRequested) return "搜索已取消。";
-            if (scanned >= SearchMaxScannedFiles)
-            {
-                scanLimitReached = true;
-                break;
-            }
 
             scanned++;
             var info = new FileInfo(file);
@@ -150,7 +143,6 @@ public sealed partial class ChatTools
                     + (singleFile is null ? "，跳过 .git、node_modules 等目录与隐藏项）" : "）");
             }
             if (timedOut) empty += "\n…（正则匹配超时，请简化表达式）";
-            if (scanLimitReached) empty += $"\n…（已达 {SearchMaxScannedFiles} 个文件的上限，搜索提前停止，可用 path 缩小范围）";
             return empty;
         }
 
@@ -182,8 +174,6 @@ public sealed partial class ChatTools
         }
 
         if (timedOut) builder.Append("\n…（正则匹配超时，结果可能不完整）");
-        if (scanLimitReached)
-            builder.Append($"\n…（已扫描 {SearchMaxScannedFiles} 个文件后停止，结果可能不完整）");
         return builder.ToString();
     }
 
@@ -271,16 +261,10 @@ public sealed partial class ChatTools
         var matches = new List<(string Relative, DateTime Modified)>();
         var timedOut = false;
         var scanned = 0;
-        var scanLimitReached = false;
 
         foreach (var file in EnumerateAllFiles(root, includeIgnored))
         {
             if (cancellationToken.IsCancellationRequested) return "搜索已取消。";
-            if (scanned >= SearchMaxScannedFiles)
-            {
-                scanLimitReached = true;
-                break;
-            }
 
             scanned++;
             var relative = Path.GetRelativePath(root, file);
@@ -310,7 +294,6 @@ public sealed partial class ChatTools
             }
 
             if (timedOut) empty += "\n…（模式匹配超时，请简化模式）";
-            if (scanLimitReached) empty += $"\n…（已达 {SearchMaxScannedFiles} 个文件的上限，搜索提前停止，可用 path 缩小范围）";
             return empty;
         }
 
@@ -336,29 +319,19 @@ public sealed partial class ChatTools
         }
 
         if (timedOut) builder.Append("\n…（模式匹配超时，结果可能不完整）");
-        if (scanLimitReached)
-            builder.Append($"\n…（已扫描 {SearchMaxScannedFiles} 个文件后停止，结果可能不完整）");
         return builder.ToString();
     }
 
-    /// <summary>完整结果落盘后的一句回报：条数、是否因体积上限被截断、实际路径。</summary>
-    private static string DescribeSaved(string what, int total, ToolResultFile saved) =>
-        saved.Path is null
+    /// <summary>完整结果落盘后的一句回报：条数与实际路径；路径为空表示写入失败。</summary>
+    private static string DescribeSaved(string what, int total, string? savedPath) =>
+        savedPath is null
             ? $"\n…（{what}共 {total} 条，保存失败）"
-            : $"\n…（{what}共 {total} 条{(saved.Truncated ? $"，超过 {ToolResultMaxChars} 字符上限已截断" : "")}"
-                + $"，已保存到 {saved.Path}）";
-
-    /// <summary>落盘后的结果文件：路径为空表示写入失败，Truncated 表示内容超上限被截断。</summary>
-    private readonly record struct ToolResultFile(string? Path, bool Truncated)
-    {
-        public static ToolResultFile Failed => new(null, false);
-    }
+            : $"\n…（{what}共 {total} 条，已保存到 {savedPath}）";
 
     /// <summary>
     /// 把工具的完整结果写入会话目录下的 tool-results（无会话上下文时写临时目录），返回实际路径。
-    /// 内容超过 <see cref="ToolResultMaxChars" /> 时截断，避免一次宽泛搜索写出几百 MB。
     /// </summary>
-    private static ToolResultFile SaveToolResult(
+    private static string? SaveToolResult(
         string prefix,
         string content,
         string? resultDirectory = null)
@@ -372,14 +345,6 @@ public sealed partial class ChatTools
                 : Path.Combine(session, "tool-results");
         }
 
-        var originalLength = content.Length;
-        var truncated = originalLength > ToolResultMaxChars;
-        if (truncated)
-        {
-            content = content[..ToolResultMaxChars]
-                + $"\n…（其余内容已省略：完整结果共 {originalLength} 字符，本文件只保留前 {ToolResultMaxChars} 字符）";
-        }
-
         try
         {
             Directory.CreateDirectory(directory);
@@ -387,13 +352,13 @@ public sealed partial class ChatTools
                 directory,
                 $"{prefix}-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..8]}.txt");
             File.WriteAllText(file, content, Utf8NoBom);
-            return new ToolResultFile(file, truncated);
+            return file;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
             or NotSupportedException or ArgumentException)
         {
             Logger.Debug(ex, "save tool result failed directory={Directory}", directory);
-            return ToolResultFile.Failed;
+            return null;
         }
     }
 

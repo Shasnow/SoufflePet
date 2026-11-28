@@ -40,17 +40,11 @@ public sealed partial class ChatTools
     /// <summary>内容搜索时单个文件的大小上限：超过则不扫描，避免一次搜索读入过多内容。</summary>
     private const long SearchFileMaxBytes = 1L * 1024 * 1024;
 
-    /// <summary>一次搜索最多扫描的文件数：超过就提前停止，避免在大目录里长时间无响应。</summary>
-    private const int SearchMaxScannedFiles = 4000;
-
     /// <summary>grep 最多返回的匹配条数；超过时完整匹配列表写入文件。</summary>
     private const int GrepMaxResults = 250;
 
     /// <summary>glob 查找最多返回的条数；超过时前 100 条照常返回，完整列表写入文件。</summary>
     private const int GlobMaxResults = 100;
-
-    /// <summary>完整结果落盘时的字符上限：超出截断并在文件末尾注明，避免一次宽泛搜索写出超大文件。</summary>
-    private const int ToolResultMaxChars = 2 * 1024 * 1024;
 
     /// <summary>搜索时跳过这些目录（版本库与构建产物）；glob 可用 includeIgnored 绕过。</summary>
     private static readonly HashSet<string> SearchSkippedDirectories = new(StringComparer.OrdinalIgnoreCase)
