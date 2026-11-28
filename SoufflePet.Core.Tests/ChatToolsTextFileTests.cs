@@ -191,39 +191,77 @@ public sealed class ChatToolsTextFileTests : IDisposable
     }
 
     [Fact]
-    public void SearchTextFindsKeywordWithLineNumbers()
+    public void GrepFindsMatchesGroupedByFileWithLineNumbers()
     {
         File.WriteAllText(Path.Combine(_root, "a.txt"), "first\r\nneedle here\r\n", new UTF8Encoding(false));
         Directory.CreateDirectory(Path.Combine(_root, "sub"));
         File.WriteAllText(
             Path.Combine(_root, "sub", "b.cs"),
-            "class B { }\r\n// NEEDLE\r\n",
+            "class B { }\r\n// needle again\r\n",
             new UTF8Encoding(false));
 
-        var report = ChatTools.SearchText(_root, null, "needle", null, false, false, 50);
+        var report = ChatTools.GrepIn(_root, null, "needle", null, 250);
 
-        Assert.Contains("a.txt:2: needle here", report);
-        Assert.Contains(Path.Combine("sub", "b.cs") + ":2: // NEEDLE", report);
         Assert.Contains("找到 2 条匹配", report);
+        Assert.Contains("a.txt:", report);
+        Assert.Contains("2: needle here", report);
+        Assert.Contains(Path.Combine("sub", "b.cs") + ":", report);
+        Assert.Contains("2: // needle again", report);
     }
 
     [Fact]
-    public void SearchTextSupportsRegexGlobAndResultLimit()
+    public void GrepSupportsRegexIncludeGlobAndBraceExpansion()
     {
         File.WriteAllText(Path.Combine(_root, "one.cs"), "alpha\nbeta\n", new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(_root, "two.txt"), "alpha\n", new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(_root, "three.tsx"), "alpha\n", new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(_root, "four.js"), "alpha\n", new UTF8Encoding(false));
 
-        var report = ChatTools.SearchText(_root, null, "^alpha$", "*.cs", true, false, 10);
-        Assert.Contains("one.cs:1: alpha", report);
-        Assert.DoesNotContain("two.txt", report);
-        Assert.DoesNotContain("beta", report);
+        var cs = ChatTools.GrepIn(_root, null, "^alpha$", "*.cs", 250);
+        Assert.Contains("one.cs", cs);
+        Assert.DoesNotContain("two.txt", cs);
 
-        var limited = ChatTools.SearchText(_root, null, "a", null, false, false, 1);
-        Assert.Contains("已达到 1 条上限", limited);
+        var joined = ChatTools.GrepIn(_root, null, "^alp\\w+$", "*.{js,tsx}", 250);
+        Assert.Contains("three.tsx", joined);
+        Assert.Contains("four.js", joined);
+        Assert.DoesNotContain("two.txt", joined);
+        Assert.DoesNotContain("one.cs", joined);
     }
 
     [Fact]
-    public void FindFilesMatchesByNameAndPathAndRespectsLimit()
+    public void GrepLimitsResultsAndSavesCompleteList()
+    {
+        var content = string.Join('\n', Enumerable.Range(1, 300).Select(index => $"hit {index}"));
+        File.WriteAllText(Path.Combine(_root, "many.txt"), content, new UTF8Encoding(false));
+
+        var outputDirectory = Path.Combine(
+            Path.GetTempPath(), "soufflepet-grep-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var report = ChatTools.GrepIn(_root, null, "hit", null, 250, outputDirectory);
+
+            Assert.Contains("找到 300 条匹配", report);
+            Assert.Contains("返回前 250 条", report);
+            Assert.Contains("250: hit 250", report);
+            Assert.DoesNotContain("251: hit 251", report);
+
+            var saved = Assert.Single(Directory.GetFiles(outputDirectory));
+            Assert.Contains($"已保存到 {saved}", report);
+
+            var lines = File.ReadAllLines(saved);
+            Assert.Equal(301, lines.Length); // 文件头 + 300 条匹配
+            Assert.Equal("many.txt:", lines[0]);
+            Assert.Equal("1: hit 1", lines[1]);
+            Assert.Equal("300: hit 300", lines[^1]);
+        }
+        finally
+        {
+            if (Directory.Exists(outputDirectory)) Directory.Delete(outputDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void GlobMatchesByNameAndPathIncludingHiddenFiles()
     {
         Directory.CreateDirectory(Path.Combine(_root, "src", "deep"));
         File.WriteAllText(Path.Combine(_root, "a.cs"), "x", new UTF8Encoding(false));
@@ -231,19 +269,181 @@ public sealed class ChatToolsTextFileTests : IDisposable
         File.WriteAllText(Path.Combine(_root, "src", "c.cs"), "x", new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(_root, "src", "deep", "d.cs"), "x", new UTF8Encoding(false));
 
-        var byName = ChatTools.FindFilesIn(_root, null, "*.cs", 10);
+        var hidden = Path.Combine(_root, ".env");
+        File.WriteAllText(hidden, "x", new UTF8Encoding(false));
+        File.SetAttributes(hidden, FileAttributes.Hidden);
+
+        // 不含 / 的模式按文件名匹配任意深度
+        var byName = ChatTools.GlobIn(_root, "*.cs", 100);
         Assert.Contains("a.cs", byName);
         Assert.Contains(Path.Combine("src", "c.cs"), byName);
         Assert.Contains(Path.Combine("src", "deep", "d.cs"), byName);
         Assert.DoesNotContain("b.txt", byName);
 
-        var byPath = ChatTools.FindFilesIn(_root, null, "src/**/*.cs", 10);
+        // 含 / 的模式锚定相对路径，** 可跨目录（含零层目录）
+        var byPath = ChatTools.GlobIn(_root, "src/**/*.cs", 100);
+        Assert.Contains(Path.Combine("src", "c.cs"), byPath);
         Assert.Contains(Path.Combine("src", "deep", "d.cs"), byPath);
         Assert.DoesNotContain("a.cs", byPath);
-        Assert.DoesNotContain(Path.Combine("src", "c.cs"), byPath);
 
-        var limited = ChatTools.FindFilesIn(_root, null, "*.cs", 1);
-        Assert.Contains("已达到 1 个文件上限", limited);
+        // * 搜索整棵树，隐藏文件也要包含
+        var all = ChatTools.GlobIn(_root, "*", 100);
+        Assert.Contains(".env", all);
+        Assert.Contains("b.txt", all);
+        Assert.Contains(Path.Combine("src", "deep", "d.cs"), all);
+    }
+
+    [Fact]
+    public void GlobOrdersByModificationTimeAndSavesCompleteList()
+    {
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        for (var index = 0; index < 120; index++)
+        {
+            var file = Path.Combine(_root, $"f{index:D3}.txt");
+            File.WriteAllText(file, "x", new UTF8Encoding(false));
+            File.SetLastWriteTimeUtc(file, start.AddMinutes(index));
+        }
+
+        var outputDirectory = Path.Combine(
+            Path.GetTempPath(), "soufflepet-glob-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var report = ChatTools.GlobIn(_root, "*.txt", 100, outputDirectory);
+
+            Assert.Contains("找到 120 个文件", report);
+            Assert.Contains("f119.txt", report);
+            Assert.DoesNotContain("f000.txt", report);
+
+            var saved = Assert.Single(Directory.GetFiles(outputDirectory));
+            Assert.Contains($"已保存到 {saved}", report);
+
+            var lines = File.ReadAllLines(saved);
+            Assert.Equal(120, lines.Length);
+            Assert.Equal("f119.txt", lines[0]);
+            Assert.Equal("f000.txt", lines[^1]);
+        }
+        finally
+        {
+            if (Directory.Exists(outputDirectory)) Directory.Delete(outputDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void GrepIsCaseSensitiveUnlessInlineOption()
+    {
+        File.WriteAllText(Path.Combine(_root, "case.txt"), "Needle\nneedle\n", new UTF8Encoding(false));
+
+        var exact = ChatTools.GrepIn(_root, null, "needle", null, 250);
+        Assert.Contains("找到 1 条匹配", exact);
+        Assert.Contains("2: needle", exact);
+
+        var ignoreCase = ChatTools.GrepIn(_root, null, "(?i)needle", null, 250);
+        Assert.Contains("找到 2 条匹配", ignoreCase);
+    }
+
+    [Fact]
+    public void GrepKeepsPatternWhitespaceAndRejectsInvalidRegex()
+    {
+        File.WriteAllText(Path.Combine(_root, "indent.txt"), "    indented\nother\n", new UTF8Encoding(false));
+
+        // 模式不再 Trim：首尾空格是有意义的匹配条件
+        Assert.Contains("1:     indented", ChatTools.GrepIn(_root, null, "^    indented$", null, 250));
+
+        Assert.Contains("正则表达式无效", ChatTools.GrepIn(_root, null, "Console.WriteLine(", null, 250));
+    }
+
+    [Fact]
+    public void GrepSearchesSingleFileAndReportsScannedCount()
+    {
+        var file = Path.Combine(_root, "only.txt");
+        File.WriteAllText(file, "alpha\nbeta\n", new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(_root, "skipped.txt"), "alpha\n", new UTF8Encoding(false));
+
+        var single = ChatTools.GrepIn(_root, file, "beta", null, 250);
+        Assert.Contains("找到 1 条匹配", single);
+        Assert.Contains("only.txt:", single);
+        Assert.DoesNotContain("skipped.txt", single);
+
+        // 没有命中时回报扫描规模，避免模型把「没扫到」当成「不存在」
+        var none = ChatTools.GrepIn(_root, null, "nowhere", null, 250);
+        Assert.Contains("没有找到", none);
+        Assert.Contains("已扫描 2 个文件", none);
+    }
+
+    [Fact]
+    public void GrepHonorsMaxResultsButSavesEverything()
+    {
+        File.WriteAllText(
+            Path.Combine(_root, "small.txt"),
+            string.Join('\n', Enumerable.Range(1, 5).Select(index => $"hit {index}")),
+            new UTF8Encoding(false));
+
+        var outputDirectory = Path.Combine(
+            Path.GetTempPath(), "soufflepet-grep-limit", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var report = ChatTools.GrepIn(_root, null, "hit", null, 1, outputDirectory);
+
+            Assert.Contains("返回前 1 条", report);
+            Assert.Contains("1: hit 1", report);
+            Assert.DoesNotContain("2: hit 2", report);
+
+            var saved = Assert.Single(Directory.GetFiles(outputDirectory));
+            Assert.Equal(6, File.ReadAllLines(saved).Length); // 文件头 + 5 条匹配
+        }
+        finally
+        {
+            if (Directory.Exists(outputDirectory)) Directory.Delete(outputDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void GrepAndGlobStopWhenCancelled()
+    {
+        File.WriteAllText(Path.Combine(_root, "a.txt"), "x", new UTF8Encoding(false));
+        using var source = new CancellationTokenSource();
+        source.Cancel();
+
+        Assert.Equal("搜索已取消。", ChatTools.GrepIn(_root, null, "x", null, 250, cancellationToken: source.Token));
+        Assert.Equal("搜索已取消。", ChatTools.GlobIn(_root, "*.txt", 100, cancellationToken: source.Token));
+    }
+
+    [Fact]
+    public void GlobSkipsIgnoredDirectoriesUnlessAsked()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "node_modules", "dep"));
+        File.WriteAllText(Path.Combine(_root, "app.js"), "x", new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(_root, "node_modules", "dep", "index.js"), "x", new UTF8Encoding(false));
+
+        var skipped = ChatTools.GlobIn(_root, "*.js", 100);
+        Assert.Contains("app.js", skipped);
+        Assert.DoesNotContain("index.js", skipped);
+
+        var included = ChatTools.GlobIn(_root, "*.js", 100, includeIgnored: true);
+        Assert.Contains(Path.Combine("node_modules", "dep", "index.js"), included);
+    }
+
+    [Fact]
+    public void GlobSupportsBraceExpansionInPattern()
+    {
+        File.WriteAllText(Path.Combine(_root, "a.tsx"), "x", new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(_root, "b.js"), "x", new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(_root, "c.css"), "x", new UTF8Encoding(false));
+
+        var report = ChatTools.GlobIn(_root, "*.{tsx,js}", 100);
+        Assert.Contains("a.tsx", report);
+        Assert.Contains("b.js", report);
+        Assert.DoesNotContain("c.css", report);
+
+        // 嵌套花括号：按最内层优先展开
+        var nested = ChatTools.GlobIn(_root, "*.{css,{tsx,js}}", 100);
+        Assert.Contains("a.tsx", nested);
+        Assert.Contains("b.js", nested);
+        Assert.Contains("c.css", nested);
+
+        var none = ChatTools.GlobIn(_root, "*.nope", 100);
+        Assert.Contains("没有找到", none);
+        Assert.Contains("已扫描 3 个文件", none);
     }
 
     private static bool HasUtf8Bom(byte[] bytes) =>

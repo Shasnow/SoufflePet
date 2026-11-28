@@ -142,7 +142,7 @@ public sealed class ChatMemory
         LoadSummary();
     }
 
-    /// <summary>会话目录：conversation.jsonl / window.json / diffs / backups 都在这里。</summary>
+    /// <summary>会话目录：conversation.jsonl / window.json / summary.md / diffs / backups / tool-results 都在这里。</summary>
     public string SessionDirectory => _root;
 
     /// <summary>会话目录；首次写入时才真正创建（草稿会话保持在纯内存状态）。</summary>
@@ -160,7 +160,7 @@ public sealed class ChatMemory
 
     /// <summary>
     /// 会话换工作区时把落盘目录一起搬走（会话按工作区分组存放）。
-    /// 已写过的 conversation.jsonl / window.json 随之移动，之后继续写新位置。
+    /// 已写过的 conversation.jsonl / window.json 与 diffs / backups / tool-results 随之移动，之后继续写新位置。
     /// </summary>
     public void Rebase(string root)
     {
@@ -187,6 +187,9 @@ public sealed class ChatMemory
                 MoveFileIfExists(_summaryPath, Path.Combine(target, "summary.md"));
                 MoveDirectoryIfExists(Path.Combine(source, "diffs"), Path.Combine(target, "diffs"));
                 MoveDirectoryIfExists(Path.Combine(source, "backups"), Path.Combine(target, "backups"));
+                MoveDirectoryIfExists(
+                    Path.Combine(source, "tool-results"),
+                    Path.Combine(target, "tool-results"));
 
                 // 旧目录空了就顺手删掉，避免工作区切换留下空壳
                 if (Directory.Exists(source) && !Directory.EnumerateFileSystemEntries(source).Any())

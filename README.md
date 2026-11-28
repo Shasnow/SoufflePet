@@ -83,6 +83,9 @@
 | `list_plugins` / `reload_plugins` | 列出插件的 id、版本、启用状态与工具 / 重新扫描插件目录（不重载已加载插件） |
 | `set_plugin_enabled` | 启用或停用插件，工具在下一轮对话生效；直接执行，不走审批 |
 | `get_statistics` | 查询运行统计（陪伴时长、token 用量等），不传参返回全部、传名称返回单项 |
+| `read_file` / `show_file` | 读取文件内容（文本 / 图片 / 音频，按行分页） / 在聊天界面展示文件 |
+| `grep` | 用 .NET 正则搜索文件内容，按文件分组返回「行号: 行内容」；默认跳过 `.git`、`node_modules` 等目录与隐藏文件，命中最多 250 条，更多时把完整列表写入会话目录 `tool-results/` 并回报路径 |
+| `glob` | 按 glob 模式（支持 `**`、`?`、`{a,b}`）查找文件，按修改时间倒序返回最多 100 个路径；包含隐藏文件、默认跳过 `.git` / `node_modules` 等目录（`includeIgnored` 可打开），更多时同样落盘 |
 | `list_platform_conversations` | 列出所有消息平台当前已知的会话（群聊 / 私聊）及其会话 id，供 `get_platform_messages` / `send_platform_message` 使用 |
 
 窗口列表、截屏与键鼠操作由内置 `computer-use` 插件提供，浏览器操作由 `browser-use` 插件提供（见下文「插件」）。
@@ -178,6 +181,7 @@
 - `<workspace-group>/<id>/conversation.jsonl`：该会话每轮问答与工具调用记录（启动时据此重建请求上下文）；编辑工具的 diff 只记文件名引用，完整 hunk 不进 JSONL
 - `<workspace-group>/<id>/diffs/<id>.json`：编辑工具产生的完整行级差异，按需加载，避免会话文件随编辑次数膨胀
 - `<workspace-group>/<id>/backups/<文件名>.<hash>.bak`：编辑工具覆盖文件前的旧版本（同一文件只保留最近一份），随会话目录一起进入 `.deleted`
+- `<workspace-group>/<id>/tool-results/<工具>-<时间>-<随机>.txt`：`grep` / `glob` 超出返回上限时落盘的完整结果（单个文件超过 2 MB 会截断并在末尾注明），切换工作区时随会话目录一起搬迁
 - `<workspace-group>/<id>/window.json`：该会话上次请求实际使用的历史窗口轮数（重启后按同一窗口恢复，第一次请求才能继续命中服务端前缀缓存）
 - `<workspace-group>/<id>/summary.md`：上下文压缩出的摘要正文（纯 Markdown，可直接打开查看/编辑），重启后据此把它包进 `<conversation_summary>` 挂回请求历史开头
 - `memory.json`：模型通过 `remember` 写入的事实（称呼、喜好、常用路径等），所有会话共享，位于 `~/.souffle/memory.json`

@@ -490,6 +490,10 @@ type ChatOp =
     index.json                       # 会话索引
     <workspace-group>\<id>\conversation.jsonl
     <workspace-group>\<id>\window.json
+    <workspace-group>\<id>\summary.md
+    <workspace-group>\<id>\diffs\<id>.json
+    <workspace-group>\<id>\backups\<文件名>.<hash>.bak
+    <workspace-group>\<id>\tool-results\<工具>-<时间>-<随机>.txt
     .deleted\<id>-<timestamp>\
     <workspace-group>\workspace.txt  # 分组对应的工作区全路径（重建索引用）
   memory.json                        # 全局长期记忆（所有会话共享）
@@ -598,3 +602,4 @@ type ChatOp =
 27. 编辑工具保留原文件编码：读取时记录 BOM 与实际编码（UTF-8 / UTF-16 / UTF-32），写回沿用；无 BOM 只接受 UTF-8。Diff 卡片默认收起，只显示文件头与 `+N −M`，点击后才渲染 hunk 行，避免长会话里堆出大量 DOM。
 28. 写文件改为「同目录临时文件 + `File.Replace`」原子替换，`write_file` / `edit_file` 覆盖已有文件前把旧版本备份到会话目录 `backups/`（同一路径只保留最近一份），删除会话时随目录进入 `.deleted`；工具结果会带回备份路径。
 29. 上下文压缩成功后会话自己再插一条 `summary` 气泡：`text` 是模型写出的摘要正文（Markdown，界面按正文渲染，不是对话正文），`expanded` 默认 true 可折叠，标题固定为「上下文摘要」。它与通知气泡一样只进内存、不落盘（摘要本体另外写进 `summary.md`，重启后挂回请求历史）。顺序为「正在压缩上下文…」→ `summary` → 命令结果气泡；命令结果气泡里的 `已压缩上下文：保留最近 N 轮原文…` 仍由 `/compact` 自己给。
+30. 文件搜索拆成 `grep`（.NET 正则搜内容）与 `glob`（按 glob 找文件）两个工具：`grep` 跳过隐藏项与 `.git` / `node_modules` 等目录，`glob` 包含隐藏文件但默认跳过同样的目录（`includeIgnored` 可打开），两者都支持 `{a,b}` 花括号；都有 4000 个文件的扫描上限并响应取消；命中超出返回上限时把完整结果写到会话目录 `tool-results/`（单文件 2 MB 封顶）并回报路径，切换工作区时随之搬迁。

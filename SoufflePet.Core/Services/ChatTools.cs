@@ -40,18 +40,19 @@ public sealed partial class ChatTools
     /// <summary>内容搜索时单个文件的大小上限：超过则不扫描，避免一次搜索读入过多内容。</summary>
     private const long SearchFileMaxBytes = 1L * 1024 * 1024;
 
-    /// <summary>内容搜索默认返回条数与上限。</summary>
-    private const int SearchDefaultMaxResults = 60;
-    private const int SearchMaxResults = 300;
+    /// <summary>一次搜索最多扫描的文件数：超过就提前停止，避免在大目录里长时间无响应。</summary>
+    private const int SearchMaxScannedFiles = 4000;
 
-    /// <summary>文件名查找默认返回条数与上限。</summary>
-    private const int FindFilesDefaultMaxResults = 100;
-    private const int FindFilesMaxResults = 300;
+    /// <summary>grep 最多返回的匹配条数；超过时完整匹配列表写入文件。</summary>
+    private const int GrepMaxResults = 250;
 
-    /// <summary>内容搜索最多扫描的文件数，防止在超大目录里长时间运行。</summary>
-    private const int SearchMaxFiles = 4000;
+    /// <summary>glob 查找最多返回的条数；超过时前 100 条照常返回，完整列表写入文件。</summary>
+    private const int GlobMaxResults = 100;
 
-    /// <summary>搜索时跳过这些目录（版本库与构建产物）。</summary>
+    /// <summary>完整结果落盘时的字符上限：超出截断并在文件末尾注明，避免一次宽泛搜索写出超大文件。</summary>
+    private const int ToolResultMaxChars = 2 * 1024 * 1024;
+
+    /// <summary>搜索时跳过这些目录（版本库与构建产物）；glob 可用 includeIgnored 绕过。</summary>
     private static readonly HashSet<string> SearchSkippedDirectories = new(StringComparer.OrdinalIgnoreCase)
     {
         ".git", ".svn", ".hg", "node_modules", "bin", "obj", ".vs", ".idea", "dist", "build", "coverage"
@@ -257,7 +258,7 @@ public sealed partial class ChatTools
             AIFunctionFactory.Create(
                 ShowFile,
                 "show_file",
-                "向用户展示文件"),
+                "在聊天界面展示文件"),
             AIFunctionFactory.Create(
                 WriteFile,
                 "write_file",
@@ -267,13 +268,17 @@ public sealed partial class ChatTools
                 "edit_file",
                 "编辑文本文件：把一段旧文本替换成新文本；返回改动摘要"),
             AIFunctionFactory.Create(
-                SearchFiles,
-                "search_files",
-                "在文件内容里查找关键词或正则，返回文件、行号与匹配行"),
+                Grep,
+                "grep",
+                "用 .NET 正则搜索文件内容，按文件分组返回匹配行与行号；区分大小写，忽略大小写请写 (?i) 前缀，"
+                + "默认跳过 .git、node_modules 等目录与隐藏文件；"
+                + "最多 250 条，更多时给出完整匹配列表的保存路径"),
             AIFunctionFactory.Create(
-                FindFiles,
-                "find_files",
-                "按文件名/相对路径通配符查找文件，返回相对路径列表"),
+                Glob,
+                "glob",
+                "按 glob 模式查找文件（不含目录），包含隐藏文件、默认跳过 .git / node_modules 等目录"
+                + "（includeIgnored 为 true 时连它们一起搜）；"
+                + "按修改时间倒序返回最多 100 个路径，更多时保留前 100 个并给出完整列表的保存路径"),
             AIFunctionFactory.Create(
                 ListScheduledTasks,
                 "list_scheduled_tasks",
@@ -303,6 +308,9 @@ public sealed partial class ChatTools
 
     /// <summary>本地工具名：插件工具与之重名时由插件服务自动加前缀。</summary>
     private IReadOnlyCollection<string> LocalToolNames { get; }
+
+    /// <summary>内置工具名（仅供测试核对气泡标题规则，名字是手写字符串，没有编译期保护）。</summary>
+    internal IReadOnlyCollection<string> BuiltInToolNames => LocalToolNames;
 
     /// <summary>
     /// 本次请求可用的全部工具：本地工具 + 已启用插件的工具 + 已连接 MCP 服务器的工具（首次调用时连接）。
