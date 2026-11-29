@@ -53,6 +53,7 @@ public static class ToolDisplay
         return name switch
         {
             "web_search" => Compose("搜索", ReadString(root, "query")),
+            "web_fetch" => Compose("抓取网页", ReadString(root, "url")),
             "get_expressions" => "列出表情",
             "get_current_expression" => "查看当前表情",
             "set_expression" => ReadString(root, "name") is { Length: > 0 } expression

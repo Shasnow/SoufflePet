@@ -19,6 +19,7 @@ public sealed class ToolDisplayTests
     [InlineData("read_file", "{\"path\":\"C:\\\\tmp\\\\a.txt\"}", "读取 · a.txt")]
     [InlineData("read_file", "{\"path\":\"@D:/work/b.cs\"}", "读取 · b.cs")]
     [InlineData("web_search", "{\"query\":\"Avalonia 12\"}", "搜索 · Avalonia 12")]
+    [InlineData("web_fetch", "{\"url\":\"https://example.com/page\"}", "抓取网页 · https://example.com/page")]
     [InlineData("set_expression", "{\"name\":\"开心\"}", "切换表情 · 开心")]
     [InlineData("set_expression", "{\"name\":\"\"}", "恢复默认表情")]
     [InlineData("ask_user", "{\"questions\":[{\"question\":\"选哪个\"}]}", "提问 · 选哪个")]

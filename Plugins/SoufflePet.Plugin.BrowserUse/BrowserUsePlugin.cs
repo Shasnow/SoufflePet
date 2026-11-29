@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.AI;
@@ -15,14 +16,17 @@ namespace SoufflePet.Plugins.BrowserUse;
 
 /// <summary>
 /// 浏览器操作插件：自带浏览器窗口（Avalonia + WebView2），向模型提供打开网页、读取页面、
-/// 点击、输入、按键、滚动、后退、关闭与截图九个工具，全部由插件自身实现。
+/// 点击、输入、按键、滚动、后退、关闭、截图与网页抓取十个工具，全部由插件自身实现。
 /// </summary>
 public sealed class BrowserUsePlugin : PluginBase
 {
     private readonly BrowserHost _browser = new();
+    private WebFetcher? _fetcher;
 
     protected override void OnToolsBuilding(ICollection<AIFunction> tools)
     {
+        // 正文超长时的完整 Markdown 落在插件数据目录 web-fetch 下
+        _fetcher ??= new WebFetcher(Path.Combine(Context.DataDirectory, "web-fetch"));
         tools.Add(AIFunctionFactory.Create(
             BrowserOpen,
             "browser_open",
@@ -59,6 +63,11 @@ public sealed class BrowserUsePlugin : PluginBase
             BrowserScreenshot,
             "browser_screenshot",
             "截取浏览器窗口画面。"));
+        tools.Add(AIFunctionFactory.Create(
+            WebFetch,
+            "web_fetch",
+            "抓取网页内容：用隐藏浏览器执行 JavaScript 后转成 Markdown，支持自定义请求头与超时；"
+            + "超长时完整结果保存到本地并在 JSON 的 savedPath 中返回路径"));
 
         Context.Logger.LogInformation("已就绪，共 {Count} 个工具", tools.Count);
     }
@@ -68,6 +77,7 @@ public sealed class BrowserUsePlugin : PluginBase
     {
         try
         {
+            _fetcher?.Dispose();
             await _browser.DisposeAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -147,4 +157,17 @@ public sealed class BrowserUsePlugin : PluginBase
             new DataContent(shot.Image, shot.MediaType)
         ];
     }
+
+    /// <summary>抓取网页：HTTP 拿状态码与类型，HTML 交给隐藏的 WebView2 执行 JS 后取回完整 DOM。</summary>
+    private Task<string> WebFetch(
+        [Description("要抓取的网页 URL，必须是 http/https 完整地址")]
+        string url,
+        [Description("等待页面加载与 JavaScript 渲染完成的超时秒数，默认 30，范围 1-120")]
+        int? timeoutSeconds = null,
+        [Description("附加请求头，键值对对象，例如 {\"Authorization\":\"Bearer xxx\",\"Accept-Language\":\"zh-CN\"}；"
+                     + "留空使用默认值。只作用于该页面的同站请求")]
+        Dictionary<string, string>? headers = null,
+        CancellationToken cancellationToken = default)
+        => (_fetcher ?? throw new InvalidOperationException("网页抓取尚未初始化。"))
+            .FetchAsync(url, timeoutSeconds, headers, cancellationToken);
 }
