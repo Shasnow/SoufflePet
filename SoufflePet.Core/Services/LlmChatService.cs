@@ -180,7 +180,7 @@ public sealed class LlmChatService(
     /// <summary>
     /// 拼装系统提示词。缓存友好：系统提示词处在整个请求的最前面，任何一处变化都会让服务端的
     /// 前缀缓存从变化处起全部失效。因此各块按「变化频率从低到高」排列——
-    /// 人设 → 工作区（AGENTS.md）→ 技能清单 → 子代理 → 上下文摘要 → 消息平台 → 用户档案；
+    /// 人设 → 工作区（AGENTS.md）→ 技能清单 → 子代理 → 消息平台 → 用户档案；
     /// 随每轮提问变化的「当前时间」不写进系统提示词，改由 ChatSession 追加到本轮用户消息末尾
     /// 并随消息进入历史，让「系统提示词 + 历史对话」这段前缀逐字节稳定，后续提问可以持续命中缓存。
     /// 调整顺序前请先读这段注释。
@@ -197,24 +197,12 @@ public sealed class LlmChatService(
         skills.BuildCatalog(systemPrompt);
         // 子代理用法：静态说明，告诉模型何时创建子代理以及三个工具怎么配合
         BuildSubagentBlock(systemPrompt);
-        // 上下文摘要说明：静态文本，解释历史里 <conversation_summary> 的含义
-        BuildContextSummaryBlock(systemPrompt);
         // 消息平台：只有真的接入了平台才注入使用说明，没有平台时提示词里不出现这类内容
         BuildPlatformBlock(systemPrompt);
         // 长期记忆里的用户档案：只在 remember / forget 后变化，放在系统提示词最末位，尽量少影响前缀
         memory.BuildProfileBlock(systemPrompt);
 
         return systemPrompt.ToString();
-    }
-
-    /// <summary>上下文摘要说明：静态块，告诉模型历史里的摘要不是新的用户请求。</summary>
-    private static void BuildContextSummaryBlock(StringBuilder builder)
-    {
-        builder.AppendLine();
-        builder.AppendLine("## 上下文摘要");
-        builder.AppendLine();
-        builder.AppendLine("历史里若出现 `<conversation_summary>…</conversation_summary>`，它是此前对话被压缩后的要点摘要，" +
-                           "不是用户的新请求；请把它当作已知背景继续对话，不要向用户复述这段摘要。");
     }
 
     /// <summary>估算系统提示词 + 工具定义 + 历史的 token 数，供 <c>ChatSession</c> 判断上下文水位。</summary>

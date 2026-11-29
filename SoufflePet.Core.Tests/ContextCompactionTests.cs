@@ -136,6 +136,9 @@ public sealed class ContextCompactionTests
         Assert.Equal(3, result.Count);
         Assert.Equal(ChatRole.Assistant, result[0].Role);
         Assert.Equal(ChatRole.User, result[1].Role);
+        Assert.StartsWith("<system_reminder>", result[1].Text);
+        Assert.True(
+            result[1].Text.IndexOf("<system_reminder>") < result[1].Text.IndexOf("<conversation_summary>"));
         Assert.Contains("<conversation_summary>摘要</conversation_summary>", result[1].Text);
         Assert.Contains("原问题", result[1].Text);
         Assert.Equal("原回答", result[2].Text);
@@ -150,6 +153,9 @@ public sealed class ContextCompactionTests
 
         Assert.Equal(2, result.Count);
         Assert.Equal(ChatRole.User, result[0].Role);
+        Assert.StartsWith("<system_reminder>", result[0].Text);
+        Assert.True(
+            result[0].Text.IndexOf("<system_reminder>") < result[0].Text.IndexOf("<conversation_summary>"));
         Assert.Contains("摘要", result[0].Text);
         Assert.Equal("只有助手消息", result[1].Text);
     }

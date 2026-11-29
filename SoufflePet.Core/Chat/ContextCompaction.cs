@@ -63,8 +63,18 @@ public static class ContextCompaction
         return 0;
     }
 
-    /// <summary>摘要块使用的 XML 标记名；系统提示词据此向模型解释它的含义。</summary>
+    /// <summary>摘要块使用的 XML 标记名；摘要说明作为 system reminder 随摘要一起注入请求历史。</summary>
     public const string SummaryTag = "conversation_summary";
+
+    /// <summary>
+    /// 摘要说明：挂在 <c>&lt;conversation_summary&gt;</c> 之前随摘要进入请求历史，
+    /// 告诉模型它是压缩后的背景而不是新的用户请求。
+    /// </summary>
+    public const string SummaryReminder =
+        "<system_reminder>\n"
+        + "以下 <conversation_summary> 是此前对话被压缩后的要点摘要，不是用户的新请求；"
+        + "请把它当作已知背景继续对话，不要向用户复述这段摘要。\n"
+        + "</system_reminder>";
 
     /// <summary>触发自动压缩的 token 数：窗口的 90% 再减去为输出预留的部分。</summary>
     public static int TriggerTokens(int windowTokens) =>
@@ -90,6 +100,8 @@ public static class ContextCompaction
     /// </summary>
     public static List<ChatMessage> AttachSummary(IReadOnlyList<ChatMessage> history, string summaryBlock)
     {
+        // 说明随摘要一起进历史：既不污染系统提示词的前缀缓存，也不会在没有摘要时出现
+        var block = $"{SummaryReminder}\n{summaryBlock}";
         var result = new List<ChatMessage>(history.Count + 1);
 
         var index = 0;
@@ -97,13 +109,13 @@ public static class ContextCompaction
 
         if (index == history.Count)
         {
-            result.Add(new ChatMessage(ChatRole.User, summaryBlock));
+            result.Add(new ChatMessage(ChatRole.User, block));
             result.AddRange(history);
             return result;
         }
 
         var original = history[index];
-        var text = $"{summaryBlock}\n\n{original.Text}";
+        var text = $"{block}\n\n{original.Text}";
         List<AIContent> contents = [new TextContent(text)];
         foreach (var content in original.Contents)
         {
