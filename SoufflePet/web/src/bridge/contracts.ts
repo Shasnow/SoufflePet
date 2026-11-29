@@ -300,7 +300,7 @@ export interface PluginDto {
   hasConfig: boolean
 }
 
-export type TaskKind = 'once' | 'daily' | 'weekly' | 'interval'
+export type TaskKind = 'once' | 'daily' | 'weekly' | 'monthly' | 'interval'
 
 export interface TaskDto {
   id: string
@@ -311,6 +311,7 @@ export interface TaskDto {
   onceDate?: string
   timeOfDay?: string
   weekdays: number[]
+  dayOfMonth: number
   intervalMinutes: number
   completed: boolean
   nextRunAt?: string
@@ -328,6 +329,7 @@ export interface TaskInputDto {
   onceDate?: string
   timeOfDay?: string
   weekdays: number[]
+  dayOfMonth: number
   intervalMinutes: number
   workspacePath?: string
   modelKey?: string

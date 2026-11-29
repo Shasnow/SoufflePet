@@ -21,6 +21,9 @@ public enum ScheduledTaskKind
     /// <summary>每周定时：在选中的星期几的指定时刻触发。</summary>
     Weekly,
 
+    /// <summary>每月定时：在每月的指定日期触发；当月没有该日期时按当月最后一天。</summary>
+    Monthly,
+
     /// <summary>自定义间隔：每隔固定分钟数触发一次。</summary>
     Interval
 }
@@ -95,6 +98,14 @@ public partial class ScheduledTask : ObservableObject
     [NotifyPropertyChangedFor(nameof(ScheduleText))]
     public partial List<DayOfWeek> Weekdays { get; set; } = [];
 
+    /// <summary>每月定时的触发日期（1-31）；当月没有该日期时按当月最后一天处理。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ScheduleText))]
+    public partial int DayOfMonth { get; set; } = 1;
+
+    /// <summary>每月日期变化时清空下次触发时间，让调度器按新日期重新计算。</summary>
+    partial void OnDayOfMonthChanged(int value) => NextRunAt = null;
+
     /// <summary>自定义间隔的分钟数。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ScheduleText))]
@@ -136,6 +147,8 @@ public partial class ScheduledTask : ObservableObject
 
     [JsonIgnore] public bool IsWeekly => Kind == ScheduledTaskKind.Weekly;
 
+    [JsonIgnore] public bool IsMonthly => Kind == ScheduledTaskKind.Monthly;
+
     [JsonIgnore] public bool IsInterval => Kind == ScheduledTaskKind.Interval;
 
     /// <summary>任务内容是否为空（列表里据此决定是否显示预览行）。</summary>
@@ -163,6 +176,7 @@ public partial class ScheduledTask : ObservableObject
         ScheduledTaskKind.Weekly => Weekdays.Count == 0
             ? $"每周 {FormatTime(TimeOfDay)}（未选星期，按每天）"
             : $"每周 {string.Join("", Weekdays.OrderBy(d => ((int)d + 6) % 7).Select(WeekdayLabel))} {FormatTime(TimeOfDay)}",
+        ScheduledTaskKind.Monthly => $"每月 {Math.Clamp(DayOfMonth, 1, 31)} 日 {FormatTime(TimeOfDay)}",
         ScheduledTaskKind.Interval => $"每 {Math.Max(1, IntervalMinutes)} 分钟",
         _ => string.Empty
     };

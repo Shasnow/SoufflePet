@@ -228,6 +228,41 @@ public sealed class ScheduledTaskTests
     }
 
     [Fact]
+    public void ComputesNextMonthly()
+    {
+        var task = new ScheduledTask
+        {
+            Kind = ScheduledTaskKind.Monthly,
+            DayOfMonth = 15,
+            TimeOfDay = new TimeSpan(9, 0, 0),
+        };
+        Assert.Equal(new DateTime(2026, 11, 15, 9, 0, 0), ScheduledTaskService.ComputeNext(task, Reference));
+        Assert.Equal(new DateTime(2026, 12, 15, 9, 0, 0),
+            ScheduledTaskService.ComputeNext(task, new DateTime(2026, 11, 15, 10, 0, 0)));
+    }
+
+    [Fact]
+    public void MonthlyFallsBackToLastDayOfShortMonth()
+    {
+        var task = new ScheduledTask
+        {
+            Kind = ScheduledTaskKind.Monthly,
+            DayOfMonth = 31,
+            TimeOfDay = new TimeSpan(9, 0, 0),
+        };
+
+        // 2026-02 只有 28 天：按当月最后一天触发
+        Assert.Equal(new DateTime(2026, 2, 28, 9, 0, 0),
+            ScheduledTaskService.ComputeNext(task, new DateTime(2026, 2, 1, 0, 0, 0)));
+        // 当月最后一天已过，下个月恢复到 31 号
+        Assert.Equal(new DateTime(2026, 3, 31, 9, 0, 0),
+            ScheduledTaskService.ComputeNext(task, new DateTime(2026, 2, 28, 10, 0, 0)));
+        // 闰年 2 月按 29 号
+        Assert.Equal(new DateTime(2028, 2, 29, 9, 0, 0),
+            ScheduledTaskService.ComputeNext(task, new DateTime(2028, 2, 1, 0, 0, 0)));
+    }
+
+    [Fact]
     public void ComputesNextIntervalAndOnce()
     {
         var interval = new ScheduledTask { Kind = ScheduledTaskKind.Interval, IntervalMinutes = 45 };

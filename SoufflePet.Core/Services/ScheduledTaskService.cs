@@ -28,7 +28,8 @@ public sealed record ScheduledTaskSchedule(
     TimeSpan? TimeOfDay = null,
     DateTimeOffset? OnceDate = null,
     IReadOnlyList<DayOfWeek>? Weekdays = null,
-    int? IntervalMinutes = null);
+    int? IntervalMinutes = null,
+    int? DayOfMonth = null);
 
 /// <summary>执行日志的一条记录：<see cref="Text" /> 为界面展示文本，从文件恢复的历史行直接使用原文。</summary>
 public sealed record ScheduledTaskLogEntry(string Text, bool IsError = false);
@@ -317,6 +318,10 @@ public sealed class ScheduledTaskService : IScheduledTaskService
                     task.SyncWeekdayOptions();
                 }
                 break;
+            case ScheduledTaskKind.Monthly:
+                if (schedule.TimeOfDay is { } monthlyTime) task.TimeOfDay = monthlyTime;
+                if (schedule.DayOfMonth is { } dayOfMonth) task.DayOfMonth = Math.Clamp(dayOfMonth, 1, 31);
+                break;
             case ScheduledTaskKind.Interval:
                 if (schedule.IntervalMinutes is { } minutes) task.IntervalMinutes = minutes;
                 break;
@@ -333,6 +338,7 @@ public sealed class ScheduledTaskService : IScheduledTaskService
         TimeOfDay = task.TimeOfDay,
         Weekdays = [.. task.Weekdays],
         IntervalMinutes = task.IntervalMinutes,
+        DayOfMonth = task.DayOfMonth,
         Content = task.Content,
         WorkspacePath = task.WorkspacePath,
         ModelKey = task.ModelKey,
@@ -500,8 +506,28 @@ public sealed class ScheduledTaskService : IScheduledTaskService
             case ScheduledTaskKind.Interval:
                 return reference.AddMinutes(Math.Max(1, task.IntervalMinutes));
 
+            case ScheduledTaskKind.Monthly:
+                return NextMonthly(reference, task.DayOfMonth, task.TimeOfDay);
+
             default:
                 return null;
+        }
+    }
+
+    /// <summary>
+    /// 计算下一个每月触发时间：当月没有指定日期时按当月最后一天（如 31 日 → 2 月 28/29 日），
+    /// 因此每个月都会触发，不会跳过短月。
+    /// </summary>
+    private static DateTime NextMonthly(DateTime reference, int dayOfMonth, TimeSpan? timeOfDay)
+    {
+        var time = timeOfDay ?? new TimeSpan(9, 0, 0);
+        var month = new DateTime(reference.Year, reference.Month, 1);
+        while (true)
+        {
+            var day = Math.Clamp(dayOfMonth, 1, DateTime.DaysInMonth(month.Year, month.Month));
+            var candidate = month.AddDays(day - 1) + time;
+            if (candidate > reference) return candidate;
+            month = month.AddMonths(1);
         }
     }
 

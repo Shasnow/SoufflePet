@@ -37,10 +37,11 @@ public sealed partial class ChatTools
     private async Task<string> CreateScheduledTask(
         [Description("任务名称，例如「喝水提醒」")] string name,
         [Description("任务内容，例如「提醒我该喝水了」")] string content,
-        [Description("调度方式：once=单次、daily=每日、weekly=每周、interval=固定间隔；不传按单次处理")] string? kind = null,
+        [Description("调度方式：once=单次、daily=每日、weekly=每周、monthly=每月、interval=固定间隔；不传按单次处理")] string? kind = null,
         [Description("触发时刻，24 小时制 HH:mm，例如 09:30；interval 方式不需要")] string? time = null,
         [Description("once 方式的触发日期 yyyy-MM-dd，例如 2026-10-27；不传表示今天")] string? date = null,
         [Description("weekly 方式选中的星期，逗号分隔，1=周一 … 7=周日，例如 \"1,3,5\"；留空表示每天")] string? weekdays = null,
+        [Description("monthly 方式每月几号触发，1-31；当月没有该日期时按当月最后一天（如 31 号在 2 月按 28/29 号）")] int? dayOfMonth = null,
         [Description("interval 方式的间隔分钟数，1-10080；不传默认 60")] int? intervalMinutes = null,
         [Description("任务执行时使用的工作区目录；相对路径按当前会话工作区解析，不传则投递到全局定时任务会话")] string? workspace = null,
         CancellationToken cancellationToken = default)
@@ -48,7 +49,7 @@ public sealed partial class ChatTools
         if (string.IsNullOrWhiteSpace(content))
             return "任务内容不能为空";
         if (!TryParseKind(kind, out var parsedKind)) return UnrecognizedKind(kind);
-        if (!TryBuildSchedule(parsedKind, time, date, weekdays, intervalMinutes, out var schedule, out var error))
+        if (!TryBuildSchedule(parsedKind, time, date, weekdays, dayOfMonth, intervalMinutes, out var schedule, out var error))
             return error;
         if (!TryResolveTaskWorkspace(workspace, out var workspacePath, out var workspaceError))
             return workspaceError;
@@ -71,10 +72,11 @@ public sealed partial class ChatTools
         [Description("要修改的任务 id")] string id,
         [Description("新的任务名称；不传保持原样")] string? name = null,
         [Description("新的任务内容；不传保持原样")] string? content = null,
-        [Description("新的调度方式：once/daily/weekly/interval；不传保持原样")] string? kind = null,
+        [Description("新的调度方式：once/daily/weekly/monthly/interval；不传保持原样")] string? kind = null,
         [Description("新的触发时刻，HH:mm；不传保持原样")] string? time = null,
         [Description("once 方式的新触发日期 yyyy-MM-dd；不传保持原样")] string? date = null,
         [Description("weekly 方式新的星期，例如 \"1,3,5\"；传空字符串表示每天；不传保持原样")] string? weekdays = null,
+        [Description("monthly 方式新的触发日期（1-31）；不传保持原样")] int? dayOfMonth = null,
         [Description("interval 方式新的间隔分钟数，1-10080；不传保持原样")] int? intervalMinutes = null,
         [Description("是否启用；不传保持原样")] bool? enabled = null,
         [Description("新的工作区目录；相对路径按当前会话工作区解析，传空字符串表示改回全局定时任务会话；不传保持原样")] string? workspace = null,
@@ -86,9 +88,10 @@ public sealed partial class ChatTools
         if (kind is not null && !TryParseKind(kind, out targetKind)) return UnrecognizedKind(kind);
 
         ScheduledTaskSchedule? schedule = null;
-        if (kind is not null || time is not null || date is not null || weekdays is not null || intervalMinutes is not null)
+        if (kind is not null || time is not null || date is not null || weekdays is not null
+            || dayOfMonth is not null || intervalMinutes is not null)
         {
-            if (!TryBuildSchedule(targetKind, time, date, weekdays, intervalMinutes, out var parsed, out var error))
+            if (!TryBuildSchedule(targetKind, time, date, weekdays, dayOfMonth, intervalMinutes, out var parsed, out var error))
                 return error;
             schedule = parsed;
         }
@@ -110,7 +113,6 @@ public sealed partial class ChatTools
         var newContent = string.IsNullOrWhiteSpace(content) ? null : content.Trim();
         if (newName is null && newContent is null && schedule is null && enabled is null && !workspaceSpecified)
             return "没有给出任何要修改的内容：请至少提供名称、内容、调度、工作区或启用状态中的一项。";
-
         var preview = ScheduledTaskService.PreviewTask(task, newName, newContent, schedule, enabled);
         var targetWorkspace = workspaceSpecified ? workspacePath : task.WorkspacePath;
         var detail = $"修改任务「{task.Name}」\n"
@@ -144,8 +146,8 @@ public sealed partial class ChatTools
 
     /// <summary>校验并把模型的调度参数组装成强类型对象：全部参数解析成功才返回。</summary>
     private static bool TryBuildSchedule(
-        ScheduledTaskKind kind, string? time, string? date, string? weekdays, int? intervalMinutes,
-        out ScheduledTaskSchedule schedule, out string error)
+        ScheduledTaskKind kind, string? time, string? date, string? weekdays, int? dayOfMonth,
+        int? intervalMinutes, out ScheduledTaskSchedule schedule, out string error)
     {
         schedule = new ScheduledTaskSchedule(kind);
         error = string.Empty;
@@ -194,7 +196,19 @@ public sealed partial class ChatTools
             parsedInterval = minutes;
         }
 
-        schedule = new ScheduledTaskSchedule(kind, parsedTime, parsedDate, parsedWeekdays, parsedInterval);
+        int? parsedDayOfMonth = null;
+        if (dayOfMonth is { } day)
+        {
+            if (day is < 1 or > 31)
+            {
+                error = $"每月触发日期 {day} 超出范围（1-31）。";
+                return false;
+            }
+            parsedDayOfMonth = day;
+        }
+
+        schedule = new ScheduledTaskSchedule(
+            kind, parsedTime, parsedDate, parsedWeekdays, parsedInterval, parsedDayOfMonth);
         return true;
     }
 
@@ -222,6 +236,11 @@ public sealed partial class ChatTools
             case "week":
             case "每周":
                 result = ScheduledTaskKind.Weekly;
+                return true;
+            case "monthly":
+            case "month":
+            case "每月":
+                result = ScheduledTaskKind.Monthly;
                 return true;
             case "interval":
             case "repeat":
@@ -329,5 +348,5 @@ public sealed partial class ChatTools
         $"没有找到 id 为「{id}」的定时任务，请先用 list_scheduled_tasks 确认。";
 
     private static string UnrecognizedKind(string? kind) =>
-        $"无法识别的调度方式「{kind}」，请用 once / daily / weekly / interval。";
+        $"无法识别的调度方式「{kind}」，请用 once / daily / weekly / monthly / interval。";
 }

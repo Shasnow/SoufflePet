@@ -413,9 +413,10 @@ interface PluginDto {
 
 interface TaskDto {
   id: string; name: string; content: string; enabled: boolean
-  kind: 'once' | 'daily' | 'weekly' | 'interval'
-  onceDate?: string; timeOfDay?: string   // timeOfDay 由单次 / 每日 / 每周共用
+  kind: 'once' | 'daily' | 'weekly' | 'monthly' | 'interval'
+  onceDate?: string; timeOfDay?: string   // timeOfDay 由单次 / 每日 / 每周 / 每月共用
   weekdays: number[]      // 0=Sunday … 6=Saturday
+  dayOfMonth: number      // 1-31，仅 monthly 使用
   intervalMinutes: number
   completed: boolean; nextRunAt?: string; lastRunAt?: string
   workspacePath?: string; modelKey?: string
@@ -423,8 +424,8 @@ interface TaskDto {
 interface TaskInputDto {
   id?: string; name: string; content: string; enabled: boolean
   kind: TaskDto['kind']; onceDate?: string
-  timeOfDay?: string; weekdays: number[]; intervalMinutes: number
-  workspacePath?: string; modelKey?: string
+  timeOfDay?: string; weekdays: number[]; dayOfMonth: number
+  intervalMinutes: number; workspacePath?: string; modelKey?: string
 }
 interface ScheduledTaskLogDto { text: string; isError: boolean }
 

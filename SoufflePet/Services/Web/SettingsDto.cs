@@ -91,6 +91,7 @@ public sealed record TaskDto(
     string? OnceDate,
     string? TimeOfDay,
     IReadOnlyList<int> Weekdays,
+    int DayOfMonth,
     int IntervalMinutes,
     bool Completed,
     string? NextRunAt,
@@ -107,6 +108,7 @@ public sealed record TaskInputDto(
     string? OnceDate,
     string? TimeOfDay,
     IReadOnlyList<int> Weekdays,
+    int DayOfMonth,
     int IntervalMinutes,
     string? WorkspacePath,
     string? ModelKey);

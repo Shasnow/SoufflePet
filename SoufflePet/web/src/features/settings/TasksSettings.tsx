@@ -32,6 +32,7 @@ function toInput(task: TaskDto | null): TaskInputDto {
       onceDate: task.onceDate,
       timeOfDay: task.timeOfDay,
       weekdays: [...task.weekdays],
+      dayOfMonth: task.dayOfMonth,
       intervalMinutes: task.intervalMinutes,
       workspacePath: task.workspacePath,
       modelKey: task.modelKey,
@@ -45,6 +46,7 @@ function toInput(task: TaskDto | null): TaskInputDto {
     kind: 'daily',
     timeOfDay: '09:00',
     weekdays: [],
+    dayOfMonth: 1,
     intervalMinutes: 60,
   }
 }
@@ -62,6 +64,8 @@ function scheduleText(task: TaskDto): string {
         : '未选星期'
       return `${days} ${task.timeOfDay ?? '09:00'}`
     }
+    case 'monthly':
+      return `每月 ${task.dayOfMonth ?? 1} 日 ${task.timeOfDay ?? '09:00'}`
     case 'interval':
       return `每 ${task.intervalMinutes} 分钟`
     default:
@@ -334,6 +338,7 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
                   <option value="once">单次</option>
                   <option value="daily">每日</option>
                   <option value="weekly">每周</option>
+                  <option value="monthly">每月</option>
                   <option value="interval">固定间隔</option>
                 </select>
               </div>
@@ -399,6 +404,23 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
                     onChange={(event) => update({ timeOfDay: event.target.value })}
                   />
                 </div>
+                {editing.kind === 'monthly' ? (
+                  <div className="field" style={{ maxWidth: 220 }}>
+                    <label className="field-label" htmlFor="task-month-day">每月日期</label>
+                    <input
+                      id="task-month-day"
+                      className="input"
+                      type="number"
+                      min={1}
+                      max={31}
+                      value={editing.dayOfMonth}
+                      onChange={(event) =>
+                        update({ dayOfMonth: Math.min(31, Math.max(1, Number(event.target.value) || 1)) })
+                      }
+                    />
+                    <p className="field-hint">当月没有该日期时按当月最后一天执行。</p>
+                  </div>
+                ) : null}
                 {editing.kind === 'weekly' ? (
                   <div className="field">
                     <div className="field-label">星期</div>

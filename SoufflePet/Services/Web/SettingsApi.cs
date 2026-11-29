@@ -740,11 +740,12 @@ public sealed class SettingsApi(
         {
             "once" => ScheduledTaskKind.Once,
             "weekly" => ScheduledTaskKind.Weekly,
+            "monthly" => ScheduledTaskKind.Monthly,
             "interval" => ScheduledTaskKind.Interval,
             _ => ScheduledTaskKind.Daily,
         };
 
-        // 单次 / 每日 / 每周共用 TimeOfDay 作为触发时刻
+        // 单次 / 每日 / 每周 / 每月共用 TimeOfDay 作为触发时刻
         var time = TryParseTime(input.TimeOfDay);
 
         DateTimeOffset? onceDate = null;
@@ -769,7 +770,8 @@ public sealed class SettingsApi(
             time,
             onceDate,
             weekdays,
-            kind == ScheduledTaskKind.Interval ? Math.Clamp(input.IntervalMinutes, 1, 43200) : null);
+            kind == ScheduledTaskKind.Interval ? Math.Clamp(input.IntervalMinutes, 1, 43200) : null,
+            kind == ScheduledTaskKind.Monthly ? Math.Clamp(input.DayOfMonth, 1, 31) : null);
     }
 
     private static TimeSpan? TryParseTime(string? text) =>
@@ -784,6 +786,7 @@ public sealed class SettingsApi(
         task.OnceDate?.ToString("yyyy-MM-dd"),
         task.TimeOfDay?.ToString(@"hh\:mm"),
         [.. task.Weekdays.Select(day => (int)day)],
+        task.DayOfMonth,
         task.IntervalMinutes,
         task.Completed,
         ToIso(task.NextRunAt),
