@@ -10,11 +10,13 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using SoufflePet.Plugin.Sdk;
+using SoufflePet.Plugins.NapCat.Contracts;
 
-namespace SoufflePet.Plugins.NapCat;
+namespace SoufflePet.Plugins.NapCat.Transport;
 
 /// <summary>NapCat 正向 WebSocket 连接：维持重连、接收事件、发送 OneBot action 并等待响应。</summary>
-internal sealed class NapCatConnection
+internal sealed class NapCatConnection : INapCatConnection
 {
     /// <summary>发送 action 后等待 NapCat 响应的超时。</summary>
     private static readonly TimeSpan ActionTimeout = TimeSpan.FromSeconds(10);
@@ -49,8 +51,17 @@ internal sealed class NapCatConnection
     /// <summary>WebSocket 连上（含重连）后触发；处理方应自行放到后台任务里，别阻塞接收循环。</summary>
     public event Action? Connected;
 
-    /// <summary>当前 WebSocket；未连接或已断开时为 null。</summary>
-    public ClientWebSocket? Socket
+    /// <summary>当前是否处于可发送状态；未连接或已断开时为 false。</summary>
+    public bool IsConnected
+    {
+        get
+        {
+            lock (_sync) return _socket is { State: WebSocketState.Open };
+        }
+    }
+
+    /// <summary>当前 WebSocket；仅供本类内部使用，不向其它模块暴露。</summary>
+    private ClientWebSocket? Socket
     {
         get
         {
@@ -244,18 +255,31 @@ internal sealed class NapCatConnection
         TaskCompletionSource<JsonElement>? completion;
         lock (_sync)
         {
-            if (!_pending.TryGetValue(echo, out completion)) return;
+            if (!_pending.TryGetValue(echo, out completion) || completion is null) return;
         }
 
         completion.TrySetResult(response.Clone());
     }
 
     /// <summary>发送一条 OneBot action，并等待带相同 echo 的响应；返回整个响应（含 data）。</summary>
-    public async Task<JsonElement> SendActionAsync(
-        ClientWebSocket socket,
+    public Task<JsonElement> SendActionAsync(
         string action,
         Dictionary<string, object?> parameters,
         CancellationToken cancellationToken = default)
+    {
+        var socket = Socket;
+        if (socket is not { State: WebSocketState.Open })
+            throw new InvalidOperationException("NapCat WebSocket 未连接。");
+
+        return SendActionAsync(socket, action, parameters, cancellationToken);
+    }
+
+    /// <summary>在指定连接上发送 action；调用方需保证 socket 处于打开状态。</summary>
+    private async Task<JsonElement> SendActionAsync(
+        ClientWebSocket socket,
+        string action,
+        Dictionary<string, object?> parameters,
+        CancellationToken cancellationToken)
     {
         var echo = Guid.NewGuid().ToString("N");
         var payload = JsonSerializer.Serialize(new Dictionary<string, object?>
@@ -281,11 +305,11 @@ internal sealed class NapCatConnection
 
             var response = await completion.Task.WaitAsync(timeout.Token).ConfigureAwait(false);
 
-            var retcode = NapCatMessageParser.GetInt64(response, "retcode");
+            var retcode = PluginJson.GetInt64(response, "retcode");
             if (retcode == 0) return response;
 
-            var reason = NapCatMessageParser.GetString(response, "message")
-                         ?? NapCatMessageParser.GetString(response, "wording")
+            var reason = PluginJson.GetString(response, "message")
+                         ?? PluginJson.GetString(response, "wording")
                          ?? "未知错误";
             throw new InvalidOperationException($"NapCat 返回错误（retcode {retcode}）：{reason}");
         }

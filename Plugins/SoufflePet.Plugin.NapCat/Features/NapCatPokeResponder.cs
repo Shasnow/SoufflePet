@@ -5,13 +5,17 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Net.WebSockets;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using SoufflePet.Plugin.Sdk;
+using SoufflePet.Plugins.NapCat.Common;
+using SoufflePet.Plugins.NapCat.Configuration;
+using SoufflePet.Plugins.NapCat.Contracts;
+using SoufflePet.Plugins.NapCat.Messaging;
 
-namespace SoufflePet.Plugins.NapCat;
+namespace SoufflePet.Plugins.NapCat.Features;
 
 /// <summary>
 /// 戳一戳响应：捕获「戳的是桌宠」的通知事件，按配置转发给桌宠、按概率回戳，
@@ -24,8 +28,9 @@ internal sealed class NapCatPokeResponder
     private const int MaxTrackedUsers = 512;
 
     private readonly ILogger _logger;
-    private readonly NapCatConnection _connection;
+    private readonly INapCatConnection _connection;
     private readonly NapCatConfig _config;
+    private readonly NapCatSelfIdentity _identity;
 
     /// <summary>把戳一戳转成唤醒内容：参数为会话 id、正文、发送者昵称与群号。</summary>
     private readonly Action<string, string, string, long> _onResponse;
@@ -35,34 +40,37 @@ internal sealed class NapCatPokeResponder
 
     public NapCatPokeResponder(
         ILogger logger,
-        NapCatConnection connection,
+        INapCatConnection connection,
         NapCatConfig config,
+        NapCatSelfIdentity identity,
         Action<string, string, string, long> onResponse)
     {
         _logger = logger;
         _connection = connection;
         _config = config;
+        _identity = identity;
         _onResponse = onResponse;
     }
 
     /// <summary>处理通知事件；不是戳一戳、或命中冷却时直接返回。</summary>
-    public void Handle(JsonElement root, long selfId)
+    public void Handle(JsonElement root)
     {
         if (!IsPokeEvent(root)) return;
 
-        var eventSelfId = NapCatMessageParser.GetInt64(root, "self_id");
+        var selfId = _identity.Value;
+        var eventSelfId = PluginJson.GetInt64(root, "self_id");
         if (eventSelfId > 0) selfId = eventSelfId;
         if (selfId <= 0) return;
 
         // 兼容两种事件写法：user_id（OneBot 标准）与 sender_id（部分实现）
-        var userId = NapCatMessageParser.GetInt64(root, "user_id");
-        if (userId <= 0) userId = NapCatMessageParser.GetInt64(root, "sender_id");
+        var userId = PluginJson.GetInt64(root, "user_id");
+        if (userId <= 0) userId = PluginJson.GetInt64(root, "sender_id");
         if (userId <= 0 || userId == selfId) return;
 
-        var groupId = NapCatMessageParser.GetInt64(root, "group_id");
+        var groupId = PluginJson.GetInt64(root, "group_id");
         if (!IsAllowed(userId, groupId)) return;
 
-        var targetId = NapCatMessageParser.GetInt64(root, "target_id");
+        var targetId = PluginJson.GetInt64(root, "target_id");
 
         // 戳的是其他用户：按跟戳概率跟着戳被戳的人，不参与下面的响应与冷却
         if (targetId > 0 && targetId != selfId)
@@ -82,8 +90,8 @@ internal sealed class NapCatPokeResponder
 
         var sender = NapCatMessageParser.GetSenderName(root, userId);
         var conversationId = groupId > 0
-            ? $"group:{groupId.ToString(CultureInfo.InvariantCulture)}"
-            : $"private:{userId.ToString(CultureInfo.InvariantCulture)}";
+            ? NapCatConversationId.ForGroup(groupId)
+            : NapCatConversationId.ForPrivate(userId);
 
         if (wantLlm) _onResponse(conversationId, "戳了戳你", sender, groupId);
 
@@ -121,8 +129,8 @@ internal sealed class NapCatPokeResponder
     /// <summary>是否为戳一戳通知；NapCat 可能上报为 notify/poke，也可能直接是 poke。</summary>
     private static bool IsPokeEvent(JsonElement root)
     {
-        var noticeType = NapCatMessageParser.GetString(root, "notice_type");
-        var subType = NapCatMessageParser.GetString(root, "sub_type");
+        var noticeType = PluginJson.GetString(root, "notice_type");
+        var subType = PluginJson.GetString(root, "sub_type");
         return noticeType == "poke"
                || (noticeType == "notify" && string.Equals(subType, "poke", StringComparison.OrdinalIgnoreCase));
     }
@@ -172,8 +180,7 @@ internal sealed class NapCatPokeResponder
     {
         try
         {
-            var socket = _connection.Socket;
-            if (socket is not { State: WebSocketState.Open })
+            if (!_connection.IsConnected)
             {
                 _logger.LogDebug("NapCat WebSocket 未连接，跳过回戳 {UserId}", userId);
                 return;
@@ -182,7 +189,7 @@ internal sealed class NapCatPokeResponder
             var parameters = new Dictionary<string, object?> { ["user_id"] = userId };
             if (groupId > 0) parameters["group_id"] = groupId;
 
-            await _connection.SendActionAsync(socket, "send_poke", parameters).ConfigureAwait(false);
+            await _connection.SendActionAsync("send_poke", parameters).ConfigureAwait(false);
             _logger.LogInformation(
                 "已戳{Scope} {UserId}",
                 groupId > 0 ? $"群 {groupId} 的" : string.Empty,

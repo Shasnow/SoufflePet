@@ -24,6 +24,7 @@ internal static class PlatformPromptHints
 
         平台消息标记 `<platform_message>`:
         - `conversation`: 该消息所属会话 id
+        - `conversation_name`: 会话名称（如群名或对方昵称），拿不到时省略
         - `sender`: 发送者昵称
         - `message_id`: 这条消息在平台内的 id
         - `mentions_self="true"`: 这条消息提及了你

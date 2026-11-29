@@ -6,8 +6,10 @@ using System.Collections.Generic;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using SoufflePet.Plugin.Sdk;
+using SoufflePet.Plugins.NapCat.Common;
 
-namespace SoufflePet.Plugins.NapCat;
+namespace SoufflePet.Plugins.NapCat.Messaging;
 
 /// <summary>
 /// 卡片消息解析：从 json（群公告、小程序、分享链接、音乐等）与 xml 卡片里提取可读摘要；
@@ -29,7 +31,7 @@ internal static class NapCatCardParser
 
     /// <summary>按 CQ 码里的原始 JSON 解析卡片；<paramref name="promptHint" /> 为卡片自带的摘要。</summary>
     public static string FormatJsonCard(string? rawJson, string? promptHint)
-        => FormatJsonContent(UnescapeCqArguments(rawJson), promptHint);
+        => FormatJsonContent(NapCatCqCode.Unescape(rawJson), promptHint);
 
     /// <summary>解析数组消息里的 xml 卡片消息段。</summary>
     public static string FormatXmlCard(JsonElement data)
@@ -40,7 +42,7 @@ internal static class NapCatCardParser
     {
         if (string.IsNullOrWhiteSpace(rawXml)) return "[卡片消息]";
 
-        var match = XmlTitlePattern.Match(UnescapeCqArguments(rawXml));
+        var match = XmlTitlePattern.Match(NapCatCqCode.Unescape(rawXml));
         var title = match.Success ? Normalize(match.Groups[1].Value) : null;
         return title is null ? "[卡片消息]" : $"[卡片] {title}";
     }
@@ -69,7 +71,7 @@ internal static class NapCatCardParser
             return promptHint is null ? "[卡片消息]" : $"[卡片] {promptHint}";
 
         // prompt 是平台已经拼好的单行摘要（例如「[群公告]…」），优先使用
-        var prompt = Normalize(NapCatMessageParser.GetString(root, "prompt")) ?? promptHint;
+        var prompt = Normalize(PluginJson.GetString(root, "prompt")) ?? promptHint;
         if (prompt is not null) return $"[卡片] {prompt}";
 
         var (kind, title, description) = ReadMetaSummary(root);
@@ -100,11 +102,11 @@ internal static class NapCatCardParser
 
     private static string? ReadMetaText(JsonElement meta, string property)
     {
-        var value = NapCatMessageParser.GetString(meta, property);
+        var value = PluginJson.GetString(meta, property);
         if (string.IsNullOrWhiteSpace(value)) return null;
 
         // 群公告等卡片把标题/正文以 base64 存放，并用 encode=1 标记
-        if (NapCatMessageParser.GetInt64(meta, "encode") == 1)
+        if (PluginJson.GetInt64(meta, "encode") == 1)
             return Normalize(DecodeBase64(value)) ?? Normalize(value);
 
         return Normalize(value);
@@ -156,19 +158,7 @@ internal static class NapCatCardParser
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
 
-        var single = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        return single.Length <= MaxSummaryLength ? single : single[..MaxSummaryLength] + "…";
-    }
-
-    /// <summary>CQ 码参数里的逗号、方括号和 &amp; 会被转义，解析前先还原。</summary>
-    private static string UnescapeCqArguments(string? value)
-    {
-        if (string.IsNullOrEmpty(value)) return string.Empty;
-
-        return value
-            .Replace("&#91;", "[", StringComparison.Ordinal)
-            .Replace("&#93;", "]", StringComparison.Ordinal)
-            .Replace("&#44;", ",", StringComparison.Ordinal)
-            .Replace("&amp;", "&", StringComparison.Ordinal);
+        var single = PluginText.CollapseWhitespace(text);
+        return single.Length == 0 ? null : PluginText.Truncate(single, MaxSummaryLength);
     }
 }

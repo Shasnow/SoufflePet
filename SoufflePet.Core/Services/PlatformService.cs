@@ -322,6 +322,10 @@ public class PlatformService : IDisposable
                 : message.ConversationId.Trim();
             // 引用摘要同样原样透传：它是结构化字段，不能退化成正文里的文本
             var quote = string.IsNullOrWhiteSpace(message.Quote) ? null : message.Quote.Trim();
+            // 会话名（群名 / 对方昵称）只用于展示与理解上下文，同样透传
+            var conversationName = string.IsNullOrWhiteSpace(message.ConversationName)
+                ? null
+                : message.ConversationName.Trim();
             var content = message.Content.Trim();
             // 正文可以为空：群里只 @ 一下、或只引用一条消息而不写字，都是值得回应的消息
             //（装饰在 MentionsSelf / Quote 里，不在正文里）。三个字段全空才是真的没内容。
@@ -335,7 +339,8 @@ public class PlatformService : IDisposable
                 senderId,
                 conversationId,
                 message.MentionsSelf,
-                quote);
+                quote,
+                conversationName);
 
             Logger.Information("platform {Platform} pushed a message from {Sender}", platformId, sender ?? "未知");
             Notified?.Invoke(this, notification);

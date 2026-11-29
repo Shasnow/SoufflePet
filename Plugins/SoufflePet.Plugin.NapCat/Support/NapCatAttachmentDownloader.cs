@@ -11,8 +11,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using SoufflePet.Plugin.Sdk;
+using SoufflePet.Plugins.NapCat.Contracts;
 
-namespace SoufflePet.Plugins.NapCat;
+namespace SoufflePet.Plugins.NapCat.Support;
 
 /// <summary>下载消息里的图片/文件到本地缓存目录，供模型读取。</summary>
 internal sealed class NapCatAttachmentDownloader

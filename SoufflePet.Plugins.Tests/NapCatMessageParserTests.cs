@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Shasnow
 
 using System.Text.Json;
-using SoufflePet.Plugins.NapCat;
+using SoufflePet.Plugins.NapCat.Messaging;
 
 namespace SoufflePet.Plugins.Tests;
 

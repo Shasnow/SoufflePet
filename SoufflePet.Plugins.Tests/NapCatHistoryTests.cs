@@ -3,7 +3,8 @@
 
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
-using SoufflePet.Plugins.NapCat;
+using SoufflePet.Plugins.NapCat.Contracts;
+using SoufflePet.Plugins.NapCat.History;
 
 namespace SoufflePet.Plugins.Tests;
 
@@ -76,6 +77,27 @@ public sealed class NapCatHistoryTests : IDisposable
         Assert.Equal("看这句", messages[0].Text);
         Assert.True(messages[1].MentionsSelf);
         Assert.Equal(string.Empty, messages[1].Text);
+    }
+
+    [Fact]
+    public void ConversationNameOverrideSurvivesCacheRoundTrip()
+    {
+        var store = new NapCatConversationStore(NullLogger.Instance, _root);
+        // 消息先到、群名后到时，先用「群 群号」占位
+        store.RecordMessage("group:1", "42", "你好", 10001, "小明", "群 1");
+        Assert.Equal("群 1", store.GetConversationName("group:1"));
+
+        Assert.True(store.SetConversationName("group:1", "测试群"));
+        // 群名没变时不重复标记落盘
+        Assert.False(store.SetConversationName("group:1", "测试群"));
+        Assert.Equal("测试群", store.GetConversationName("group:1"));
+
+        store.SaveIfDirty();
+        var reloaded = new NapCatConversationStore(NullLogger.Instance, _root);
+        reloaded.Load();
+
+        var conversation = Assert.Single(reloaded.GetConversations());
+        Assert.Equal("测试群", conversation.DisplayName);
     }
 
     [Theory]

@@ -11,8 +11,9 @@ using System.Text.Json;
 using System.Threading;
 using Microsoft.Extensions.Logging;
 using SoufflePet.Plugin.Sdk;
+using SoufflePet.Plugins.NapCat.Contracts;
 
-namespace SoufflePet.Plugins.NapCat;
+namespace SoufflePet.Plugins.NapCat.History;
 
 /// <summary>
 /// 会话历史：忠实记录收到的消息（正文、消息 id、发送者，以及「@ 了你 / 引用了谁」这些<strong>结构化字段</strong>），
@@ -21,7 +22,7 @@ namespace SoufflePet.Plugins.NapCat;
 /// <see cref="NapCatStoredMessage.FormatLine" /> 拼出——拼与剥只存在一处，不会再漂移。
 /// 行内不再重复会话 id：调用方本来就知道自己在读哪个会话。
 /// </summary>
-internal sealed class NapCatConversationStore
+internal sealed class NapCatConversationStore : INapCatHistoryStore
 {
     /// <summary>每个会话最多保留的历史消息条数；同时决定引用与 @ 的反查窗口。</summary>
     public const int MaxHistoryMessages = 200;
@@ -132,6 +133,37 @@ internal sealed class NapCatConversationStore
             if (start >= end) return [];
             return [.. history.Skip(start).Take(end - start).TakeLast(maxCount)];
         }
+    }
+
+    /// <summary>取会话展示名（群名 / 对方昵称）；没有记录时返回 null。</summary>
+    public string? GetConversationName(string conversationId)
+    {
+        lock (_sync)
+        {
+            return _conversationNames.GetValueOrDefault(conversationId.Trim());
+        }
+    }
+
+    /// <summary>
+    /// 记录会话展示名（例如从 get_group_list 拿到的群名）；名字没变时返回 false，避免无意义的落盘。
+    /// </summary>
+    public bool SetConversationName(string conversationId, string? name)
+    {
+        var key = conversationId.Trim();
+        var value = name?.Trim();
+        if (key.Length == 0 || string.IsNullOrEmpty(value)) return false;
+
+        lock (_sync)
+        {
+            if (_conversationNames.TryGetValue(key, out var current)
+                && string.Equals(current, value, StringComparison.Ordinal))
+                return false;
+
+            _conversationNames[key] = value;
+        }
+
+        _cacheDirty = true;
+        return true;
     }
 
     /// <summary>把一条收到的消息写入所属会话的历史记录；<paramref name="text" /> 是纯正文，装饰走字段。</summary>

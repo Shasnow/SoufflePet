@@ -229,6 +229,22 @@ public sealed class PlatformCommandTests : IAsyncLifetime
         Assert.DoesNotContain("@你", prompt);
     }
 
+    [Fact]
+    public async Task ConversationNameShowsInNoticeAndPrompt()
+    {
+        _napcat.Push("在吗", senderId: "20002", mentionsSelf: true, conversationName: "测试群");
+
+        var session = await WaitForInboxAsync(messages => messages.Any(m => m.Text.Contains("在吗")));
+        var notice = Assert.Single(session.Snapshot.Messages, m => m.Text.Contains("在吗"));
+        // 展示行带上群名：只给 group:1 认不出是哪个群
+        Assert.Contains("group:1（测试群）", notice.Text);
+
+        var prompt = await WaitForPromptAsync(text => text.Contains("在吗"));
+        // 群名只用于理解上下文，回复仍然用会话 id
+        Assert.Contains("conversation_name=\"测试群\"", prompt);
+        Assert.Contains("conversation=\"group:1\"", prompt);
+    }
+
     /// <summary>等「平台消息」会话里出现满足条件的消息，返回该会话（命令处理是后台异步的）。</summary>
     private async Task<ChatSession> WaitForInboxAsync(Func<IReadOnlyList<ChatMessageState>, bool> predicate)
     {
@@ -319,9 +335,23 @@ public sealed class PlatformCommandTests : IAsyncLifetime
             => Task.CompletedTask;
 
         /// <summary>模拟插件上报一条消息：正文已经是纯正文，会话 id 与发送者 id 单独给。</summary>
-        public void Push(string content, string? senderId, bool mentionsSelf = false, string? quote = null)
+        public void Push(
+            string content,
+            string? senderId,
+            bool mentionsSelf = false,
+            string? quote = null,
+            string? conversationName = null)
             => OnMentioned?.Invoke(this, new PlatformIncomingMessage(
-                Id, content, "小明", Guid.NewGuid().ToString("N"), null, senderId, "group:1", mentionsSelf, quote));
+                Id,
+                content,
+                "小明",
+                Guid.NewGuid().ToString("N"),
+                null,
+                senderId,
+                "group:1",
+                mentionsSelf,
+                quote,
+                conversationName));
     }
 
     /// <summary>没有实现 AllowsPlatformCommands 的平台：走 SDK 接口的默认实现（一律拒绝）。</summary>

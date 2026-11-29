@@ -3,13 +3,15 @@
 
 using System;
 using System.Collections.Generic;
-using System.Net.WebSockets;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using SoufflePet.Plugin.Sdk;
+using SoufflePet.Plugins.NapCat.Configuration;
+using SoufflePet.Plugins.NapCat.Contracts;
 
-namespace SoufflePet.Plugins.NapCat;
+namespace SoufflePet.Plugins.NapCat.Features;
 
 /// <summary>入群自动审批：按配置的群范围与关键词同意或拒绝加群申请。</summary>
 internal sealed class NapCatGroupJoinApprover
@@ -18,10 +20,10 @@ internal sealed class NapCatGroupJoinApprover
     private const int MaxCommentLogLength = 80;
 
     private readonly ILogger _logger;
-    private readonly NapCatConnection _connection;
+    private readonly INapCatConnection _connection;
     private readonly NapCatConfig _config;
 
-    public NapCatGroupJoinApprover(ILogger logger, NapCatConnection connection, NapCatConfig config)
+    public NapCatGroupJoinApprover(ILogger logger, INapCatConnection connection, NapCatConfig config)
     {
         _logger = logger;
         _connection = connection;
@@ -30,19 +32,19 @@ internal sealed class NapCatGroupJoinApprover
 
     /// <summary>该事件是否为需要自动审批的加群申请。</summary>
     public bool ShouldHandle(JsonElement root)
-        => NapCatMessageParser.GetString(root, "post_type") == "request"
-           && NapCatMessageParser.GetString(root, "request_type") == "group"
-           && NapCatMessageParser.GetString(root, "sub_type") == "add";
+        => PluginJson.GetString(root, "post_type") == "request"
+           && PluginJson.GetString(root, "request_type") == "group"
+           && PluginJson.GetString(root, "sub_type") == "add";
 
     /// <summary>处理一条加群申请：命中拒绝词则拒绝，命中同意词或未配置同意词则同意，否则留给人工。</summary>
     public async Task HandleAsync(JsonElement root, CancellationToken cancellationToken)
     {
         if (!_config.AutoApproveJoin) return;
 
-        var groupId = NapCatMessageParser.GetInt64(root, "group_id");
-        var userId = NapCatMessageParser.GetInt64(root, "user_id");
-        var flag = NapCatMessageParser.GetString(root, "flag");
-        var comment = NapCatMessageParser.GetString(root, "comment") ?? string.Empty;
+        var groupId = PluginJson.GetInt64(root, "group_id");
+        var userId = PluginJson.GetInt64(root, "user_id");
+        var flag = PluginJson.GetString(root, "flag");
+        var comment = PluginJson.GetString(root, "comment") ?? string.Empty;
 
         if (groupId <= 0 || userId <= 0 || string.IsNullOrWhiteSpace(flag)) return;
         if (!_config.ShouldAutoApprove(groupId)) return;
@@ -67,14 +69,13 @@ internal sealed class NapCatGroupJoinApprover
         };
         if (!approve) parameters["reason"] = _config.RejectReason;
 
-        var socket = _connection.Socket;
-        if (socket is not { State: WebSocketState.Open })
+        if (!_connection.IsConnected)
         {
             _logger.LogWarning("NapCat WebSocket 未连接，加群申请没有自动处理");
             return;
         }
 
-        await _connection.SendActionAsync(socket, "set_group_add_request", parameters, cancellationToken)
+        await _connection.SendActionAsync("set_group_add_request", parameters, cancellationToken)
             .ConfigureAwait(false);
 
         _logger.LogInformation(
@@ -107,10 +108,10 @@ internal sealed class NapCatGroupJoinApprover
     /// <summary>把验证信息压成单行并截断，避免异常长的申请内容刷满日志。</summary>
     private static string Truncate(string comment)
     {
-        var single = comment.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        var single = PluginText.ToSingleLine(comment);
         if (single.Length == 0) return "（无）";
 
-        return single.Length <= MaxCommentLogLength ? single : single[..MaxCommentLogLength] + "…";
+        return PluginText.Truncate(single, MaxCommentLogLength);
     }
 
     private enum JoinDecision

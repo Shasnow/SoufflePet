@@ -7,8 +7,11 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using SoufflePet.Plugin.Sdk;
+using SoufflePet.Plugins.NapCat.Common;
+using SoufflePet.Plugins.NapCat.Contracts;
 
-namespace SoufflePet.Plugins.NapCat;
+namespace SoufflePet.Plugins.NapCat.Messaging;
 
 /// <summary>
 /// 把 OneBot 消息事件解析成可读正文：支持数组段格式，也兼容 string + CQ 码格式。
@@ -51,7 +54,7 @@ internal static class NapCatMessageParser
         }
 
         return ParseCqCode(
-            GetString(root, "raw_message") ?? string.Empty,
+            PluginJson.GetString(root, "raw_message") ?? string.Empty,
             selfId,
             collectAttachments,
             collectForwards,
@@ -76,11 +79,11 @@ internal static class NapCatMessageParser
             if (segment.ValueKind != JsonValueKind.Object) continue;
             if (!segment.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object) continue;
 
-            switch (GetString(segment, "type"))
+            switch (PluginJson.GetString(segment, "type"))
             {
                 case "reply":
                     // 引用只记 id：反查后由宿主侧展示行与历史记录体现，正文不拼「引用消息」
-                    var id = GetString(data, "id") ?? GetString(data, "message_id");
+                    var id = PluginJson.GetString(data, "id") ?? PluginJson.GetString(data, "message_id");
                     if (string.IsNullOrWhiteSpace(id)) break;
 
                     quotedId ??= id;
@@ -88,11 +91,11 @@ internal static class NapCatMessageParser
                     break;
 
                 case "text":
-                    builder.Append(GetString(data, "text"));
+                    builder.Append(PluginJson.GetString(data, "text"));
                     break;
 
                 case "at":
-                    var qq = GetString(data, "qq");
+                    var qq = PluginJson.GetString(data, "qq");
                     if (qq == "all")
                     {
                         builder.Append("@全体成员");
@@ -111,7 +114,7 @@ internal static class NapCatMessageParser
 
                 case "image":
                     AppendAttachment(builder, attachments, "图片", "image",
-                        GetString(data, "url"), GetString(data, "file"), "[图片]");
+                        PluginJson.GetString(data, "url"), PluginJson.GetString(data, "file"), "[图片]");
                     break;
                 case "face":
                     builder.Append("[表情]");
@@ -124,12 +127,13 @@ internal static class NapCatMessageParser
                     break;
                 case "file":
                     // 文件消息会把文件名放在 name/file 里，带上名字才知道对方发了什么
-                    var fileName = GetString(data, "name") ?? GetString(data, "file");
+                    var fileName = PluginJson.GetString(data, "name") ?? PluginJson.GetString(data, "file");
                     AppendAttachment(builder, attachments, "文件", "file",
-                        GetString(data, "url"), fileName, FormatFileSegment(fileName));
+                        PluginJson.GetString(data, "url"), fileName, FormatFileSegment(fileName));
                     break;
                 case "forward":
-                    AppendForward(builder, forwards, GetString(data, "id") ?? GetString(data, "message_id"));
+                    AppendForward(builder, forwards,
+                        PluginJson.GetString(data, "id") ?? PluginJson.GetString(data, "message_id"));
                     break;
                 case "json":
                     builder.Append(NapCatCardParser.FormatJsonCard(data));
@@ -165,7 +169,7 @@ internal static class NapCatMessageParser
 
         foreach (Match match in CqCodePattern.Matches(raw))
         {
-            builder.Append(UnescapeCqText(raw[index..match.Index]));
+            builder.Append(NapCatCqCode.Unescape(raw[index..match.Index]));
             index = match.Index + match.Length;
 
             var type = match.Groups[1].Value;
@@ -231,7 +235,7 @@ internal static class NapCatMessageParser
             }
         }
 
-        builder.Append(UnescapeCqText(raw[index..]));
+        builder.Append(NapCatCqCode.Unescape(raw[index..]));
         return new NapCatParsedMessage(
             builder.ToString().Trim(),
             mentionsSelf,
@@ -306,10 +310,10 @@ internal static class NapCatMessageParser
     {
         if (root.TryGetProperty("sender", out var sender) && sender.ValueKind == JsonValueKind.Object)
         {
-            var card = GetString(sender, "card");
+            var card = PluginJson.GetString(sender, "card");
             if (!string.IsNullOrWhiteSpace(card)) return card;
 
-            var nickname = GetString(sender, "nickname");
+            var nickname = PluginJson.GetString(sender, "nickname");
             if (!string.IsNullOrWhiteSpace(nickname)) return nickname;
         }
 
@@ -323,32 +327,6 @@ internal static class NapCatMessageParser
         return string.IsNullOrEmpty(name) ? "[文件]" : $"[文件 {name}]";
     }
 
-    public static string? GetString(JsonElement element, string property)
-    {
-        if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(property, out var value))
-            return null;
-
-        return value.ValueKind switch
-        {
-            JsonValueKind.String => value.GetString(),
-            JsonValueKind.Number => value.GetRawText(),
-            _ => null,
-        };
-    }
-
-    public static long GetInt64(JsonElement element, string property)
-    {
-        if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(property, out var value))
-            return 0;
-
-        return value.ValueKind switch
-        {
-            JsonValueKind.Number when value.TryGetInt64(out var number) => number,
-            JsonValueKind.String when long.TryParse(value.GetString(), out var parsed) => parsed,
-            _ => 0,
-        };
-    }
-
     private static string? FindCqArgument(string arguments, string key)
     {
         var prefix = key + "=";
@@ -359,16 +337,5 @@ internal static class NapCatMessageParser
         }
 
         return null;
-    }
-
-    private static string UnescapeCqText(string text)
-    {
-        if (text.Length == 0) return text;
-
-        return text
-            .Replace("&#91;", "[", StringComparison.Ordinal)
-            .Replace("&#93;", "]", StringComparison.Ordinal)
-            .Replace("&#44;", ",", StringComparison.Ordinal)
-            .Replace("&amp;", "&", StringComparison.Ordinal);
     }
 }

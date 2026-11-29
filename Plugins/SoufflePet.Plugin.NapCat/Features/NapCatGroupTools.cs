@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Shasnow
+
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.AI;
+using SoufflePet.Plugins.NapCat.Configuration;
+
+namespace SoufflePet.Plugins.NapCat.Features;
+
+/// <summary>把群管理能力注册成宿主可调用的 AI 工具；未配置可管理群时不暴露任何工具。</summary>
+internal sealed class NapCatGroupTools
+{
+    private readonly NapCatGroupAdmin _admin;
+    private readonly NapCatConfig _config;
+
+    public NapCatGroupTools(NapCatGroupAdmin admin, NapCatConfig config)
+    {
+        _admin = admin;
+        _config = config;
+    }
+
+    /// <summary>向宿主的工具集合注册群管理工具。</summary>
+    public void Register(ICollection<AIFunction> tools)
+    {
+        if (!_config.HasManagedGroups) return;
+
+        tools.Add(AIFunctionFactory.Create(
+            BanMemberAsync,
+            "qqgroup_ban_member",
+            "在指定 QQ 群里禁言某个成员；durationSeconds 填 0 或负数表示解除禁言。"));
+
+        tools.Add(AIFunctionFactory.Create(
+            SetWholeBanAsync,
+            "qqgroup_ban_all",
+            "开启或关闭指定 QQ 群的全员禁言。"));
+
+        tools.Add(AIFunctionFactory.Create(
+            KickMemberAsync,
+            "qqgroup_kick_member",
+            "把指定 QQ 群的某个成员移出群。"));
+
+        tools.Add(AIFunctionFactory.Create(
+            SetCardAsync,
+            "qqgroup_set_card",
+            "修改指定 QQ 群中某个成员的群名片。"));
+
+        tools.Add(AIFunctionFactory.Create(
+            MemberListAsync,
+            "qqgroup_member_list",
+            "读取指定 QQ 群的成员列表，用于确认要操作的对象。"));
+    }
+
+    private Task<string> BanMemberAsync(
+        [Description("群号")] long groupId,
+        [Description("要禁言的成员 QQ 号")]
+        long userId,
+        [Description("禁言时长（秒），最长 2592000（30 天）；填 0 或负数表示解除禁言")]
+        int durationSeconds,
+        CancellationToken cancellationToken = default)
+        => _admin.BanMemberAsync(groupId, userId, durationSeconds, cancellationToken);
+
+    private Task<string> SetWholeBanAsync(
+        [Description("群号")] long groupId,
+        [Description("true 开启全员禁言，false 关闭")]
+        bool enable,
+        CancellationToken cancellationToken = default)
+        => _admin.SetWholeBanAsync(groupId, enable, cancellationToken);
+
+    private Task<string> KickMemberAsync(
+        [Description("群号")] long groupId,
+        [Description("要移出群的成员 QQ 号")]
+        long userId,
+        [Description("是否同时拒绝该成员再次加群，默认 false")]
+        bool rejectAddRequest = false,
+        CancellationToken cancellationToken = default)
+        => _admin.KickMemberAsync(groupId, userId, rejectAddRequest, cancellationToken);
+
+    private Task<string> SetCardAsync(
+        [Description("群号")] long groupId,
+        [Description("要修改群名片的成员 QQ 号")]
+        long userId,
+        [Description("新的群名片；留空表示清空")]
+        string card,
+        CancellationToken cancellationToken = default)
+        => _admin.SetCardAsync(groupId, userId, card, cancellationToken);
+
+    private Task<string> MemberListAsync(
+        [Description("群号")] long groupId,
+        [Description("本次最多返回多少名成员，默认 50，上限 2000")]
+        int count = 50,
+        [Description("从第几名成员开始返回（从 0 开始），默认 0；用于翻页")]
+        int offset = 0,
+        CancellationToken cancellationToken = default)
+        => _admin.GetMemberListAsync(groupId, count, offset, cancellationToken);
+}

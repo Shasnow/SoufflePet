@@ -30,6 +30,9 @@ namespace SoufflePet.Plugin.Sdk;
 /// <param name="Quote">
 /// 被引用消息的摘要，形如「发送者：正文摘要」；没有引用或反查失败时为 null。同样不要拼进正文。
 /// </param>
+/// <param name="ConversationName">
+/// 会话展示名，例如群名或对方昵称，用于给人看的展示行与提示词；未知时为 null。
+/// </param>
 public sealed record PlatformIncomingMessage(
     string PlatformId,
     string Content,
@@ -39,7 +42,8 @@ public sealed record PlatformIncomingMessage(
     string? SenderId = null,
     string? ConversationId = null,
     bool MentionsSelf = false,
-    string? Quote = null);
+    string? Quote = null,
+    string? ConversationName = null);
 
 /// <summary>
 /// 消息平台里的一个会话（私聊或群聊）。

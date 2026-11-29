@@ -4,7 +4,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace SoufflePet.Plugins.NapCat;
+namespace SoufflePet.Plugins.NapCat.Contracts;
 
 /// <summary>
 /// 解析出的消息：<see cref="Text" /> 是**纯正文**（只有对方写的内容与图片/文件/合并转发占位），

@@ -3,13 +3,16 @@
 
 using System;
 using System.Collections.Generic;
-using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using SoufflePet.Plugin.Sdk;
+using SoufflePet.Plugins.NapCat.Common;
+using SoufflePet.Plugins.NapCat.Contracts;
+using SoufflePet.Plugins.NapCat.Messaging;
 
-namespace SoufflePet.Plugins.NapCat;
+namespace SoufflePet.Plugins.NapCat.Support;
 
 /// <summary>用 get_forward_msg 反查合并转发内容，并把正文里的占位符替换成单行摘要。</summary>
 internal sealed class NapCatForwardResolver
@@ -24,14 +27,14 @@ internal sealed class NapCatForwardResolver
     private const int MaxSummaryLength = 256;
 
     private readonly ILogger _logger;
-    private readonly NapCatConnection _connection;
-    private readonly Func<long> _selfIdProvider;
+    private readonly INapCatConnection _connection;
+    private readonly NapCatSelfIdentity _identity;
 
-    public NapCatForwardResolver(ILogger logger, NapCatConnection connection, Func<long> selfIdProvider)
+    public NapCatForwardResolver(ILogger logger, INapCatConnection connection, NapCatSelfIdentity identity)
     {
         _logger = logger;
         _connection = connection;
-        _selfIdProvider = selfIdProvider;
+        _identity = identity;
     }
 
     /// <summary>把正文里的合并转发占位符替换成内容摘要；反查失败时退回「[合并转发]」。</summary>
@@ -65,14 +68,12 @@ internal sealed class NapCatForwardResolver
     /// <summary>反查一条合并转发，返回「[合并转发(N条)：发送者：内容；…]」；失败时返回 null。</summary>
     private async Task<string?> ResolveAsync(string forwardId, Func<long, string?>? resolveAtName)
     {
-        var socket = _connection.Socket;
-        if (socket is not { State: WebSocketState.Open }) return null;
+        if (!_connection.IsConnected) return null;
 
         try
         {
             // NapCat 用 message_id 取合并转发，部分实现只认 id，两个都带上以兼容
             var response = await _connection.SendActionAsync(
-                    socket,
                     "get_forward_msg",
                     new Dictionary<string, object?>
                     {
@@ -81,12 +82,11 @@ internal sealed class NapCatForwardResolver
                     })
                 .ConfigureAwait(false);
 
-            if (!response.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
-                return null;
+            if (!NapCatResponses.TryGetData(response, out var data)) return null;
             if (!data.TryGetProperty("messages", out var messages) || messages.ValueKind != JsonValueKind.Array)
                 return null;
 
-            var selfId = _selfIdProvider();
+            var selfId = _identity.Value;
             var builder = new StringBuilder();
             var nodeCount = 0;
             foreach (var node in messages.EnumerateArray())
@@ -127,22 +127,22 @@ internal sealed class NapCatForwardResolver
         var target = Unwrap(node);
         if (target.TryGetProperty("sender", out var sender) && sender.ValueKind == JsonValueKind.Object)
         {
-            var card = NapCatMessageParser.GetString(sender, "card");
+            var card = PluginJson.GetString(sender, "card");
             if (!string.IsNullOrWhiteSpace(card)) return card;
 
-            var nickname = NapCatMessageParser.GetString(sender, "nickname");
+            var nickname = PluginJson.GetString(sender, "nickname");
             if (!string.IsNullOrWhiteSpace(nickname)) return nickname;
         }
 
-        return NapCatMessageParser.GetString(target, "nickname")
-               ?? NapCatMessageParser.GetString(target, "name")
+        return PluginJson.GetString(target, "nickname")
+               ?? PluginJson.GetString(target, "name")
                ?? string.Empty;
     }
 
     /// <summary>兼容 type=node 的节点结构，把真正的消息体从 data 里取出来。</summary>
     private static JsonElement Unwrap(JsonElement node)
     {
-        if (NapCatMessageParser.GetString(node, "type") == "node"
+        if (PluginJson.GetString(node, "type") == "node"
             && node.TryGetProperty("data", out var data)
             && data.ValueKind == JsonValueKind.Object)
         {
@@ -155,9 +155,9 @@ internal sealed class NapCatForwardResolver
     /// <summary>把节点正文压成一行短摘要，空消息给出可读占位。</summary>
     private static string Summarize(string text)
     {
-        var single = text.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        var single = PluginText.ToSingleLine(text);
         if (single.Length == 0) return "[非文本消息]";
 
-        return single.Length <= MaxNodeTextLength ? single : single[..MaxNodeTextLength] + "…";
+        return PluginText.Truncate(single, MaxNodeTextLength);
     }
 }

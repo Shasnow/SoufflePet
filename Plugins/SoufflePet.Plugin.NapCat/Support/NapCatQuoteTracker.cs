@@ -3,13 +3,15 @@
 
 using System;
 using System.Collections.Generic;
-using System.Net.WebSockets;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using SoufflePet.Plugin.Sdk;
+using SoufflePet.Plugins.NapCat.Common;
+using SoufflePet.Plugins.NapCat.Contracts;
+using SoufflePet.Plugins.NapCat.Messaging;
 
-namespace SoufflePet.Plugins.NapCat;
+namespace SoufflePet.Plugins.NapCat.Support;
 
 /// <summary>缓存反查到的引用摘要，供读取远端历史时直接复用。</summary>
 internal sealed class NapCatQuoteTracker
@@ -21,12 +23,12 @@ internal sealed class NapCatQuoteTracker
     private const int MaxQuotes = 200;
 
     private readonly ILogger _logger;
-    private readonly NapCatConnection _connection;
+    private readonly INapCatConnection _connection;
     private readonly Lock _sync = new();
     private readonly Dictionary<string, string> _quotes = new(StringComparer.Ordinal);
     private readonly Queue<string> _quoteOrder = new();
 
-    public NapCatQuoteTracker(ILogger logger, NapCatConnection connection)
+    public NapCatQuoteTracker(ILogger logger, INapCatConnection connection)
     {
         _logger = logger;
         _connection = connection;
@@ -39,20 +41,18 @@ internal sealed class NapCatQuoteTracker
         long selfId,
         Func<long, string?>? resolveAtName = null)
     {
-        var socket = _connection.Socket;
-        if (socket is not { State: WebSocketState.Open }) return null;
+        if (!_connection.IsConnected) return null;
 
         var response = await _connection.SendActionAsync(
-                socket,
                 "get_msg",
                 new Dictionary<string, object?> { ["message_id"] = quotedId })
             .ConfigureAwait(false);
 
-        if (!response.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object) return null;
+        if (!NapCatResponses.TryGetData(response, out var data)) return null;
 
-        var quotedUserId = NapCatMessageParser.GetInt64(data, "user_id");
+        var quotedUserId = PluginJson.GetInt64(data, "user_id");
         if (quotedUserId <= 0 && data.TryGetProperty("sender", out var quotedSender))
-            quotedUserId = NapCatMessageParser.GetInt64(quotedSender, "user_id");
+            quotedUserId = PluginJson.GetInt64(quotedSender, "user_id");
 
         var summary = Summarize(NapCatMessageParser.ParseMessage(data, selfId, resolveAtName: resolveAtName).Text);
 
@@ -89,9 +89,9 @@ internal sealed class NapCatQuoteTracker
     /// <summary>把被引用的正文压成一行短摘要，避免长文把历史记录撑爆。</summary>
     private static string Summarize(string text)
     {
-        var single = text.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        var single = PluginText.ToSingleLine(text);
         if (single.Length == 0) return "[非文本消息]";
 
-        return single.Length <= QuotedSummaryLength ? single : single[..QuotedSummaryLength] + "…";
+        return PluginText.Truncate(single, QuotedSummaryLength);
     }
 }

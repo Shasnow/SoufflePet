@@ -72,10 +72,13 @@ public sealed class ChatTriggerRouter : IDisposable
             }
 
             var senderName = notification.Sender is { Length: > 0 } name ? name : "未知发送者";
-            // display 只给界面用；发给模型的内容用 XML 标记包裹，避免和用户正文混淆
+            // display 只给界面用；发给模型的内容用 XML 标记包裹，避免和用户正文混淆。
+            // 会话名（群名 / 对方昵称）有就带上：只看 group:123456 认不出是哪个群。
             var where = string.IsNullOrWhiteSpace(notification.ConversationId)
                 ? notification.PlatformId
-                : $"{notification.PlatformId} · {notification.ConversationId}";
+                : notification.ConversationName is { Length: > 0 } conversationName
+                    ? $"{notification.PlatformId} · {notification.ConversationId}（{conversationName}）"
+                    : $"{notification.PlatformId} · {notification.ConversationId}";
             var display = $"{PlatformNoticePrefix} {where} · {senderName}{FormatMarks(notification)}：" +
                           $"{(notification.Content.Length > 0 ? notification.Content : "（无正文）")}";
             _ = session.EnqueueSystemTurnAsync(BuildPlatformPrompt(notification), display, isPlatformNotice: true);
@@ -183,6 +186,9 @@ public sealed class ChatTriggerRouter : IDisposable
         builder.Append("<platform_message platform=\"").Append(EscapeAttribute(notification.PlatformId)).Append('"');
         if (notification.ConversationId is { Length: > 0 } conversation)
             builder.Append(" conversation=\"").Append(EscapeAttribute(conversation)).Append('"');
+        // 会话名只用于理解上下文（哪个群、对方是谁），回复仍然只用 conversation 的会话 id
+        if (notification.ConversationName is { Length: > 0 } conversationName)
+            builder.Append(" conversation_name=\"").Append(EscapeAttribute(conversationName)).Append('"');
         if (notification.Sender is { Length: > 0 } sender)
             builder.Append(" sender=\"").Append(EscapeAttribute(sender)).Append('"');
         // 消息 id 交给模型，用于按 id 引用这条消息（平台提示词里说明具体写法）

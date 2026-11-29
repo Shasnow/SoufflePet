@@ -4,14 +4,17 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using SoufflePet.Plugin.Sdk;
+using SoufflePet.Plugins.NapCat.Common;
+using SoufflePet.Plugins.NapCat.Configuration;
+using SoufflePet.Plugins.NapCat.Contracts;
 
-namespace SoufflePet.Plugins.NapCat;
+namespace SoufflePet.Plugins.NapCat.Features;
 
 /// <summary>把群管理工具调用翻译成 OneBot action，并统一做可管理群校验。</summary>
 internal sealed class NapCatGroupAdmin
@@ -23,10 +26,10 @@ internal sealed class NapCatGroupAdmin
     private const int MaxMemberListCount = 2000;
 
     private readonly ILogger _logger;
-    private readonly NapCatConnection _connection;
+    private readonly INapCatConnection _connection;
     private readonly NapCatConfig _config;
 
-    public NapCatGroupAdmin(ILogger logger, NapCatConnection connection, NapCatConfig config)
+    public NapCatGroupAdmin(ILogger logger, INapCatConnection connection, NapCatConfig config)
     {
         _logger = logger;
         _connection = connection;
@@ -158,7 +161,7 @@ internal sealed class NapCatGroupAdmin
                 cancellationToken)
             .ConfigureAwait(false);
 
-        if (!response.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+        if (!NapCatResponses.TryGetDataArray(response, out var data))
             return $"没有读到群 {groupId} 的成员列表。";
 
         var total = data.GetArrayLength();
@@ -181,10 +184,10 @@ internal sealed class NapCatGroupAdmin
             shown++;
             if (builder.Length > 0) builder.Append('\n');
 
-            var userId = NapCatMessageParser.GetInt64(member, "user_id");
-            var nickname = NapCatMessageParser.GetString(member, "nickname") ?? string.Empty;
-            var card = NapCatMessageParser.GetString(member, "card") ?? string.Empty;
-            var role = FormatRole(NapCatMessageParser.GetString(member, "role"));
+            var userId = PluginJson.GetInt64(member, "user_id");
+            var nickname = PluginJson.GetString(member, "nickname") ?? string.Empty;
+            var card = PluginJson.GetString(member, "card") ?? string.Empty;
+            var role = FormatRole(PluginJson.GetString(member, "role"));
 
             builder.Append($"{userId.ToString(CultureInfo.InvariantCulture)} {nickname}");
             if (card.Length > 0) builder.Append($"（群名片：{card}）");
@@ -204,11 +207,10 @@ internal sealed class NapCatGroupAdmin
         Dictionary<string, object?> parameters,
         CancellationToken cancellationToken)
     {
-        var socket = _connection.Socket;
-        if (socket is not { State: WebSocketState.Open })
+        if (!_connection.IsConnected)
             throw new InvalidOperationException("NapCat WebSocket 未连接，群管理操作没有执行。");
 
-        return await _connection.SendActionAsync(socket, action, parameters, cancellationToken).ConfigureAwait(false);
+        return await _connection.SendActionAsync(action, parameters, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>校验群号在允许管理的范围内；留空表示不限制。</summary>
