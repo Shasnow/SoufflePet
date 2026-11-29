@@ -27,6 +27,7 @@ public sealed partial class ChatTools
                 .Append(" 状态=").Append(task.Enabled ? "启用" : "停用")
                 .Append(" 计划=").Append(task.ScheduleText)
                 .Append(" 下次触发=").Append(task.NextRunText)
+                .Append(" 工作区=").Append(TaskWorkspaceText(task.WorkspacePath))
                 .Append(" 内容=").Append(ContentPreview(task.Content));
         }
         return builder.ToString();
@@ -41,6 +42,7 @@ public sealed partial class ChatTools
         [Description("once 方式的触发日期 yyyy-MM-dd，例如 2026-10-27；不传表示今天")] string? date = null,
         [Description("weekly 方式选中的星期，逗号分隔，1=周一 … 7=周日，例如 \"1,3,5\"；留空表示每天")] string? weekdays = null,
         [Description("interval 方式的间隔分钟数，1-10080；不传默认 60")] int? intervalMinutes = null,
+        [Description("任务执行时使用的工作区目录；相对路径按当前会话工作区解析，不传则投递到全局定时任务会话")] string? workspace = null,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(content))
@@ -48,16 +50,20 @@ public sealed partial class ChatTools
         if (!TryParseKind(kind, out var parsedKind)) return UnrecognizedKind(kind);
         if (!TryBuildSchedule(parsedKind, time, date, weekdays, intervalMinutes, out var schedule, out var error))
             return error;
+        if (!TryResolveTaskWorkspace(workspace, out var workspacePath, out var workspaceError))
+            return workspaceError;
 
         var taskName = string.IsNullOrWhiteSpace(name) ? "新任务" : name.Trim();
         var taskContent = content.Trim();
         var preview = ScheduledTaskService.PreviewTask(null, taskName, taskContent, schedule, enabled: null);
-        var detail = $"新建任务「{preview.Name}」（{preview.ScheduleText}）\n内容：{ContentPreview(preview.Content)}";
+        var detail = $"新建任务「{preview.Name}」（{preview.ScheduleText}，工作区：{TaskWorkspaceText(workspacePath)}）\n"
+            + $"内容：{ContentPreview(preview.Content)}";
         if (!await _access.RequestApprovalAsync("create_scheduled_task", detail, cancellationToken).ConfigureAwait(false))
             return ApprovalDenied(cancellationToken, "新建定时任务");
 
-        var created = _scheduledTasks.CreateScheduledTask(taskName, taskContent, schedule);
-        return $"已新建定时任务「{created.Name}」（{created.ScheduleText}），下次触发 {created.NextRunText}。";
+        var created = _scheduledTasks.CreateScheduledTask(taskName, taskContent, schedule, workspacePath);
+        return $"已新建定时任务「{created.Name}」（{created.ScheduleText}，工作区：{TaskWorkspaceText(created.WorkspacePath)}），"
+            + $"下次触发 {created.NextRunText}。";
     }
 
     /// <summary>修改定时任务：校验参数后交给调度服务落盘（只改传入的字段）。</summary>
@@ -71,6 +77,7 @@ public sealed partial class ChatTools
         [Description("weekly 方式新的星期，例如 \"1,3,5\"；传空字符串表示每天；不传保持原样")] string? weekdays = null,
         [Description("interval 方式新的间隔分钟数，1-10080；不传保持原样")] int? intervalMinutes = null,
         [Description("是否启用；不传保持原样")] bool? enabled = null,
+        [Description("新的工作区目录；相对路径按当前会话工作区解析，传空字符串表示改回全局定时任务会话；不传保持原样")] string? workspace = null,
         CancellationToken cancellationToken = default)
     {
         if (_scheduledTasks.FindTask(id) is not { } task) return TaskMissing(id);
@@ -86,19 +93,36 @@ public sealed partial class ChatTools
             schedule = parsed;
         }
 
+        // null 表示保持原样；空字符串表示改回全局（交给调度服务清空）
+        var workspaceSpecified = workspace is not null;
+        string? workspacePath = null;
+        if (workspaceSpecified && !string.IsNullOrWhiteSpace(workspace))
+        {
+            if (!TryResolveTaskWorkspace(workspace, out workspacePath, out var workspaceError))
+                return workspaceError;
+        }
+        else if (workspaceSpecified)
+        {
+            workspacePath = string.Empty;
+        }
+
         var newName = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
         var newContent = string.IsNullOrWhiteSpace(content) ? null : content.Trim();
-        if (newName is null && newContent is null && schedule is null && enabled is null)
-            return "没有给出任何要修改的内容：请至少提供名称、内容、调度或启用状态中的一项。";
+        if (newName is null && newContent is null && schedule is null && enabled is null && !workspaceSpecified)
+            return "没有给出任何要修改的内容：请至少提供名称、内容、调度、工作区或启用状态中的一项。";
 
         var preview = ScheduledTaskService.PreviewTask(task, newName, newContent, schedule, enabled);
-        var detail = $"修改任务「{task.Name}」\n当前：{task.ScheduleText}，{(task.Enabled ? "启用" : "停用")}\n"
-            + $"改动后：{preview.ScheduleText}，{(preview.Enabled ? "启用" : "停用")}\n内容：{ContentPreview(preview.Content)}";
+        var targetWorkspace = workspaceSpecified ? workspacePath : task.WorkspacePath;
+        var detail = $"修改任务「{task.Name}」\n"
+            + $"当前：{task.ScheduleText}，{(task.Enabled ? "启用" : "停用")}，工作区：{TaskWorkspaceText(task.WorkspacePath)}\n"
+            + $"改动后：{preview.ScheduleText}，{(preview.Enabled ? "启用" : "停用")}，工作区：{TaskWorkspaceText(targetWorkspace)}\n"
+            + $"内容：{ContentPreview(preview.Content)}";
         if (!await _access.RequestApprovalAsync("update_scheduled_task", detail, cancellationToken).ConfigureAwait(false))
             return ApprovalDenied(cancellationToken, "修改定时任务");
 
-        return _scheduledTasks.UpdateScheduledTask(task.Id, newName, newContent, schedule, enabled) is { } updated
-            ? $"已修改定时任务「{updated.Name}」（{updated.ScheduleText}），下次触发 {updated.NextRunText}。"
+        return _scheduledTasks.UpdateScheduledTask(task.Id, newName, newContent, schedule, enabled, workspacePath) is { } updated
+            ? $"已修改定时任务「{updated.Name}」（{updated.ScheduleText}，工作区：{TaskWorkspaceText(updated.WorkspacePath)}），"
+                + $"下次触发 {updated.NextRunText}。"
             : TaskMissing(id);
     }
 
@@ -250,6 +274,44 @@ public sealed partial class ChatTools
         }
         return result.Count > 0;
     }
+
+    /// <summary>
+    /// 解析任务工作区：空表示全局；相对路径按当前会话工作区解析，且必须是已存在的目录，
+    /// 避免建出一条触发时静默回落到全局会话的任务。
+    /// </summary>
+    private static bool TryResolveTaskWorkspace(string? workspace, out string? fullPath, out string error)
+    {
+        fullPath = null;
+        error = string.Empty;
+        if (string.IsNullOrWhiteSpace(workspace)) return true;
+
+        var raw = workspace.Trim();
+        if (raw.StartsWith('@')) raw = raw[1..].Trim().Trim('"');
+
+        string resolved;
+        try
+        {
+            resolved = WorkspaceContext.Resolve(raw);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            error = $"工作区路径无效：{ex.Message}";
+            return false;
+        }
+
+        if (!Directory.Exists(resolved))
+        {
+            error = $"工作区「{raw}」不存在或不是目录：{resolved}";
+            return false;
+        }
+
+        fullPath = resolved;
+        return true;
+    }
+
+    /// <summary>任务工作区的展示文本：未指定时投递到全局「定时任务」会话。</summary>
+    private static string TaskWorkspaceText(string? workspacePath) =>
+        string.IsNullOrWhiteSpace(workspacePath) ? "全局" : workspacePath;
 
     /// <summary>把任务内容压成单行预览，供审批与结果转述。</summary>
     private static string ContentPreview(string content)
