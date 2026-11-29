@@ -144,7 +144,7 @@ public sealed record AppSnapshotDto(
     ChatSnapshotDto? Chat,
     IReadOnlyList<WorkspaceDto> Workspaces);
 
-public sealed record WindowStateDto(bool Visible, bool Maximized);
+public sealed record WindowStateDto(bool Visible, bool Maximized, bool AlwaysOnTop);
 
 /// <summary>一条命令的定义。<c>ArgumentKind</c> 为 none / model / approval，界面据此决定参数补全来源。</summary>
 public sealed record SlashCommandDto(

@@ -295,7 +295,7 @@ export class BridgeClient {
         break
       }
       case 'window.state': {
-        const data = payload as { visible?: boolean; maximized?: boolean }
+        const data = payload as { visible?: boolean; maximized?: boolean; alwaysOnTop?: boolean }
         useUiStore.getState().setWindowState(data)
         break
       }

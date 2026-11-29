@@ -295,8 +295,9 @@ interface AppSnapshotDto {
 | `window.resize` | `{edge:'l'|'r'|'t'|'b'|'lt'|'rt'|'lb'|'rb'}` | `null` |
 | `window.minimize` | `{}` | `null` |
 | `window.maximize` | `{}` | `null`（切换最大化/还原） |
+| `window.toggleTopmost` | `{}` | `WindowStateDto`（切换置顶，落盘并广播 `window.state`） |
 | `window.close` | `{}` | `null`（隐藏，不退出） |
-| `window.state` | `{}` | `{visible,maximized}`；事件同名 |
+| `window.state` | `{}` | `{visible,maximized,alwaysOnTop}`；事件同名 |
 
 #### 设置
 
@@ -444,7 +445,7 @@ interface Live2DModelDto {
 | `session.updated` | `{sessions:SessionSummaryDto[],activeId:string|null,rev}` | 新建/重命名/删除/排序/标题生成 |
 | `host.theme` | `ThemeDto & {rev}` | 强调色/跟随系统变化 |
 | `host.log` | `{level:'debug'|'info'|'warn'|'error',msg}` | `?debug=1` 浮层 |
-| `window.state` | `{visible:boolean,maximized:boolean,rev}` | 最大化/还原/显示 |
+| `window.state` | `{visible:boolean,maximized:boolean,alwaysOnTop:boolean,rev}` | 最大化/还原/显示、置顶切换 |
 | `nav.goto` | `{route}` | 宿主让页面跳转（如旧菜单打开设置） |
 | `toast` | `{level,text}` | 宿主主动提示 |
 
@@ -547,7 +548,8 @@ type ChatOp =
 - 标题栏空白区 `pointerdown` → `window.drag`（宿主 `ReleaseCapture + WM_NCLBUTTONDOWN/HTCAPTION`）。
 - 8 向缩放：页面最外圈 6 px 判定并设 cursor，`pointerdown` → `window.resize`；宿主 `GetCursorPos` 填 lParam 后发 `WM_NCLBUTTONDOWN`。最大化时页面禁用边带。
 - 双击标题栏 → `window.maximize`；最大化状态由 `window.state` 同步。
-- 首次显示 1120×760 DIP，最小 400×520；几何存 `ui-window.json` 并夹到工作区。
+- 首次显示 1120×760 DIP，最小 400×520；几何与置顶状态存 `ui-window.json` 并夹到工作区。
+- 顶栏置顶按钮 → `window.toggleTopmost`；按钮用 `aria-pressed` + `data-active` 表示状态，点击期间禁用防重复触发。
 - `Esc` 只关闭最上层浮层/抽屉，不隐藏主窗口；快捷键 `Ctrl+Alt+Space` 由宿主切换窗口显隐。
 
 ## 11. Mock 模式（前端独立开发/验收）

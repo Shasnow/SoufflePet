@@ -9,8 +9,14 @@ using SoufflePet.Services;
 
 namespace SoufflePet.Utils;
 
-/// <summary>主窗口几何（物理像素位置 + DIP 尺寸）；与历史窗口轮数的 window.json 分开。</summary>
-public sealed record UiWindowState(int X, int Y, double Width, double Height, bool Maximized);
+/// <summary>主窗口几何（物理像素位置 + DIP 尺寸）与置顶状态；与历史窗口轮数的 window.json 分开。</summary>
+public sealed record UiWindowState(
+    int X,
+    int Y,
+    double Width,
+    double Height,
+    bool Maximized,
+    bool AlwaysOnTop = false);
 
 /// <summary><c>~/.souffle/ui-window.json</c> 的读写；损坏/缺失时返回 null。</summary>
 public static class UiWindowStore

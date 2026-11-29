@@ -24,6 +24,8 @@ public interface IAppWindowCommands
     void BeginResize(string edge);
     void Minimize();
     void ToggleMaximize();
+    /// <summary>切换窗口置顶；宿主会保存并广播 window.state。</summary>
+    void ToggleAlwaysOnTop();
     void HideWindow();
     WindowStateDto GetWindowState();
 
@@ -211,6 +213,9 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
                 case "window.maximize":
                     _window.ToggleMaximize();
                     return null;
+                case "window.toggleTopmost":
+                    _window.ToggleAlwaysOnTop();
+                    return _window.GetWindowState();
                 case "window.close":
                     _window.HideWindow();
                     return null;

@@ -9,12 +9,14 @@ interface UiState {
   drawerOpen: boolean
   maximized: boolean
   visible: boolean
+  alwaysOnTop: boolean
   toggleSidebar: () => void
   toggleDrawer: () => void
   setDrawerOpen: (open: boolean) => void
   setSidebarCollapsed: (collapsed: boolean) => void
   setSidebarWidth: (width: number) => void
-  setWindowState: (state: { visible?: boolean; maximized?: boolean }) => void
+  setAlwaysOnTop: (alwaysOnTop: boolean) => void
+  setWindowState: (state: { visible?: boolean; maximized?: boolean; alwaysOnTop?: boolean }) => void
 }
 
 const SIDEBAR_KEY = 'soufflepet.sidebarCollapsed'
@@ -70,6 +72,7 @@ export const useUiStore = create<UiState>()((set, get) => ({
   drawerOpen: false,
   maximized: false,
   visible: true,
+  alwaysOnTop: false,
   toggleSidebar: () => {
     if (window.innerWidth < 720) {
       set({ drawerOpen: !get().drawerOpen })
@@ -90,9 +93,11 @@ export const useUiStore = create<UiState>()((set, get) => ({
     set({ sidebarWidth: clamped })
     persistSidebarWidth(clamped)
   },
+  setAlwaysOnTop: (alwaysOnTop) => set({ alwaysOnTop }),
   setWindowState: (state) =>
     set((current) => ({
       visible: state.visible ?? current.visible,
       maximized: state.maximized ?? current.maximized,
+      alwaysOnTop: state.alwaysOnTop ?? current.alwaysOnTop,
     })),
 }))

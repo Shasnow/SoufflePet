@@ -257,13 +257,31 @@ public sealed class AppWebWindow : Window, IAppWindowCommands
     public void ToggleMaximize() =>
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
+    /// <summary>切换置顶：立即改窗口层级、落盘并广播，页面按钮据此同步激活态。</summary>
+    public void ToggleAlwaysOnTop()
+    {
+        Topmost = !Topmost;
+        try
+        {
+            // 置顶时提到前台，避免窗口被其他置顶窗口压住后看起来「没生效」
+            if (Topmost) Activate();
+        }
+        catch (Exception ex)
+        {
+            Logger.Debug(ex, "activate after topmost failed");
+        }
+
+        SaveGeometry();
+        PublishWindowState();
+    }
+
     public void HideWindow() => HideAndSave();
 
     /// <summary>向页面推一条 toast（M2 用于“尚未接入”的占位说明）。</summary>
     public void Notify(string text, string level = "info") =>
         _bridge.PublishEvent("toast", new { level, text });
 
-    public WindowStateDto GetWindowState() => new(IsVisible, WindowState == WindowState.Maximized);
+    public WindowStateDto GetWindowState() => new(IsVisible, WindowState == WindowState.Maximized, Topmost);
 
     public async Task<IReadOnlyList<string>> PickFilesAsync()
     {
@@ -391,6 +409,7 @@ public sealed class AppWebWindow : Window, IAppWindowCommands
             _normalHeight = Height;
             _hasNormalGeometry = true;
             if (saved.Maximized) WindowState = WindowState.Maximized;
+            Topmost = saved.AlwaysOnTop;
             return;
         }
 
@@ -421,7 +440,8 @@ public sealed class AppWebWindow : Window, IAppWindowCommands
             _normalPosition.Y,
             Math.Max(MinWidth, _normalWidth),
             Math.Max(MinHeight, _normalHeight),
-            WindowState == WindowState.Maximized));
+            WindowState == WindowState.Maximized,
+            Topmost));
     }
 
     private void PublishWindowState()

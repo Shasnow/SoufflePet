@@ -353,6 +353,8 @@ export interface Live2DModelDto {
 export interface WindowStateDto {
   visible: boolean
   maximized: boolean
+  /** 窗口是否置顶（始终位于其他窗口之上）；由宿主持久化到 ui-window.json */
+  alwaysOnTop: boolean
 }
 
 /** 命令的参数类型：none 无参数，model / approval 由界面给出候选。 */

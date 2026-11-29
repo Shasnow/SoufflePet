@@ -281,6 +281,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
   let rev = 1024
   let activeId: string | null = 's-welcome'
   let maximized = false
+  let alwaysOnTop = false
   const initialMode = options.mode ?? 'dark'
   let theme: ThemeDto = {
     mode: initialMode,
@@ -1546,12 +1547,19 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
           }
           case 'window.maximize': {
             maximized = !maximized
-            emitEvent('window.state', { visible: true, maximized })
+            emitEvent('window.state', { visible: true, maximized, alwaysOnTop })
             response(id, null)
             return
           }
+          case 'window.toggleTopmost': {
+            alwaysOnTop = !alwaysOnTop
+            const state = { visible: true, maximized, alwaysOnTop } satisfies WindowStateDto
+            emitEvent('window.state', state)
+            response(id, state)
+            return
+          }
           case 'window.state': {
-            response(id, { visible: true, maximized } satisfies WindowStateDto)
+            response(id, { visible: true, maximized, alwaysOnTop } satisfies WindowStateDto)
             return
           }
           case 'settings.appearance.get': {

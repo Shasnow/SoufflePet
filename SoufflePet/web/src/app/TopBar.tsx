@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-import { ChevronRight, Copy, Menu, Minus, Sparkles, Square, Users, X } from 'lucide-react'
+import { ChevronRight, Copy, Menu, Minus, Pin, PinOff, Sparkles, Square, Users, X } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { invoke } from '@/bridge/client'
-import type { SessionSummaryDto } from '@/bridge/contracts'
+import type { SessionSummaryDto, WindowStateDto } from '@/bridge/contracts'
 import { useAppStore } from '@/stores/appStore'
 import { ancestorsOf, useSessionStore } from '@/stores/sessionStore'
 import { useUiStore } from '@/stores/uiStore'
@@ -83,11 +83,17 @@ export function TopBar() {
   const sessions = useSessionStore((state) => state.sessions)
   const activeId = useSessionStore((state) => state.activeId)
   const maximized = useUiStore((state) => state.maximized)
+  const alwaysOnTop = useUiStore((state) => state.alwaysOnTop)
+  const setAlwaysOnTop = useUiStore((state) => state.setAlwaysOnTop)
+  const setWindowState = useUiStore((state) => state.setWindowState)
   const toggleSidebar = useUiStore((state) => state.toggleSidebar)
   const route = useRoute()
 
   const timer = useRef<number | null>(null)
   const start = useRef<{ x: number; y: number } | null>(null)
+  // 用 ref 同步拦截连击：state 更新是异步的，同一帧内的两次点击都会看到旧的 busy 值。
+  const pinBusyRef = useRef(false)
+  const [pinBusy, setPinBusy] = useState(false)
 
   const activeSession = sessions.find((session) => session.id === activeId)
   const ancestors = useMemo(() => ancestorsOf(sessions, activeId), [sessions, activeId])
@@ -123,6 +129,25 @@ export function TopBar() {
     timer.current = null
     start.current = null
     void invoke('window.drag').catch(() => undefined)
+  }
+
+  /** 置顶切换：先乐观更新按钮，宿主返回/广播后再对齐；失败回滚。 */
+  const toggleAlwaysOnTop = async () => {
+    if (pinBusyRef.current) return
+    pinBusyRef.current = true
+    setPinBusy(true)
+
+    const next = !useUiStore.getState().alwaysOnTop
+    setAlwaysOnTop(next)
+    try {
+      const state = await invoke<WindowStateDto>('window.toggleTopmost')
+      setWindowState(state)
+    } catch {
+      setAlwaysOnTop(!next)
+    } finally {
+      pinBusyRef.current = false
+      setPinBusy(false)
+    }
   }
 
   return (
@@ -190,6 +215,19 @@ export function TopBar() {
         ) : null}
       </div>
       <div className="topbar-actions">
+        <button
+          type="button"
+          className="window-btn"
+          data-active={alwaysOnTop}
+          aria-label={alwaysOnTop ? '取消置顶' : '置顶窗口'}
+          aria-pressed={alwaysOnTop}
+          title={alwaysOnTop ? '取消置顶' : '置顶窗口'}
+          disabled={pinBusy}
+          data-no-drag
+          onClick={() => void toggleAlwaysOnTop()}
+        >
+          {alwaysOnTop ? <PinOff size={14} /> : <Pin size={14} />}
+        </button>
         <button
           type="button"
           className="window-btn"

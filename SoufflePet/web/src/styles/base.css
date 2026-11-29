@@ -251,6 +251,28 @@
   color: var(--text-1);
 }
 
+.window-btn:active:not(:disabled) {
+  background: var(--surface-3);
+}
+
+.window-btn:disabled {
+  color: var(--text-disabled);
+  background: transparent;
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* 置顶等开关型窗口按钮：激活时用强调色标示当前状态 */
+.window-btn[data-active='true'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.window-btn[data-active='true']:hover:not(:disabled) {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
 .window-btn.is-close:hover {
   background: var(--danger);
   color: var(--on-accent);
