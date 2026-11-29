@@ -55,15 +55,16 @@ public interface IGamepadService : IDisposable
     GamepadState State { get; }
 
     /// <summary>
-    /// 开始轮询手柄/键鼠输入：模型显示手柄时调用（自动命中游戏，或托盘手动开启游戏模式）。
+    /// 开始轮询手柄/键鼠输入：模型显示手柄时调用（自动命中游戏，或托盘手动开启游戏模式），
+    /// 且桌宠窗口处于活跃状态（可见且亮屏；隐藏/关屏时组合根会调用 Stop）。
     /// 重复调用无副作用；恢复时重置平滑值与光标基准，不从旧值跳变。
     /// </summary>
     void Start();
 
     /// <summary>
-    /// 停止轮询并清零输入状态：模型不显示手柄时调用。
+    /// 停止轮询并清零输入状态：模型不显示手柄、或桌宠窗口隐藏/关屏时调用。
     /// 重复调用无副作用——不驱动时没有必要每 33ms 查一遍 XInput/键鼠/光标。
-    /// 与窗口侧参数驱动（IPetWindow.SetGamepadEnabled）同源，由 App 组合根统一调用。
+    /// 与窗口侧参数驱动（IPetWindow.SetGamepadEnabled）同源，由 App 组合根按「联动 + 活跃状态」统一调用。
     /// </summary>
     void Stop();
 }
@@ -76,8 +77,8 @@ public interface IGamepadService : IDisposable
 /// 十字键保持原位不参与对调。
 /// 轮询周期 33ms（约 30Hz）：对桌面宠物这种"跟着动"的输入已经足够，
 /// 且每轮只有几次 P/Invoke（XInputGetState / GetAsyncKeyState / GetCursorPos），资源占用可忽略。
-/// 轮询仅在 Start() 后进行、Stop() 后完全停转，不占 CPU；恢复时重置平滑值与光标基准，
-/// 避免带着旧值跳变。
+/// 轮询仅在 Start() 后进行、Stop() 后完全停转，不占 CPU：桌宠隐藏或关屏时组合根会 Stop，
+/// 不会在后台继续监听输入；恢复时重置平滑值与光标基准，避免带着旧值跳变。
 /// </summary>
 public sealed class GamepadService : IGamepadService
 {

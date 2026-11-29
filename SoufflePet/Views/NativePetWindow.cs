@@ -25,6 +25,15 @@ public class NativePetWindow : Window, IPetWindow
     private readonly SouffleSettings _settings;
     private readonly DispatcherTimer _renderTimer;
 
+    /// <summary>手柄输入服务：供应渲染层读取的输入快照，启停由组合根按活跃状态统一把关。</summary>
+    private readonly IGamepadService _gamepad;
+
+    /// <summary>上一次上报的活跃状态（可见 且 亮屏）：<see cref="IPetWindow.IsActive" /> 的唯一来源。</summary>
+    private bool _active;
+
+    /// <summary>窗口是否已关闭：关闭后不再改定时器与活跃状态，避免把定时器挂在已回收的窗口上。</summary>
+    private bool _closed;
+
     /// <summary>右键菜单与其中的「切换模型」「切换表情」「切换动作」子菜单：子项每次弹出前重建。</summary>
     private readonly MenuFlyout _petMenu;
     private readonly MenuItem _modelMenu;
@@ -90,6 +99,7 @@ public class NativePetWindow : Window, IPetWindow
 
         _control = new NativePetControl(settings);
         _settings = settings;
+        _gamepad = gamepad;
 
         // 右上角帧率叠加层：半透明底保证任意背景下可读，不参与命中检测（穿透判定读的是 GL 帧缓冲）
         _fpsText = new TextBlock
@@ -112,18 +122,17 @@ public class NativePetWindow : Window, IPetWindow
 
         // 定时器只负责输入侧与统计，不驱动 GL 重绘：重绘由渲染回调自续帧
         // （跟随合成器帧时钟 / 显示器 vsync），不限帧。
+        // 不在这里启动：与 GL 续帧同一门控，由 ControlRenderLoop 在「可见 且 亮屏」时拉起。
         _renderTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _renderTimer.Tick += (_, _) =>
         {
-            if (!_displayOn) return; // 关屏期间停掉输入轮询/统计（渲染链同样已停）
             TrackGlobalCursor();
             UpdateClickThrough();
             UpdateFps();                                        // 每满 1 秒刷新一次帧率显示
             _control.SetLipSync(lipSync.CurrentLevel);          // 口型律动音量每帧推给渲染层
             _control.SetLipSyncWide(lipSync.CurrentWideLevel);  // 口型水平宽窄每帧推给渲染层
-            _control.SetGamepadInput(gamepad.State);            // 手柄输入快照喂给渲染层（服务内部 30Hz 轮询）
+            _control.SetGamepadInput(_gamepad.State);           // 手柄输入快照喂给渲染层（服务内部 30Hz 轮询）
         };
-        _renderTimer.Start();
 
         // 隐藏超时后卸载模型释放显存：到点请求渲染线程释放，恢复显示时停表并由首帧重新加载
         _unloadTimer.Tick += OnUnloadTick;
@@ -379,6 +388,13 @@ public class NativePetWindow : Window, IPetWindow
     }
 
     /// <inheritdoc />
+    // 显式实现：基类 WindowBase 已有同名 IsActive（键盘焦点），语义不同，避免覆盖
+    bool IPetWindow.IsActive => _active;
+
+    /// <inheritdoc />
+    public event Action? ActiveChanged;
+
+    /// <inheritdoc />
     public void SetDisplayPower(bool on)
     {
         if (_displayOn == on) return;
@@ -387,21 +403,39 @@ public class NativePetWindow : Window, IPetWindow
         ControlRenderLoop();
     }
 
-    /// <summary>按"窗口可见 且 显示器亮"决定渲染链启停：关屏/隐藏都停，两者都恢复才拉起。</summary>
+    /// <summary>按"窗口可见 且 显示器亮"决定渲染链与输入轮询启停：关屏/隐藏都停，两者都恢复才拉起。</summary>
     private void ControlRenderLoop()
     {
+        if (_closed) return;
+
         var active = IsVisible && _displayOn;
         _control.SetRenderLoopEnabled(active);
 
-        // 停渲染的同时挂上卸载计时：真隐藏满一分钟后把模型纹理等显存还回去；
-        // 重新可见时停表并撤销卸载请求（模型若已释放，首帧会自动重新加载）
+        // 输入侧同源门控：隐藏/关屏期间停掉 16ms 定时器（命中检测、光标跟随、帧率统计与输入推送），
+        // 不在后台继续读键盘/光标；手柄等后台服务的启停由组合根响应 ActiveChanged 处理。
         if (active)
         {
-            _unloadTimer.Stop();
-            return;
+            // 恢复时重新计时：否则首秒的帧率分母是整段隐藏时长，会先显示 0
+            _fpsSampleTime = DateTime.Now;
+            _fpsAccum = 0;
+            _renderTimer.Start();
+        }
+        else
+        {
+            _renderTimer.Stop();
         }
 
-        _unloadTimer.Start();
+        // 先处理卸载计时，再通知组合根：处理器的异常不会让计时器停在错误状态
+        // （停渲染的同时挂上卸载计时：真隐藏满一分钟后把模型纹理等显存还回去；
+        // 重新可见时停表并撤销卸载请求，模型若已释放，首帧会自动重新加载）
+        if (active) _unloadTimer.Stop();
+        else _unloadTimer.Start();
+
+        if (_active != active)
+        {
+            _active = active;
+            ActiveChanged?.Invoke();
+        }
     }
 
     /// <summary>
@@ -436,9 +470,10 @@ public class NativePetWindow : Window, IPetWindow
         Close();
     }
 
-    /// <summary>关闭时停掉两个定时器：DispatcherTimer 的回调一直引用着窗口，不停表窗口就回收不掉。</summary>
+    /// <summary>关闭时停掉两个定时器并锁住门控：DispatcherTimer 的回调一直引用着窗口，不停表窗口就回收不掉。</summary>
     protected override void OnClosed(EventArgs e)
     {
+        _closed = true;
         _renderTimer.Stop();
         _unloadTimer.Stop();
         base.OnClosed(e);

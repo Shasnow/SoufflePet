@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Serilog;
 using SoufflePet.Chat;
@@ -119,6 +120,26 @@ public class App : Application
             // 自动事件自然落到无变化的分支，因此不需要在事件里单独 early return。
             autoExpression.ExpressionChanged += _ => ApplyExpression();
 
+            // 桌宠活跃状态（可见 且 亮屏）变化：隐藏/关屏时停掉自动表情检测、手柄轮询与口型采集，
+            // 避免在后台继续监听进程/窗口、读手柄/键鼠或占用音频设备；恢复时按当前设置重新拉起。
+            // 处理推迟到下一轮消息循环执行，并合并同一批翻转：这些动作会同步枚举进程、读 model3.json、
+            // 开关 WASAPI 设备，留在 Show()/Hide() 的调用栈里（以及连点托盘时）会造成可感知的卡顿。
+            var activeRefreshPending = false;
+            void RefreshActiveState()
+            {
+                if (activeRefreshPending) return;
+                activeRefreshPending = true;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    activeRefreshPending = false;
+                    if (_provider is null) return; // 应用已退出：服务都释放了，不再触碰
+                    ApplyAutoExpression();
+                    ApplyLinkage();
+                }, DispatcherPriority.Background);
+            }
+
+            petOps.ActiveChanged += RefreshActiveState;
+
             // ===== 设置变化统一接线 =====
             // SouffleSettings 是唯一事实源：任何写入方（托盘菜单/设置界面）只改属性，
             // 持久化与运行时副作用全部在这一个订阅里处理，写入方不做 Save、不直接调服务。
@@ -158,9 +179,13 @@ public class App : Application
                 }
             };
             
-            void ApplyAutoExpression(){
-                if (settings.AutoExpressionEnabled) autoExpression.Start();
-                else autoExpression.Stop();
+            void ApplyAutoExpression()
+            {
+                // 桌宠隐藏/关屏时只暂停轮询（Suspend：保留当前表情，恢复后不闪回默认）；
+                // 只有开关被关掉才走 Stop（停表 + 清检测状态 + 让表情回默认）。
+                if (!settings.AutoExpressionEnabled) autoExpression.Stop();
+                else if (petOps.IsActive) autoExpression.Start();
+                else autoExpression.Suspend();
             }
 
             // 开机自启：把设置写进/移出 HKCU Run 注册表项（失败只记警告，不影响应用运行）
@@ -194,32 +219,36 @@ public class App : Application
             }
 
             // 联动服务启停：同一时刻只有一个联动在跑（game > music），因此两者不会抢占。
-            // 手柄侧：随生效表情一起也决定服务是否轮询——停下后不再每 33ms 查 XInput/键鼠/光标。
-            // 口型侧：是否真的开始采集由 LipSyncService 内部按 LipSyncEnabled 把关，
+            // 手柄/口型都只在桌宠活跃（可见且亮屏）时运行：隐藏/关屏期间停掉轮询与音频采集，
+            // 不在后台继续听输入。
+            // 口型侧：是否真的开始采集还由 LipSyncService 内部按 LipSyncEnabled 把关，
             //         这里不重复判断（重复判断会让总开关重新勾选时服务的 music 态已被清掉、采不回来）。
             void ApplyLinkage()
             {
                 // 手柄联动只在当前模型确实登记了游戏表情时开启：表情不存在时模型不会显示手柄，
                 // 用户按键看不到任何反馈，继续轮询只是白耗 CPU。
                 // 口型不受此限制——模型总有嘴，表情缺失时口型律动照常工作。
+                // 判定本身是纯函数（PetLinkagePlan），由 Core 测试锁住「隐藏即全停」「game 优先」。
                 var gameExpression = settings.AutoExpressionGameExpression;
                 var hasGameExpression = gameExpression.Length > 0
                     && expressions.GetExpressionNames()
                         .Any(name => string.Equals(name, gameExpression, StringComparison.OrdinalIgnoreCase));
-                var pad = settings.GamepadEnabled
-                    && hasGameExpression
-                    && autoExpression.EffectiveExpression == gameExpression;
-                petOps.SetGamepadEnabled(pad);
-                if (pad) gamepad.Start(); else gamepad.Stop();
-
-                if (!pad && autoExpression.EffectiveExpression == settings.AutoExpressionMusicExpression) lipSync.Start();
-                else lipSync.Stop();
+                var plan = PetLinkagePlan.DecideLinkage(
+                    petOps.IsActive,
+                    settings.GamepadEnabled,
+                    hasGameExpression,
+                    autoExpression.EffectiveExpression,
+                    gameExpression,
+                    settings.AutoExpressionMusicExpression);
+                petOps.SetGamepadEnabled(plan.Gamepad);
+                if (plan.Gamepad) gamepad.Start(); else gamepad.Stop();
+                if (plan.LipSync) lipSync.Start(); else lipSync.Stop();
             }
 
             petOps.SetGazeFollow(settings.GazeFollowEnabled);
             petOps.SetFpsVisible(settings.IsShowFps);
             // 应用持久化的初始状态（订阅只响应变化，初始值需显式应用一次）。
-            // 此时模型尚未加载，表情由窗口侧缓存、模型就绪后补设（两类窗口都有该机制）。
+            // 此时模型尚未加载，表情由窗口侧缓存、模型就绪后补设。
             ApplyExpression();
             ApplyAutoStart(); // 开机自启：启动时按设置重写一次注册表项（exe 移动后自动刷新路径）
 
@@ -240,7 +269,10 @@ public class App : Application
             var power = _provider.GetRequiredService<IPowerNotificationService>();
             power.DisplayPowerChanged += petOps.SetDisplayPower;
             power.Start(window);
-            ApplyAutoExpression(); // 自动表情检测：启动时按设置决定是否启动
+            // 启动时按设置应用一次：Show() 里的 ActiveChanged 已经排了一次刷新，这里补一次调用，
+            // 不依赖「订阅早于 Show()」这个隐式顺序（否则改了顺序会变成联动永远不启动）。
+            ApplyAutoExpression();
+            ApplyLinkage();
 
             // 对话窗口热键（Ctrl+Alt+Space）：同样复用桌宠窗口句柄，须在 Show() 之后注册
             _provider.GetRequiredService<IAppWindowService>().Start(window);

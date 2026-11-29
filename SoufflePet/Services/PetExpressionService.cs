@@ -26,6 +26,10 @@ public sealed class PetExpressionService : IPetController
     private readonly SouffleSettings _settings;
     private IPetWindow? _petWindow;
 
+    /// <summary>表情名缓存键（model3.json 路径 + 最后写入时间）与缓存值。</summary>
+    private string? _expressionCacheKey;
+    private IReadOnlyList<string> _expressionCache = [];
+
     public PetExpressionService(SouffleSettings settings)
     {
         _settings = settings;
@@ -37,7 +41,11 @@ public sealed class PetExpressionService : IPetController
         _petWindow = petWindow;
     }
 
-    /// <summary>当前模型声明的表情名（model3.json 的 FileReferences.Expressions，未配置时为空）。</summary>
+    /// <summary>
+    /// 当前模型声明的表情名（model3.json 的 FileReferences.Expressions，未配置时为空）。
+    /// 结果按「文件路径 + 最后写入时间」缓存：联动判定会在每次显隐/亮屏时调用，重复读盘解析没有必要；
+    /// 换模型或外部改了 model3.json 时键自然变化，无需显式清理。
+    /// </summary>
     public IReadOnlyList<string> GetExpressionNames()
     {
         var model = _settings.ActiveLive2DModel;
@@ -45,6 +53,28 @@ public sealed class PetExpressionService : IPetController
 
         var modelDir = Path.Combine(Live2DModelService.ResolveModelsRoot(_settings), model.FolderName);
         var path = Path.Combine(modelDir, $"{model.FileStem}.model3.json");
+
+        string key;
+        try
+        {
+            key = $"{path}|{File.GetLastWriteTimeUtc(path).Ticks}";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return [];
+        }
+
+        if (key == _expressionCacheKey) return _expressionCache;
+
+        var names = ReadExpressionNames(path);
+        _expressionCacheKey = key;
+        _expressionCache = names;
+        return names;
+    }
+
+    /// <summary>读 model3.json 里的表情名列表；文件缺失或格式异常时返回空列表。</summary>
+    private static IReadOnlyList<string> ReadExpressionNames(string path)
+    {
         try
         {
             using var document = JsonDocument.Parse(File.ReadAllText(path));

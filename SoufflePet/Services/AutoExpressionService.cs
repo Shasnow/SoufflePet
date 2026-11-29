@@ -19,7 +19,8 @@ public interface IAutoExpressionService : IDisposable
     /// <summary>
     /// 新进程启动事件：每轮轮询与上一轮进程快照对比，本轮新出现的进程名逐个回调。
     /// 首次轮询只建立基线不回调（避免把启动瞬间已在运行的进程当成新启动）；
-    /// 仅在轮询运行（自动表情开启）期间有效，关闭开关会丢弃基线，重新开启后的首轮同样不回调。
+    /// 暂停（桌宠隐藏/关屏）期间不采集，恢复后会把暂停期间启动的进程视为新启动；
+    /// 关闭开关则丢弃基线，重新开启后的首轮同样不回调。
     /// </summary>
     event Action<string>? OnProcessStart;
 
@@ -33,16 +34,26 @@ public interface IAutoExpressionService : IDisposable
     /// 当前生效的表情名（null = 无表情）。组合根结算时根据手动模式开关决定是用 CurrentExpression 还是手动模式的表情。
     /// </summary>
     string? EffectiveExpression { get; set; }
-    
+
+    /// <summary>开始（或从暂停中恢复）轮询：立即采集一轮，之后按轮询间隔继续。重复调用无副作用。</summary>
     void Start();
-    
+
+    /// <summary>
+    /// 暂停轮询（桌宠隐藏或关屏）：只停表，保留当前检测状态与表情，恢复时原位继续，不会闪回默认表情。
+    /// 与 <see cref="Stop" /> 的区别是后者把状态清成「无命中」并让表情回默认（等价于用户关掉开关）。
+    /// 重复调用无副作用。
+    /// </summary>
+    void Suspend();
+
+    /// <summary>关闭轮询：停表并清零检测状态、让表情回默认。重复调用无副作用。</summary>
     void Stop();
 }
 
 /// <summary>
 /// 自动表情联动服务：定时按逐应用条目轮询检测（进程检测 / 前台窗口检测两种方案），
 /// 命中状态汇总（game 优先于 music）后通过 ExpressionChanged 事件通知窗口切换表情，全部未命中则恢复默认。
-/// 原生版与 WebView 版共用同一个服务实例（App 启动时创建一次）。
+/// 仅在「自动表情开关开启 且 桌宠活跃（可见且亮屏）」时轮询（App 接线）：隐藏/关屏走 Suspend 只停表，
+/// 保留当前表情；关掉开关才走 Stop 清状态。
 /// </summary>
 public class AutoExpressionService : IAutoExpressionService
 {
@@ -87,13 +98,24 @@ public class AutoExpressionService : IAutoExpressionService
 
     public void Start()
     {
+        if (_timer.IsEnabled) return; // 已在轮询：重复调用不重复采集
         _timer.Start();
         PollOnce();
         Logger.Information("auto expression started, poll every {Seconds} seconds", _settings.AutoExpressionPollSeconds);
     }
-    
+
+    public void Suspend()
+    {
+        if (!_timer.IsEnabled) return;
+        // 只停表：保留 _lastState 与进程基线，恢复时状态没变就不会重发事件、不会把表情闪回默认
+        _timer.Stop();
+        Logger.Information("auto expression suspended");
+    }
+
     public void Stop()
     {
+        // 已经停在关闭态（例如隐藏后又关掉开关）：不重复清状态、不重复发事件
+        if (!_timer.IsEnabled && _lastState == AppState.None) return;
         _timer.Stop();
         _lastState = AppState.None;
         _processCache = null;

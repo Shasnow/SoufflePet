@@ -12,12 +12,15 @@ namespace SoufflePet.Services;
 public interface ILipSyncService : IDisposable
 {
     /// <summary>
-    /// 开始口型律动：进入 music 状态时调用（自动检测命中或手动音乐模式）。
+    /// 开始口型律动：进入 music 状态且桌宠活跃（可见且亮屏）时调用（自动检测命中或手动音乐模式）。
     /// 重复调用无副作用；实际是否开始采集还受 LipSyncEnabled 开关控制。
     /// </summary>
     void Start();
 
-    /// <summary>停止口型律动：离开 music 状态时调用。重复调用无副作用；停用即闭嘴并释放音频设备。</summary>
+    /// <summary>
+    /// 停止口型律动：离开 music 状态或桌宠隐藏/关屏时调用。
+    /// 重复调用无副作用；停用即闭嘴并释放音频设备。
+    /// </summary>
     void Stop();
 
     /// <summary>平滑后的音量（0~1），驱动 ParamMouthOpenY；采集线程写、渲染/UI 线程读。</summary>
@@ -31,7 +34,8 @@ public interface ILipSyncService : IDisposable
 /// 音乐口型律动服务：用 NAudio 的 WasapiLoopbackCapture 采集系统正在播放的声音
 /// （桌面/耳机里放什么就驱动什么，无需麦克风权限），计算 RMS 音量并做攻击/释放平滑，
 /// 输出 0~1 的口型值供渲染侧每帧写入 ParamMouthOpenY。
-/// 采集仅在"自动表情处于 music 状态 且 托盘开关开启"时进行（App 接线），停用时不占音频设备。
+/// 采集仅在"自动表情处于 music 状态 且 托盘开关开启 且 桌宠活跃（可见且亮屏）"时进行（App 接线），
+/// 停用时不占音频设备。
 /// </summary>
 public sealed class LipSyncService : ILipSyncService
 {
