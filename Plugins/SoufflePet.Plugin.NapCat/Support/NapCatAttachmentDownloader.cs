@@ -27,12 +27,20 @@ internal sealed class NapCatAttachmentDownloader
     /// <summary>附件缓存保留天数；启动时清理超过这个天数的文件。</summary>
     private const int RetentionDays = 7;
 
+    /// <summary>已下载路径的缓存条目上限：只用于避免重复下载，超出后淘汰最早的记录。</summary>
+    private const int MaxCachedDownloads = 1000;
+
     /// <summary>下载附件用的 HTTP 客户端（插件内共享）；IPv4 优先建连的实现收敛在 Sdk。</summary>
     private static readonly HttpClient Http = Ipv4HttpClient.Create();
 
     private readonly ILogger _logger;
     private readonly string _attachmentCacheDir;
     private readonly CancellationToken _shutdownToken;
+
+    /// <summary>URL / 图片文件标识 → 已下载的本地路径；同一张图片被引用时直接复用，避免重复下载。</summary>
+    private readonly Lock _cacheSync = new();
+    private readonly Dictionary<string, string> _downloaded = new(StringComparer.Ordinal);
+    private readonly Queue<string> _downloadOrder = new();
 
     public NapCatAttachmentDownloader(
         ILogger logger,
@@ -102,9 +110,19 @@ internal sealed class NapCatAttachmentDownloader
         return line;
     }
 
-    /// <summary>下载单个附件到缓存目录，成功返回本地绝对路径，失败或超限返回 null。</summary>
+    /// <summary>
+    /// 下载单个附件到缓存目录，成功返回本地绝对路径，失败或超限返回 null。
+    /// 本次运行期间下载过的附件直接复用缓存路径：引用一张已经收到过的图片时不会再下载一次。
+    /// </summary>
     private async Task<string?> DownloadAsync(NapCatPendingAttachment attachment)
     {
+        var cacheKey = CacheKey(attachment);
+        lock (_cacheSync)
+        {
+            // 缓存文件被人为清理时视为未下载，重新拉取一次
+            if (_downloaded.TryGetValue(cacheKey, out var cached) && File.Exists(cached)) return cached;
+        }
+
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_shutdownToken);
@@ -173,6 +191,7 @@ internal sealed class NapCatAttachmentDownloader
             }
 
             _logger.LogInformation("已保存{Label}到 {Path}", attachment.Label, path);
+            Remember(cacheKey, path);
             return path;
         }
         catch (OperationCanceledException) when (!_shutdownToken.IsCancellationRequested)
@@ -184,6 +203,36 @@ internal sealed class NapCatAttachmentDownloader
         {
             _logger.LogWarning(ex, "下载{Label}失败：{Url}", attachment.Label, attachment.Url);
             return null;
+        }
+    }
+
+    /// <summary>
+    /// 去重键：图片优先用平台给的 file 标识——它指向同一张图，且不随地址里的时效令牌变化；
+    /// 文件等其它附件仍按 URL 去重，避免不同文件恰好重名时互相误用。
+    /// </summary>
+    internal static string CacheKey(NapCatPendingAttachment attachment)
+    {
+        var fileName = attachment.FileName?.Trim();
+        if (attachment.Prefix == "image" && !string.IsNullOrEmpty(fileName))
+            return "image:" + fileName;
+
+        return "url:" + attachment.Url;
+    }
+
+    /// <summary>记住下载结果；超过上限时淘汰最早的记录（只影响去重，不会删除磁盘上的文件）。</summary>
+    private void Remember(string cacheKey, string path)
+    {
+        lock (_cacheSync)
+        {
+            if (!_downloaded.TryAdd(cacheKey, path))
+            {
+                _downloaded[cacheKey] = path;
+                return;
+            }
+
+            _downloadOrder.Enqueue(cacheKey);
+            while (_downloadOrder.Count > MaxCachedDownloads)
+                _downloaded.Remove(_downloadOrder.Dequeue());
         }
     }
 

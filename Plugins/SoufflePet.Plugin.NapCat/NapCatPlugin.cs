@@ -87,7 +87,6 @@ public sealed class NapCatPlugin : PluginBase, IMessagePlatform
         connection.Connected += () => _ = _history?.BackfillAsync();
 
         var groupNames = new NapCatGroupNameResolver(Context.Logger, connection, store);
-        var quotes = new NapCatQuoteTracker(Context.Logger, connection);
         _sender = new NapCatSender(Context.Logger, connection, store, _config, _identity);
 
         var downloader = new NapCatAttachmentDownloader(
@@ -96,6 +95,9 @@ public sealed class NapCatPlugin : PluginBase, IMessagePlatform
             connection.ShutdownToken);
         // 启动时后台清理超过保留期的附件，避免缓存目录无限增长
         _ = Task.Run(downloader.CleanupExpired, CancellationToken.None);
+
+        // 引用反查也要下载被引用的图片 / 文件，摘要里带上本地路径，模型才能读取
+        var quotes = new NapCatQuoteTracker(Context.Logger, connection, downloader, _config);
 
         var forwardResolver = new NapCatForwardResolver(Context.Logger, connection, _identity);
         var groupAdmin = new NapCatGroupAdmin(Context.Logger, connection, _config);
