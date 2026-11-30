@@ -25,6 +25,8 @@
                       AdditionalProperties="DeployToHost=false" />
     <ProjectReference Include="..\Plugins\SoufflePet.Plugin.BrowserUse\SoufflePet.Plugin.BrowserUse.csproj"
                       AdditionalProperties="DeployToHost=false" />
+    <ProjectReference Include="..\Plugins\SoufflePet.Plugin.WebChat\SoufflePet.Plugin.WebChat.csproj"
+                      AdditionalProperties="DeployToHost=false" />
   </ItemGroup>
 
 </Project>
