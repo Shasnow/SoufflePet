@@ -172,14 +172,14 @@ public sealed class LlmChatService(
     /// <summary>
     /// 拼装系统提示词。缓存友好：系统提示词处在整个请求的最前面，任何一处变化都会让服务端的
     /// 前缀缓存从变化处起全部失效。因此各块按「变化频率从低到高」排列——
-    /// 人设 → 工作区（AGENTS.md）→ 技能清单 → 子代理 → 消息平台 → 用户档案；
+    /// 人设 → 工作区（AGENTS.md）→ 技能清单 → 子代理 → 消息平台 → 记忆系统；
     /// 随每轮提问变化的「当前时间」不写进系统提示词，改由 ChatSession 追加到本轮用户消息末尾
     /// 并随消息进入历史，让「系统提示词 + 历史对话」这段前缀逐字节稳定，后续提问可以持续命中缓存。
     /// 调整顺序前请先读这段注释。
     /// </summary>
     private string BuildSystemPrompt()
     {
-        var systemPrompt = new StringBuilder();
+        var systemPrompt = new StringBuilder("You are an AI agent powered by SoufflePet.\n\n");
         systemPrompt.AppendLine("## 人设\n");
         systemPrompt.AppendLine(settings.ChatSystemPrompt);
 
@@ -191,8 +191,8 @@ public sealed class LlmChatService(
         BuildSubagentBlock(systemPrompt);
         // 消息平台：只有真的接入了平台才注入使用说明，没有平台时提示词里不出现这类内容
         BuildPlatformBlock(systemPrompt);
-        // 长期记忆里的用户档案：只在 remember / forget 后变化，放在系统提示词最末位，尽量少影响前缀
-        memory.BuildProfileBlock(systemPrompt);
+        // 记忆系统（长期记忆档案 + recall 说明）：只在 remember / forget 后变化，放在系统提示词最末位，尽量少影响前缀
+        memory.BuildMemoryBlock(systemPrompt);
 
         return systemPrompt.ToString();
     }
@@ -261,7 +261,7 @@ public sealed class LlmChatService(
         //
         // 缓存友好：系统提示词处在整个请求的最前面，任何一处变化都会让服务端的前缀缓存
         // 从变化处起全部失效。因此各块按「变化频率从低到高」排列——
-        // 人设 → 工作区（AGENTS.md）→ 技能清单 → 消息平台 → 用户档案；
+        // 人设 → 工作区（AGENTS.md）→ 技能清单 → 消息平台 → 记忆系统；
         // 随每轮提问变化的「当前时间」不写进系统提示词，改由 ChatSession
         // 追加到本轮用户消息末尾并随消息进入历史，让「系统提示词 + 历史对话」这段前缀
         // 逐字节稳定，后续提问可以持续命中缓存。调整顺序前请先读这段注释。

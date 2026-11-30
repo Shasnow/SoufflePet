@@ -99,14 +99,14 @@ public sealed class ChatMemoryTests : IDisposable
         Assert.Contains("已记住", memory.Remember("称呼", "舒芙蕾"));
 
         var profile = new StringBuilder();
-        memory.BuildProfileBlock(profile);
+        memory.BuildMemoryBlock(profile);
         Assert.Contains("舒芙蕾", profile.ToString());
         // 自动回忆移除后，提示词必须告诉模型可以用 recall 检索更早的对话
         Assert.Contains("recall", profile.ToString());
 
         Assert.Contains("已删除", memory.Forget("称呼"));
         var after = new StringBuilder();
-        memory.BuildProfileBlock(after);
+        memory.BuildMemoryBlock(after);
         Assert.DoesNotContain("舒芙蕾", after.ToString());
     }
 
@@ -170,7 +170,7 @@ public sealed class ChatMemoryTests : IDisposable
         Assert.Single(memory.ProfileEntries());
 
         var profile = new StringBuilder();
-        memory.BuildProfileBlock(profile);
+        memory.BuildMemoryBlock(profile);
         Assert.DoesNotContain("老板", profile.ToString());
     }
 

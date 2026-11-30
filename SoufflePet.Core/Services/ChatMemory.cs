@@ -709,11 +709,11 @@ public sealed class ChatMemory
     }
 
     /// <summary>
-    /// 把「用户档案」追加到系统提示词：内容只在 remember / forget 后变化，属于半静态内容，
-    /// 放在系统提示词里不会随每轮提问抖动，能保住前缀缓存。
-    /// 关闭记忆或档案为空时不追加。
+    /// 把「记忆系统」块追加到系统提示词：长期记忆档案与 recall 使用说明。
+    /// 内容只在 remember / forget 后变化，属于半静态内容，放在系统提示词里不会随每轮提问抖动，能保住前缀缓存。
+    /// 关闭记忆时整块不追加；档案只影响长期记忆部分，使用说明照常注入。
     /// </summary>
-    public void BuildProfileBlock(StringBuilder builder)
+    public void BuildMemoryBlock(StringBuilder builder)
     {
         if (!Enabled) return;
 

@@ -1304,7 +1304,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
         var c = new ChatMemory(_settings, Path.Combine(_root, "c"), "conversation.jsonl", profile);
         var builder = new StringBuilder();
-        c.BuildProfileBlock(builder);
+        c.BuildMemoryBlock(builder);
         Assert.Contains("城市", builder.ToString());
         Assert.Contains("宠物", builder.ToString());
         await Task.CompletedTask;

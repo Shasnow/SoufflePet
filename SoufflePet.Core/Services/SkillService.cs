@@ -146,7 +146,7 @@ public sealed class SkillService(SouffleSettings settings) : ISkillService
         foreach (var skill in skills)
         {
             builder.Append($"- {skill.Name}");
-            if (skill.HasDescription) builder.Append('：').Append(skill.Description);
+            if (skill.HasDescription) builder.Append(": ").Append(skill.Description);
             builder.Append('\n');
         }
         builder.AppendLine();
