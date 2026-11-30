@@ -76,6 +76,23 @@ public sealed class PlatformSendResultTests
     }
 
     [Fact]
+    public async Task CommandReplyUsesDedicatedChannel()
+    {
+        using var platforms = new PlatformService();
+        var platform = new RecordingPlatform("napcat");
+        platforms.Register(platform);
+
+        var result = await platforms.TrySendCommandReplyAsync("napcat", "group:1", "已切换模型");
+
+        Assert.True(result.Ok);
+        // 命令回执必须走 SendCommandReplyAsync：普通发送会写历史 / 参与分段，命令不该进上下文
+        Assert.Empty(platform.Sent);
+        var reply = Assert.Single(platform.Replied);
+        Assert.Equal("group:1", reply.ConversationId);
+        Assert.Equal("已切换模型", reply.Text);
+    }
+
+    [Fact]
     public async Task StringOverloadStillReturnsReadableText()
     {
         using var platforms = new PlatformService();
@@ -101,6 +118,7 @@ public sealed class PlatformSendResultTests
     private class RecordingPlatform(string id) : IMessagePlatform
     {
         private readonly List<(string ConversationId, string Text)> _sent = [];
+        private readonly List<(string ConversationId, string Text)> _replied = [];
 
         public string Id { get; } = id;
 
@@ -117,6 +135,11 @@ public sealed class PlatformSendResultTests
             get { lock (_sent) return [.. _sent]; }
         }
 
+        public IReadOnlyList<(string ConversationId, string Text)> Replied
+        {
+            get { lock (_replied) return [.. _replied]; }
+        }
+
         public Task<IReadOnlyList<PlatformConversation>> GetConversationsAsync() =>
             Task.FromResult<IReadOnlyList<PlatformConversation>>([]);
 
@@ -126,6 +149,12 @@ public sealed class PlatformSendResultTests
         public virtual Task SendMessageAsync(string conversationId, string message)
         {
             lock (_sent) _sent.Add((conversationId, message));
+            return Task.CompletedTask;
+        }
+
+        public virtual Task SendCommandReplyAsync(string conversationId, string message)
+        {
+            lock (_replied) _replied.Add((conversationId, message));
             return Task.CompletedTask;
         }
 

@@ -176,6 +176,19 @@ public sealed class NapCatPlugin : PluginBase, IMessagePlatform
         await _sender!.SendMessageAsync(conversation, message).ConfigureAwait(false);
     }
 
+    /// <summary>向指定会话发送命令回执：不进会话历史、不分段；conversationId 形如 group:12345 或 private:777。</summary>
+    public async Task SendCommandReplyAsync(string conversationId, string message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return;
+
+        if (!NapCatConversationId.TryParse(conversationId, out var conversation))
+            throw new ArgumentException(
+                $"无法识别的会话 id「{conversationId}」，应形如 group:12345 或 private:777。",
+                nameof(conversationId));
+
+        await _sender!.SendCommandReplyAsync(conversation, message).ConfigureAwait(false);
+    }
+
     /// <summary>向指定会话发送图片或文件；conversationId 形如 group:12345 或 private:777。</summary>
     public async Task SendAttachmentAsync(string conversationId, PlatformAttachment attachment)
     {

@@ -157,13 +157,31 @@ public class PlatformService : IDisposable
     /// <summary>
     /// 向指定平台某个会话发送文本，并用结果对象区分成功与失败。
     /// 失败原因（平台没接入、会话 id 为空、内容为空）是可预期情况，用返回值表达而不是异常；
-    /// 需要写日志或判断回执是否送达的调用方（如平台命令的回执）应当用这个方法，
-    /// 免得靠匹配返回文本猜成败。插件自身抛出的异常仍然向上抛。
+    /// 需要写日志或判断消息是否送达的调用方应当用这个方法，免得靠匹配返回文本猜成败。
+    /// 插件自身抛出的异常仍然向上抛。
     /// </summary>
-    public async Task<PlatformSendResult> TrySendMessageAsync(
+    public Task<PlatformSendResult> TrySendMessageAsync(
         string platform,
         string conversationId,
         string message)
+        => TrySendCoreAsync(platform, conversationId, message, commandReply: false);
+
+    /// <summary>
+    /// 向指定平台某个会话发送命令回执：与 <see cref="TrySendMessageAsync" /> 的唯一区别是
+    /// 走平台插件的命令回执通道，不写会话历史、不参与分段（命令的输入输出不进上下文）。
+    /// 校验与失败文案与普通发送保持一致。
+    /// </summary>
+    public Task<PlatformSendResult> TrySendCommandReplyAsync(
+        string platform,
+        string conversationId,
+        string message)
+        => TrySendCoreAsync(platform, conversationId, message, commandReply: true);
+
+    private async Task<PlatformSendResult> TrySendCoreAsync(
+        string platform,
+        string conversationId,
+        string message,
+        bool commandReply)
     {
         var available = Platforms;
         if (available.Count == 0)
@@ -179,7 +197,10 @@ public class PlatformService : IDisposable
         if (conversation.Length == 0) return new PlatformSendResult(false, "会话 id 不能为空。");
         if (string.IsNullOrWhiteSpace(message)) return new PlatformSendResult(false, "消息内容不能为空。");
 
-        await target.SendMessageAsync(conversation, message).ConfigureAwait(false);
+        if (commandReply)
+            await target.SendCommandReplyAsync(conversation, message).ConfigureAwait(false);
+        else
+            await target.SendMessageAsync(conversation, message).ConfigureAwait(false);
         return new PlatformSendResult(true, $"已向平台「{target.Id}」的会话「{conversation}」发送消息。");
     }
 

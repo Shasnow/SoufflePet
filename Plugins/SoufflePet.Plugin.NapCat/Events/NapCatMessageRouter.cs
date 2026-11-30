@@ -89,6 +89,22 @@ internal sealed class NapCatMessageRouter
             // 白名单为空表示不启用白名单，全部放行（conversationId 非空已保证 groupId > 0）
             if (_config.AllowedGroups.Count > 0 && !_config.AllowedGroups.Contains(groupId)) return;
 
+            // 引用反查、合并转发反查与附件下载都在接收循环之外执行，补完再唤醒桌宠
+            // 禁止主动回复的群只是不再按概率随机搭话，@、引用与唤醒词仍然生效
+            var wake = parsed.MentionsSelf
+                       || ContainsWakeWord(text)
+                       || (_config.AllowsProactiveReply(groupId) && RollReplyChance());
+
+            // 命令（/model 等）只是控制指令：不写会话历史、不做附件 / 引用补全，
+            // 否则命令输入会污染模型读取的上下文；仍按原唤醒条件交给宿主执行。
+            if (NapCatCommandText.IsCommand(text))
+            {
+                if (wake)
+                    _wake.RaiseMentioned(
+                        groupConversation, text, sender, userId, messageId, parsed.MentionsSelf, null);
+                return;
+            }
+
             // 群名没缓存过就后台查一次；本次仍用「群 群号」占位，拿到名字后缓存里会被覆盖
             _groupNames.Request(groupId);
             // 历史记录里留下消息 id、纯正文与发送者，回复里的 [quote:...] 与 [at:昵称] 靠它反查；
@@ -99,11 +115,6 @@ internal sealed class NapCatMessageRouter
                 _groupNames.GetDisplayName(groupId),
                 parsed.MentionsSelf, parsed.QuotedId);
 
-            // 引用反查、合并转发反查与附件下载都在接收循环之外执行，补完再唤醒桌宠
-            // 禁止主动回复的群只是不再按概率随机搭话，@、引用与唤醒词仍然生效
-            var wake = parsed.MentionsSelf
-                       || ContainsWakeWord(text)
-                       || (_config.AllowsProactiveReply(groupId) && RollReplyChance());
             if (parsed.Attachments is not null || parsed.QuotedId is not null || parsed.Forwards is not null)
                 _ = _enricher.FinalizeAsync(
                     groupConversation,
@@ -126,12 +137,22 @@ internal sealed class NapCatMessageRouter
             // 白名单为空表示不启用白名单，全部放行
             if (_config.AllowedUsers.Count > 0 && !_config.AllowedUsers.Contains(userId)) return;
 
+            // 唤醒词与概率回复只对群聊生效；私聊是否唤醒只取决于 wakeOnPrivateMessage
+            var wake = _config.WakeOnPrivateMessage;
+
+            // 命令不写历史、不做补全，只按原唤醒条件交给宿主执行
+            if (NapCatCommandText.IsCommand(text))
+            {
+                if (wake)
+                    _wake.RaiseMentioned(
+                        privateConversation, text, sender, userId, messageId, parsed.MentionsSelf, null);
+                return;
+            }
+
             _store.RecordMessage(
                 privateConversation, messageId, text, userId, sender, sender,
                 parsed.MentionsSelf, parsed.QuotedId);
 
-            // 唤醒词与概率回复只对群聊生效；私聊是否唤醒只取决于 wakeOnPrivateMessage
-            var wake = _config.WakeOnPrivateMessage;
             if (parsed.Attachments is not null || parsed.QuotedId is not null || parsed.Forwards is not null)
                 _ = _enricher.FinalizeAsync(
                     privateConversation, text, sender, userId, messageId, parsed, wake);

@@ -134,6 +134,25 @@ internal sealed class NapCatSender : INapCatSender
     }
 
     /// <summary>
+    /// 发送命令回执：命令的输入与回执都不进入会话历史，因此这里既不分段、也不记录自身消息，
+    /// 而是把整条文本作为一条消息发出（命令回执通常很短），避免回执被模型当成对话内容。
+    /// </summary>
+    public async Task SendCommandReplyAsync((string Kind, long Id) conversation, string message)
+    {
+        if (!_connection.IsConnected)
+            throw new InvalidOperationException("NapCat WebSocket 未连接，消息没有发送。");
+
+        var text = message.Trim();
+        if (text.Length == 0) return;
+
+        var parameters = BuildTextParameters(conversation, text, replyToMessageId: null);
+        await _connection.SendActionAsync(
+                conversation.Kind == "group" ? "send_group_msg" : "send_private_msg",
+                parameters)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// 把 @ 标记里的目标解析成 QQ 号：支持 all（@全体成员）、直接写 QQ 号，
     /// 以及按昵称在会话历史里反查；解析不出时返回 null。
     /// </summary>

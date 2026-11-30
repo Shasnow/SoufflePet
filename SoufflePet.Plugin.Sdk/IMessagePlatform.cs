@@ -116,6 +116,16 @@ public interface IMessagePlatform
     Task SendAttachmentAsync(string conversationId, PlatformAttachment attachment);
 
     /// <summary>
+    /// 发送命令回执（<c>/model</c>、<c>/help</c> 等命令的结果）：命令的输入与回执都只是控制信息，
+    /// 不应写进会话历史、也不应参与分段 / 引用等普通消息处理，否则会污染模型读取的上下文。
+    /// 默认实现退化为 <see cref="SendMessageAsync" />；能区分历史与分段的平台应覆写此方法。
+    /// </summary>
+    /// <param name="conversationId">会话 id，取自 <see cref="PlatformIncomingMessage.ConversationId" />。</param>
+    /// <param name="message">回执内容。</param>
+    Task SendCommandReplyAsync(string conversationId, string message)
+        => SendMessageAsync(conversationId, message);
+
+    /// <summary>
     /// 某个发送者能否在平台消息里执行命令（<c>/model</c>、<c>/stop</c>、<c>/help</c>）。
     /// 宿主只在返回 true 时执行，并把命令结果回执到原会话；<paramref name="senderId" /> 即
     /// <see cref="PlatformIncomingMessage.SenderId" />，由插件拿自己的配置（例如管理员 QQ 号列表）比对。

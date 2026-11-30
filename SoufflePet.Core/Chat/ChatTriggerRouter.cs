@@ -153,7 +153,7 @@ public sealed class ChatTriggerRouter : IDisposable
         try
         {
             var result = await _platforms
-                .TrySendMessageAsync(notification.PlatformId, notification.ConversationId, message)
+                .TrySendCommandReplyAsync(notification.PlatformId, notification.ConversationId, message)
                 .ConfigureAwait(false);
             if (!result.Ok)
             {
