@@ -117,7 +117,7 @@ function MessageItemInner({ sessionId, message, streaming }: MessageItemProps) {
       return (
         <div className="message-row" data-kind="assistant">
           <div className={`bubble bubble-assistant${streaming && message.text ? ' is-streaming' : ''}`}>
-            {message.text ? <RenderMarkdown text={message.text} /> : null}
+            {message.text ? <RenderMarkdown text={message.text} sessionId={sessionId} /> : null}
             {!message.text && streaming ? (
               <span className="streaming-hint">
                 <span className="dot-pulse">
@@ -250,7 +250,7 @@ function MessageItemInner({ sessionId, message, streaming }: MessageItemProps) {
             </button>
             {message.expanded ? (
               <div className="collapse-body">
-                <RenderMarkdown text={message.text} />
+                <RenderMarkdown text={message.text} sessionId={sessionId} />
               </div>
             ) : null}
           </div>

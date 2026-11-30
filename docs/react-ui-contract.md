@@ -526,7 +526,7 @@ type ChatOp =
    - 模型导入只允许用户数据目录下的 `models`（`ModelsDirectory`）与用户选择的源目录；
    - 不暴露任意文件读取。
 4. 本地图片只走 `/local-file?token=`；token 随机、短期、只登记已校验路径/内存字节。同一路径复用 token（12 小时），过期 token 按分钟级批量清理，避免长会话/重同步累积。
-5. `chat.link.open` 只允许 `http/https`；`window.open`/外站导航由宿主 `NavigationStarted` 取消。
+5. `chat.link.open` 只允许 `http/https`；`window.open`/外站导航由宿主 `NavigationStarted` 取消。Markdown 里的 `file:///` 链接不直接放行，页面转成本地路径后走 `chat.file.open`（同样受会话附件/工作区与扩展名限制）。
 6. 生产关闭 DevTools；页面默认右键菜单在非输入框/可编辑区且无文本选区时禁用（输入框与复制选区仍可用）。CSP 由 `LocalFileServer` 对 `/app/*` 下发：
    `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'`。
 7. 页面不请求 CDN/网络字体/远程图片；所有依赖随包分发。
