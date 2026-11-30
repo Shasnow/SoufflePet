@@ -365,8 +365,23 @@ public sealed class ChatSession : IAsyncDisposable, ITurnContextGuard
         {
             if (_disposed) return Task.CompletedTask;
             var message = NewMessage(kind, text, expanded: expanded, rawText: rawText);
-            _messages.Add(message);
-            EmitLocked(new ChatOpMessageAdd(message.ToState()));
+
+            // 自动压缩发生在本轮助手占位气泡创建之后：提示 / 摘要气泡要插在尚未输出的占位气泡前，
+            // 否则回复会写到它们上面的气泡里，压缩气泡看起来就「钉」在列表底部。
+            if (_reply is { } reply
+                && reply.Text.Length == 0
+                && _messages.Count > 0
+                && ReferenceEquals(_messages[^1], reply))
+            {
+                var index = _messages.Count - 1;
+                _messages.Insert(index, message);
+                EmitLocked(new ChatOpMessageInsert(index, message.ToState()));
+            }
+            else
+            {
+                _messages.Add(message);
+                EmitLocked(new ChatOpMessageAdd(message.ToState()));
+            }
         }
 
         TrimMessages();

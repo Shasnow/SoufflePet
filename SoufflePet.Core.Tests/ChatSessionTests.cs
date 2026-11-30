@@ -132,7 +132,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
     [Fact]
     public async Task AutoCompactsWhenContextExceedsWindow()
     {
-        // 窗口 64K → 保留预算 32K token、触发线约 54.9K token；轮数与拆分点无关
+        // 窗口 64K → 保留预算约 6.5K token、触发线约 54.9K token；轮数与拆分点无关
         _settings.DefaultContextWindowTokens = 64 * 1024;
 
         var histories = new List<IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>>();
@@ -164,12 +164,23 @@ public sealed class ChatSessionTests : IAsyncLifetime
             session.Snapshot.Messages, message => message.Kind == ChatMessageKinds.Summary);
         Assert.Equal("已压缩的对话摘要", summaryBubble.Text);
         Assert.True(summaryBubble.Expanded);
+
+        // 压缩气泡要排在本次回复之前：自动压缩时助手占位气泡已存在，
+        // 若提示直接追加到末尾，回复会写到它们上面，压缩气泡就永远停在列表底部。
+        var messages = session.Snapshot.Messages.ToList();
+        var startedAt = messages.FindIndex(message => message.Text.Contains("正在压缩上下文"));
+        var doneAt = messages.FindIndex(message => message.Text.Contains("已压缩上下文"));
+        var summaryAt = messages.FindIndex(message => message.Kind == ChatMessageKinds.Summary);
+        Assert.True(startedAt >= 0 && doneAt > startedAt);
+        Assert.True(summaryAt > doneAt);
+        Assert.True(summaryAt < messages.Count - 1);
+        Assert.Equal("回复", messages[^1].Text);
     }
 
     [Fact]
     public async Task CompactionSplitsByTokensNotByTurnCount()
     {
-        // 保留预算 32K token：历史总量（约 40K）超过预算但远没到自动触发线（54.9K），
+        // 保留预算约 6.5K token：历史总量（约 40K）超过预算但远没到自动触发线（54.9K），
         // 只要执行压缩，就必须由 token 预算决定拆分点（仅保留最后一轮），而不是「保留最近 30 轮」。
         _settings.DefaultContextWindowTokens = 64 * 1024;
         _settings.HistoryKeepTurns = 30;
@@ -236,7 +247,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
     [Fact]
     public async Task TurnContextGuardCompactsMidTurn()
     {
-        // 窗口 64K → 触发线约 54.9K、保留预算 32.7K。第一轮 40K token 不会触发自动压缩，
+        // 窗口 64K → 触发线约 54.9K、保留预算约 6.5K。第一轮 40K token 不会触发自动压缩，
         // 但已经超过保留预算，所以中途守卫压缩时必须丢掉它。
         _settings.DefaultContextWindowTokens = 64 * 1024;
 
@@ -295,7 +306,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
     [Fact]
     public async Task CompactCommandCompactsIdleSession()
     {
-        // 窗口 64K → 保留预算 32K token
+        // 窗口 64K → 保留预算约 6.5K token
         _settings.DefaultContextWindowTokens = 64 * 1024;
         var histories = new List<IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>>();
         var summarized = new List<IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>>();
@@ -407,7 +418,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
     [Fact]
     public async Task CompactCanBeStoppedBySlashStop()
     {
-        // 窗口 64K → 保留预算 32K：第一轮 40K token 已超预算，压缩才有东西可摘要
+        // 窗口 64K → 保留预算约 6.5K：第一轮 40K token 已超预算，压缩才有东西可摘要
         _settings.DefaultContextWindowTokens = 64 * 1024;
         // 摘要挂在 await 上：先让压缩真正开始，再用 /stop 打断
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -535,7 +546,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         var manager = CreateManager(llm);
         var session = manager.ActiveSession!;
 
-        // 第一轮 40K + 第二轮 40K：第二轮请求前自动压缩成功（保留预算 32K，只留最后一轮）
+        // 第一轮 40K + 第二轮 40K：第二轮请求前自动压缩成功（保留预算约 6.5K，只留最后一轮）
         await session.SendAsync(new string('a', 160_000), null, CancellationToken.None);
         await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
         await session.SendAsync(new string('b', 160_000), null, CancellationToken.None);
