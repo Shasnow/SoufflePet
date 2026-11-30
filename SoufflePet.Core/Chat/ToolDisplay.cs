@@ -75,9 +75,9 @@ public static class ToolDisplay
             "reload_plugins" => "重新扫描插件",
             "list_platform_conversations" => "列出平台会话",
             "get_platform_messages" => Compose("读取消息", ReadString(root, "conversation")),
-            "get_session_history" => ReadString(root, "sessionId") is { Length: > 0 } session
-                ? Compose("读取会话", session)
-                : "列出会话",
+            "get_session_history" => Compose("读取会话", ReadString(root, "sessionId")),
+            "list_sessions" => "列出会话",
+            "send_session_message" => Compose("发送会话消息", ReadString(root, "sessionId")),
             "send_platform_message" => Compose("发送消息", ReadString(root, "conversation")),
             "send_platform_attachment" => Compose("发送文件",
                 Clip(ReadString(root, "displayName")) ?? FileName(ReadString(root, "path"))),

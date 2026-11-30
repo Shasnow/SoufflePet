@@ -14,12 +14,16 @@ internal static class ToolInvocationContext
 {
     private static readonly AsyncLocal<string?> Holder = new();
     private static readonly AsyncLocal<string?> BackupDirectoryHolder = new();
+    private static readonly AsyncLocal<string?> SessionIdHolder = new();
 
     /// <summary>当前工具调用 id；不在工具调用内时为空字符串。</summary>
     public static string CurrentCallId => Holder.Value ?? string.Empty;
 
     /// <summary>当前会话的备份目录；编辑工具覆盖文件前把旧版本备份到这里。</summary>
     public static string? BackupDirectory => BackupDirectoryHolder.Value;
+
+    /// <summary>当前执行轮次所属的会话 id；不在对话轮次内时为空字符串。</summary>
+    public static string CurrentSessionId => SessionIdHolder.Value ?? string.Empty;
 
     /// <summary>在指定工具调用上下文中执行后续异步流程；释放返回值后恢复上一层设置。</summary>
     public static IDisposable Enter(string callId)
@@ -35,6 +39,14 @@ internal static class ToolInvocationContext
         var previous = BackupDirectoryHolder.Value;
         BackupDirectoryHolder.Value = string.IsNullOrWhiteSpace(directory) ? null : directory;
         return new BackupScope(previous);
+    }
+
+    /// <summary>标记当前异步流程属于哪个会话；释放返回值后恢复。</summary>
+    public static IDisposable EnterSession(string? sessionId)
+    {
+        var previous = SessionIdHolder.Value;
+        SessionIdHolder.Value = string.IsNullOrWhiteSpace(sessionId) ? null : sessionId;
+        return new SessionScope(previous);
     }
 
     private sealed class Scope(string? previous) : IDisposable
@@ -58,6 +70,18 @@ internal static class ToolInvocationContext
             if (_disposed) return;
             _disposed = true;
             BackupDirectoryHolder.Value = previous;
+        }
+    }
+
+    private sealed class SessionScope(string? previous) : IDisposable
+    {
+        private bool _disposed;
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            SessionIdHolder.Value = previous;
         }
     }
 }

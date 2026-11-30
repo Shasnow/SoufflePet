@@ -49,9 +49,23 @@ public sealed class UserQuestionRequest
 
     private int _resolved;
 
-    public UserQuestionRequest(IReadOnlyList<UserQuestion> questions) => Questions = questions;
+    public UserQuestionRequest(
+        IReadOnlyList<UserQuestion> questions,
+        string? sessionId = null,
+        string? callId = null)
+    {
+        Questions = questions;
+        SessionId = string.IsNullOrWhiteSpace(sessionId) ? null : sessionId;
+        CallId = string.IsNullOrWhiteSpace(callId) ? null : callId;
+    }
 
     public IReadOnlyList<UserQuestion> Questions { get; }
+
+    /// <summary>发起提问的会话 id；非对话轮次内调用时为 null。</summary>
+    public string? SessionId { get; }
+
+    /// <summary>发起提问的工具调用 id；非对话轮次内调用时为 null。</summary>
+    public string? CallId { get; }
 
     /// <summary>用户提交的答案；null 表示取消或对话被停止。</summary>
     public Task<IReadOnlyList<UserAnswer>?> Answered => _completion.Task;

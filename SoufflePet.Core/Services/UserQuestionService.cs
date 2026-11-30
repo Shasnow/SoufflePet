@@ -26,7 +26,10 @@ public sealed class UserQuestionService
         IReadOnlyList<UserQuestion> questions,
         CancellationToken cancellationToken)
     {
-        var request = new UserQuestionRequest(questions);
+        var request = new UserQuestionRequest(
+            questions,
+            ToolInvocationContext.CurrentSessionId,
+            ToolInvocationContext.CurrentCallId);
         if (QuestionAsked is { } handler)
         {
             handler(request);

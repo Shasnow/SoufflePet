@@ -34,16 +34,28 @@ public sealed class ToolApprovalRequest
     private readonly TaskCompletionSource<bool> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _gate = new();
 
-    public ToolApprovalRequest(string toolName, string arguments)
+    public ToolApprovalRequest(
+        string toolName,
+        string arguments,
+        string? sessionId = null,
+        string? callId = null)
     {
         ToolName = toolName;
         Arguments = arguments;
+        SessionId = string.IsNullOrWhiteSpace(sessionId) ? null : sessionId;
+        CallId = string.IsNullOrWhiteSpace(callId) ? null : callId;
     }
 
     public string ToolName { get; }
 
     /// <summary>展示给用户的调用参数（这里是完整的命令文本）。</summary>
     public string Arguments { get; }
+
+    /// <summary>发起审批的会话 id；非对话轮次内调用时为 null。</summary>
+    public string? SessionId { get; }
+
+    /// <summary>发起审批的工具调用 id；非对话轮次内调用时为 null。</summary>
+    public string? CallId { get; }
 
     public ToolApprovalOutcome Outcome { get; private set; } = ToolApprovalOutcome.Pending;
 

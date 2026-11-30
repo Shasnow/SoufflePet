@@ -46,7 +46,11 @@ public sealed class ChatToolAccess
     {
         if (ApprovalMode == ToolApprovalMode.FullAccess) return true;
 
-        var request = new ToolApprovalRequest(toolName, detail);
+        var request = new ToolApprovalRequest(
+            toolName,
+            detail,
+            ToolInvocationContext.CurrentSessionId,
+            ToolInvocationContext.CurrentCallId);
         if (ApprovalRequested is { } handler) handler(request);
         else request.Reject();
 

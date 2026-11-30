@@ -952,6 +952,8 @@ public sealed class ChatSession : IAsyncDisposable, ITurnContextGuard
             // 本轮对话内的相对路径、AGENTS.md、技能目录、命令工作目录都按本会话的工作区解析；
             // 用异步上下文而非进程 cwd，多个会话并发生成时互不干扰
             using var workspaceScope = WorkspaceContext.Enter(workspacePath);
+            // 审批 / 提问请求带上发起会话 id，多会话并发时界面与路由都能准确归属
+            using var sessionScope = ToolInvocationContext.EnterSession(Id);
             // 编辑工具覆盖文件前把旧版本备份到本轮会话目录，删除会话时随目录进入 .deleted
             using var backupScope = ToolInvocationContext.EnterBackupDirectory(_memory.SessionDirectory);
             // 上下文水位：估算接近窗口 90% 时先把较早历史压成摘要，避免请求超出模型窗口；
@@ -1266,11 +1268,20 @@ public sealed class ChatSession : IAsyncDisposable, ITurnContextGuard
 
     // ===== 审批 / 提问 / 展示文件 =====
 
+    /// <summary>
+    /// 审批 / 提问请求是否归属当前会话：优先看请求携带的会话 id；
+    /// 老调用没有带 id 时退回异步上下文里的当前轮次。
+    /// </summary>
+    private bool TargetsThisSession(string? sessionId) =>
+        sessionId is { Length: > 0 }
+            ? string.Equals(sessionId, Id, StringComparison.Ordinal)
+            : ReferenceEquals(CurrentTurn.Value, this);
+
     private void OnApprovalRequested(ToolApprovalRequest request)
     {
         // 事件是多播：非当前轮次的会话必须安静地忽略，绝不能在这里 Cancel，
         // 否则会先把真正发起审批的会话的请求取消掉。
-        if (!ReferenceEquals(CurrentTurn.Value, this)) return;
+        if (!TargetsThisSession(request.SessionId)) return;
         if (_disposed)
         {
             request.Cancel();
@@ -1331,7 +1342,7 @@ public sealed class ChatSession : IAsyncDisposable, ITurnContextGuard
     private void OnQuestionAsked(UserQuestionRequest request)
     {
         // 同审批：非当前轮次的会话只忽略，不能替发起会话取消提问。
-        if (!ReferenceEquals(CurrentTurn.Value, this)) return;
+        if (!TargetsThisSession(request.SessionId)) return;
         if (_disposed)
         {
             request.Cancel();
