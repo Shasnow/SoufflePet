@@ -21,8 +21,8 @@ public static class ContextCompaction
     /// <summary>为模型输出预留的 token：避免请求本身把窗口顶满、拿不到回复。</summary>
     public const int ReservedOutputTokens = 4096;
 
-    /// <summary>压缩后保留原文的预算：约占窗口的一半，另一半留给摘要、系统提示词与本轮回复。</summary>
-    public const double OriginalKeepRatio = 0.5;
+    /// <summary>压缩后保留原文的预算：约占窗口的 10%，其余留给摘要、系统提示词与本轮回复。</summary>
+    public const double OriginalKeepRatio = 0.1;
 
     /// <summary>保留原文预算的下限：窗口很小时也留出一段最近的原文，避免历史只剩一段摘要。</summary>
     public const int MinKeepTokens = 2048;

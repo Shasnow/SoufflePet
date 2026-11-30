@@ -16,7 +16,7 @@ namespace SoufflePet.Services;
 public sealed partial class ChatTools
 {
     /// <summary>
-    /// recall 的排除范围（最近多少轮）：这些内容大概率已在本次请求里（压缩后仍保留约窗口一半的近期原文），
+    /// recall 的排除范围（最近多少轮）：这些内容大概率已在本次请求里（压缩后仍保留约窗口 10% 的近期原文），
     /// 再返回一遍只会挤掉真正需要回忆的更早内容。只影响去重，不影响检索范围。
     /// </summary>
     private const int RecallRecentTurns = 40;

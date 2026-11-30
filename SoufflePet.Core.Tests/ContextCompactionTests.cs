@@ -27,10 +27,10 @@ public sealed class ContextCompactionTests
     }
 
     [Fact]
-    public void KeepTokens_IsHalfTheWindowWithAFloor()
+    public void KeepTokens_IsTenPercentOfTheWindowWithAFloor()
     {
-        Assert.Equal(65_536, ContextCompaction.KeepTokens(128 * 1024));
-        Assert.Equal(32_768, ContextCompaction.KeepTokens(64 * 1024));
+        Assert.Equal(13_107, ContextCompaction.KeepTokens(128 * 1024));
+        Assert.Equal(6_553, ContextCompaction.KeepTokens(64 * 1024));
         // 窗口很小时留出下限，避免历史只剩一段摘要
         Assert.Equal(ContextCompaction.MinKeepTokens, ContextCompaction.KeepTokens(1024));
         Assert.Equal(0, ContextCompaction.KeepTokens(0));
