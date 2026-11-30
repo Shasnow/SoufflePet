@@ -174,7 +174,7 @@ function executeMockCommand(
   if (command.name === 'compact') {
     const windowTokens = chat.contextUsage?.windowTokens ?? 128 * 1024
     const triggerTokens = chat.contextUsage?.triggerTokens ?? Math.ceil(windowTokens * 0.9) - 4096
-    const contextUsage = { estimatedTokens: 2400, windowTokens, triggerTokens }
+    const contextUsage = { inputTokens: 2400, windowTokens, triggerTokens }
     chat.contextUsage = contextUsage
     return {
       ok: true,
@@ -515,7 +515,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
       usage: null,
       ask: null,
       contextUsage: {
-        estimatedTokens: null,
+        inputTokens: null,
         windowTokens: 128 * 1024,
         triggerTokens: Math.ceil(128 * 1024 * 0.9) - 4096,
       },
@@ -1036,10 +1036,10 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
           message.time = timeLabel()
         }
         current.usage = usage
-        // 模拟宿主：每轮结束后推送估算的上下文占用，底部水位条随之增长
+        // 模拟宿主：每轮结束后推送上下文占用，底部水位条随之增长
         const windowTokens = current.contextUsage?.windowTokens ?? 128 * 1024
         const contextUsage = {
-          estimatedTokens: 1200 + current.messages.length * 260,
+          inputTokens: 1200 + current.messages.length * 260,
           windowTokens,
           triggerTokens: current.contextUsage?.triggerTokens ?? Math.ceil(windowTokens * 0.9) - 4096,
         }

@@ -132,14 +132,14 @@ export interface ChatSnapshotDto {
   workspaces: WorkspaceDto[]
   usage: UsageDto | null
   ask: AskStateDto | null
-  /** 上下文占用（估算的请求 token 数与模型窗口）；没有可用模型时省略。 */
+  /** 上下文占用（请求 token 数与模型窗口）；没有可用模型时省略。 */
   contextUsage?: ContextUsageDto | null
 }
 
-/** 上下文占用：一次请求预计发送的 token 数（系统提示词 + 工具定义 + 历史）与所用量模型的窗口大小。 */
+/** 上下文占用：一次请求发送的 token 数（服务端报告的实际输入量）与所用量模型的窗口大小。 */
 export interface ContextUsageDto {
-  /** 本轮还没估算过（新会话 / 刚重启）时为 null 或省略。 */
-  estimatedTokens?: number | null
+  /** 服务端最近一次响应报告的实际输入 token；还没有请求结果（新会话 / 刚重启 / 刚压缩）时为 null 或省略。 */
+  inputTokens?: number | null
   windowTokens: number
   /** 触发自动压缩的 token 数（窗口 90% 减去为输出预留的部分）；界面按它变色，与后端同一口径。 */
   triggerTokens: number

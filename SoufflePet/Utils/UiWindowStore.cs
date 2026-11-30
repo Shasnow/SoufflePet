@@ -9,7 +9,7 @@ using SoufflePet.Services;
 
 namespace SoufflePet.Utils;
 
-/// <summary>主窗口几何（物理像素位置 + DIP 尺寸）与置顶状态；与历史窗口轮数的 window.json 分开。</summary>
+/// <summary>主窗口几何（物理像素位置 + DIP 尺寸）与置顶状态；与会话目录里的 state.json 分开。</summary>
 public sealed record UiWindowState(
     int X,
     int Y,

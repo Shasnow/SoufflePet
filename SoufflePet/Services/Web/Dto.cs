@@ -100,7 +100,7 @@ public sealed record ChatMessageDto(
     ApprovalDetailDto? Approval = null,
     string? RawText = null);
 
-public sealed record ChatContextUsageDto(int? EstimatedTokens, int WindowTokens, int TriggerTokens);
+public sealed record ChatContextUsageDto(int? InputTokens, int WindowTokens, int TriggerTokens);
 
 public sealed record ChatSnapshotDto(
     string SessionId,

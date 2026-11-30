@@ -52,18 +52,18 @@ describe('ChatPage 上下文水位', () => {
     return render(<ChatPage sessionId="s1" />)
   }
 
-  it('还没估算过时只显示窗口大小', () => {
+  it('还没有请求结果时只显示窗口大小', () => {
     const { container } = open(
-      snapshotWithMeter({ estimatedTokens: null, windowTokens: 131072, triggerTokens: 113869 }),
+      snapshotWithMeter({ inputTokens: null, windowTokens: 131072, triggerTokens: 113869 }),
     )
 
     expect(container.querySelector('.context-usage-text')?.textContent).toBe('— / 131.1K · —')
     expect(container.querySelector('.context-usage')?.className).not.toContain('is-hot')
   })
 
-  it('显示估算占用与百分比', () => {
+  it('显示实际占用与百分比', () => {
     const { container } = open(
-      snapshotWithMeter({ estimatedTokens: 65536, windowTokens: 131072, triggerTokens: 113869 }),
+      snapshotWithMeter({ inputTokens: 65536, windowTokens: 131072, triggerTokens: 113869 }),
     )
 
     expect(container.querySelector('.context-usage-text')?.textContent).toBe('65.5K / 131.1K · 50%')
@@ -72,13 +72,13 @@ describe('ChatPage 上下文水位', () => {
 
   it('到达宿主给的触发线时变黄，而不是按固定 90%', () => {
     const hot = open(
-      snapshotWithMeter({ estimatedTokens: 113869, windowTokens: 131072, triggerTokens: 113869 }),
+      snapshotWithMeter({ inputTokens: 113869, windowTokens: 131072, triggerTokens: 113869 }),
     )
     expect(hot.container.querySelector('.context-usage')?.className).toContain('is-hot')
 
     // 87% 时压缩已触发（触发线 = 90% 窗口 - 4K 预留），界面必须已经变黄
     const near = open(
-      snapshotWithMeter({ estimatedTokens: 110000, windowTokens: 131072, triggerTokens: 113869 }),
+      snapshotWithMeter({ inputTokens: 110000, windowTokens: 131072, triggerTokens: 113869 }),
     )
     expect(near.container.querySelector('.context-usage')?.className).not.toContain('is-hot')
   })

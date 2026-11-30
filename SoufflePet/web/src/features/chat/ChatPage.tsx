@@ -55,12 +55,12 @@ async function uploadFile(sessionId: string, file: File): Promise<string> {
 }
 
 /**
- * 上下文占用：估算的请求 token / 模型窗口。
- * 数据由宿主在每轮请求前、压缩后与切换模型时推送；还没估算过时只显示窗口大小。
+ * 上下文占用：服务端报告的实际输入 token / 模型窗口。
+ * 数据由宿主在每轮响应结束后、压缩后与切换模型时推送；还没有请求结果时只显示窗口大小。
  */
 function ContextUsageMeter({ usage }: { usage?: ContextUsageDto | null }) {
   if (!usage) return null
-  const used = usage.estimatedTokens ?? null
+  const used = usage.inputTokens ?? null
   const ratio = used != null && usage.windowTokens > 0 ? Math.min(1, used / usage.windowTokens) : 0
   const percent = used != null ? `${Math.round(ratio * 100)}%` : '—'
   // 变色与自动压缩同一口径：由宿主给出触发线（窗口 90% 减去为输出预留的 token），
@@ -69,7 +69,7 @@ function ContextUsageMeter({ usage }: { usage?: ContextUsageDto | null }) {
   return (
     <div
       className={`context-usage${hot ? ' is-hot' : ''}`}
-      title="估算占用 = 系统提示词 + 工具定义 + 历史；达到触发线时自动压缩上下文"
+      title="上下文占用 = 系统提示词 + 工具定义 + 历史；取服务端报告的实际输入 token，请求前不做估算；达到触发线时自动压缩"
       aria-label={`上下文占用 ${percent}`}
     >
       <span>上下文</span>

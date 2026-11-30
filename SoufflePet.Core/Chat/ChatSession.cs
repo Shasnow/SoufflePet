@@ -108,8 +108,8 @@ public sealed class ChatSession : IAsyncDisposable, ITurnContextGuard
     private CancellationTokenSource? _compactCts;
     private bool _disposed;
     private ChatUsageState? _usage;
-    /// <summary>最近一次估算的上下文占用（token）；null 表示本轮还没估算过。</summary>
-    private int? _contextEstimatedTokens;
+    /// <summary>服务端最近一次返回的实际输入 token（最后一段请求）；null 表示还没有可用数据。</summary>
+    private int? _contextTokensFromUsage;
     private ChatAskState? _ask;
     private UserQuestionRequest? _askRequest;
     private ToolApprovalRequest? _approvalRequest;
@@ -159,6 +159,10 @@ public sealed class ChatSession : IAsyncDisposable, ITurnContextGuard
 
         LoadRecentHistory();
         TrimMessages();
+
+        // 恢复上次响应报告的实际输入量，重启后底部水位条不会退回 —；
+        // 压缩 / 按轮数丢弃时已经清过落盘缓存，这里直接读回可用值
+        _contextTokensFromUsage = _memory.ContextInputTokens;
     }
 
     public string Id { get; }
@@ -956,17 +960,18 @@ public sealed class ChatSession : IAsyncDisposable, ITurnContextGuard
             using var sessionScope = ToolInvocationContext.EnterSession(Id);
             // 编辑工具覆盖文件前把旧版本备份到本轮会话目录，删除会话时随目录进入 .deleted
             using var backupScope = ToolInvocationContext.EnterBackupDirectory(_memory.SessionDirectory);
-            // 上下文水位：估算接近窗口 90% 时先把较早历史压成摘要，避免请求超出模型窗口；
-            // 估算值同时推给界面，用于底部显示上下文占用
-            var estimated = await EstimateContextAsync(model, token).ConfigureAwait(false);
-            if (estimated is { } estimatedTokens
-                && ContextCompaction.ShouldCompress(estimatedTokens, ResolveContextWindow(model)))
+            // 上下文水位：以上一次响应返回的实际输入量判断，达到窗口 90% 时先把较早历史压成摘要。
+            // 请求前不做本地估算：界面与压缩触发都只使用服务端报告的真实用量。
+            int? usedTokens;
+            lock (_gate) usedTokens = _contextTokensFromUsage;
+            if (usedTokens is { } tokens
+                && ContextCompaction.ShouldCompress(tokens, ResolveContextWindow(model)))
             {
                 var outcome = await CompactCoreAsync(model, announceResult: true, token).ConfigureAwait(false);
                 // 压缩失败时退回按轮数丢弃：否则这次请求仍按超窗的全量历史发出，只会换来上游的
                 // 「上下文超长」错误，用户也看不出是在哪一步出的问题（失败原因已由压缩自己插了气泡）
                 if (outcome.Status == CompactionStatus.Failed)
-                    await DropOldestTurnsAfterFailureAsync(model, token).ConfigureAwait(false);
+                    await DropOldestTurnsAfterFailureAsync().ConfigureAwait(false);
                 else if (outcome.Status == CompactionStatus.NothingToCompact)
                     // 超窗的部分不在可丢弃的历史里（系统提示词/工具定义本身体积就很大，或历史只有一轮），
                     // 按轮数丢弃也腾不出空间，直接记日志，不做无谓的历史破坏
@@ -1015,6 +1020,9 @@ public sealed class ChatSession : IAsyncDisposable, ITurnContextGuard
 
                     case LlmUsageEvent cumulative:
                         usage = cumulative;
+                        // 每轮响应结束就用服务端报告的实际输入量更新水位：
+                        // 工具循环的下一轮请求前，守卫据此判断是否需要压缩
+                        ApplyUsage(cumulative);
                         break;
 
                     case LlmToolCallStartedEvent started:
@@ -1577,6 +1585,7 @@ public sealed class ChatSession : IAsyncDisposable, ITurnContextGuard
         var rebuilt = ContextCompaction.AttachSummary(_history, _memory.Summary);
         _history.Clear();
         _history.AddRange(rebuilt);
+        // 这里不动上下文水位缓存：压缩时已经清过，之后写入的实际用量对应的就是「摘要 + 保留原文」这段历史
     }
 
     /// <summary>
@@ -1631,6 +1640,7 @@ public sealed class ChatSession : IAsyncDisposable, ITurnContextGuard
             _history.AddRange(rebuilt);
         }
 
+        ClearContextUsage();
         _memory.SaveWindowTurns(keepTurns);
         return dropped;
     }
@@ -1652,26 +1662,22 @@ public sealed class ChatSession : IAsyncDisposable, ITurnContextGuard
     /// 与调用消息对不上；兜底交给下一轮对话按正常路径处理。
     /// </summary>
     async Task<IReadOnlyList<ChatMessage>?> ITurnContextGuard.CompactIfNeededAsync(
-        IReadOnlyList<ChatMessage> request,
         CancellationToken cancellationToken)
     {
         ChatModelConfig? model;
+        int? usedTokens;
         lock (_gate)
         {
             if (_disposed || !_generating) return null;
             model = SelectedModelLocked();
+            usedTokens = _contextTokensFromUsage;
         }
 
-        if (model is null) return null;
+        if (model is null || usedTokens is not { } tokens) return null;
 
         var window = ResolveContextWindow(model);
-        // 按「即将发出的请求」估算：本轮工具调用的结果与媒体都在里面，比只算会话历史更准
-        var estimated = await EstimateContextAsync(model, request, cancellationToken).ConfigureAwait(false);
-        if (estimated is not { } estimatedTokens || !ContextCompaction.ShouldCompress(estimatedTokens, window))
-            return null;
-
-        Logger.Warning("context over window mid-turn estimate={Estimate} window={Window}, compacting",
-            estimatedTokens, window);
+        // 只用上一轮响应的实际输入量判断；工具结果带来的增长等下一次响应再计入
+        if (!ContextCompaction.ShouldCompress(tokens, window)) return null;
         var outcome = await CompactCoreAsync(model, announceResult: true, cancellationToken).ConfigureAwait(false);
         if (!outcome.Compacted)
         {
@@ -1679,76 +1685,46 @@ public sealed class ChatSession : IAsyncDisposable, ITurnContextGuard
             return null;
         }
 
-        lock (_gate) return [.. _history];
+        lock (_gate)
+        {
+            // 压缩替换了历史，等下一次响应再更新水位
+            return [.. _history];
+        }
     }
 
     /// <summary>按模型配置解析实际上下文窗口：模型未单独设置时用全局默认值。</summary>
     private int ResolveContextWindow(ChatModelConfig model) =>
         model.EffectiveContextWindow(_settings.DefaultContextWindowTokens);
 
-    /// <summary>
-    /// 估算当前上下文占用（系统提示词 + 工具定义 + 历史）并把结果推给界面。
-    /// 估算失败不影响正常对话：返回 null（按「无需压缩」处理）。取消会向上抛出。
-    /// </summary>
-    private async Task<int?> EstimateContextAsync(ChatModelConfig model, CancellationToken cancellationToken)
+    /// <summary>请求结束后用服务端返回的实际输入量更新上下文水位；请求前不做任何估算。</summary>
+    private void ApplyUsage(LlmUsageEvent usage)
     {
-        List<ChatMessage> snapshot;
-        lock (_gate) snapshot = [.. _history];
-        return await EstimateContextAsync(model, snapshot, cancellationToken).ConfigureAwait(false);
+        if (usage.LastInputTokens <= 0) return;
+        PublishContextUsage((int)Math.Min(usage.LastInputTokens, int.MaxValue));
     }
 
-    /// <summary>
-    /// 按给定的消息集合估算（系统提示词与工具定义由实现补上）：工具循环里传入的是
-    /// 「即将发出的请求」，比会话历史更准——工具刚返回的截图与大段内容也在里面。
-    /// </summary>
-    private async Task<int?> EstimateContextAsync(
-        ChatModelConfig model,
-        IReadOnlyList<ChatMessage> messages,
-        CancellationToken cancellationToken)
+    /// <summary>历史被替换后，之前的实际用量不再对应现有上下文：清空并删除落盘缓存，等下一次响应更新。</summary>
+    private void ClearContextUsage()
     {
-        try
-        {
-            var estimated = await _llm.EstimateContextTokensAsync(model, messages, cancellationToken)
-                .ConfigureAwait(false);
-            PublishContextUsage(estimated);
-            return estimated;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning(ex, "estimate context tokens failed");
-            return null;
-        }
+        _contextTokensFromUsage = null;
+        _memory.ClearContextInputTokens();
     }
 
-    /// <summary>记录最新估算值并推给界面；切换模型、压缩后复用同一个出口。</summary>
-    private void PublishContextUsage(int estimatedTokens)
+    /// <summary>记录最新上下文占用并推给界面；null 表示未知（刚压缩 / 还没有响应）。</summary>
+    private void PublishContextUsage(int? tokens)
     {
+        // 落盘缓存：重启后据此恢复水位，避免每次都从 — 开始
+        if (tokens is { } value) _memory.SaveContextInputTokens(value);
+        else _memory.ClearContextInputTokens();
+
         ChatContextUsageState? usage;
         lock (_gate)
         {
-            _contextEstimatedTokens = estimatedTokens;
+            _contextTokensFromUsage = tokens;
             usage = ContextUsageLocked();
             if (usage is null) return;
             EmitLocked(new ChatOpContextUsage(usage));
         }
-    }
-
-    /// <summary>估算当前会话（系统提示词 + 工具定义 + 历史）的 token 占用。</summary>
-    public async Task<int> EstimateContextTokensAsync(CancellationToken cancellationToken)
-    {
-        ChatModelConfig? model;
-        lock (_gate)
-        {
-            if (_disposed) return 0;
-            model = SelectedModelLocked();
-        }
-
-        if (model is null) return 0;
-        return await EstimateContextAsync(model, cancellationToken).ConfigureAwait(false) ?? 0;
     }
 
     /// <summary>
@@ -1888,8 +1864,8 @@ public sealed class ChatSession : IAsyncDisposable, ITurnContextGuard
         _memory.SaveWindowTurns(keptTurns);
         RaiseSummary();
 
-        // 压缩后重新估算一次：界面底部的上下文水位立刻回落
-        await EstimateContextAsync(model, cancellationToken).ConfigureAwait(false);
+        // 压缩后旧的实际用量不再对应现有上下文：清空水位，等下一次响应更新
+        PublishContextUsage(null);
 
         var message = $"已压缩上下文：保留最近 {keptTurns} 轮原文" +
                       $"（约 {TokenEstimator.EstimateMessages(tail)} token），摘要 {summary.Length} 字。";
@@ -1905,9 +1881,7 @@ public sealed class ChatSession : IAsyncDisposable, ITurnContextGuard
     /// 压缩失败时的兜底：按 <see cref="SouffleSettings.HistoryKeepTurns" /> 丢弃较早的轮次，
     /// 让本次请求至少不会因为超窗直接失败。没有可丢的轮次时只记日志（失败原因压缩自己已经插了气泡）。
     /// </summary>
-    private async Task DropOldestTurnsAfterFailureAsync(
-        ChatModelConfig model,
-        CancellationToken cancellationToken)
+    private async Task DropOldestTurnsAfterFailureAsync()
     {
         int dropped;
         lock (_gate) dropped = DropOldestTurnsLocked(Math.Max(1, _settings.HistoryKeepTurns));
@@ -1921,8 +1895,8 @@ public sealed class ChatSession : IAsyncDisposable, ITurnContextGuard
         Logger.Warning("context over window, dropped {Dropped} turns after compaction failure session={Session}",
             dropped, Id);
         await AddNoticeAsync($"上下文仍然吃紧，已按轮数丢弃较早的 {dropped} 轮对话。").ConfigureAwait(false);
-        // 丢弃后重新估算：底部水位随之回落
-        await EstimateContextAsync(model, cancellationToken).ConfigureAwait(false);
+        // 丢弃后旧的实际用量失效：清空水位，等下一次响应更新
+        PublishContextUsage(null);
     }
 
     private void AddToolHistory(
@@ -2023,7 +1997,7 @@ public sealed class ChatSession : IAsyncDisposable, ITurnContextGuard
         if (SelectedModelLocked() is not { } model) return null;
         var window = ResolveContextWindow(model);
         return window > 0
-            ? new ChatContextUsageState(_contextEstimatedTokens, window, ContextCompaction.TriggerTokens(window))
+            ? new ChatContextUsageState(_contextTokensFromUsage, window, ContextCompaction.TriggerTokens(window))
             : null;
     }
 

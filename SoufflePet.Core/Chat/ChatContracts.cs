@@ -51,11 +51,12 @@ public sealed record ChatUsageState(
 public sealed record ChatModelState(string Key, string Provider, string Name, string ModelId);
 
 /// <summary>
-/// 当前上下文占用：一次请求预计要发送的 token 数（系统提示词 + 工具定义 + 历史）、所用模型的窗口大小，
-/// 以及触发自动压缩的 token 数（窗口的 90% 减去为输出预留的部分）——界面按后者变色，与后端同一口径。
-/// <see cref="EstimatedTokens" /> 为 null 表示本轮还没估算过。
+/// 当前上下文占用：服务端最近一次响应报告的实际输入 token 数（系统提示词 + 工具定义 + 历史）、
+/// 所用模型的窗口大小，以及触发自动压缩的 token 数（窗口的 90% 减去为输出预留的部分）——
+/// 界面按后者变色，与后端同一口径。<see cref="InputTokens" /> 为 null 表示还没有可用的实际用量
+/// （新会话 / 刚压缩 / 接口未回传 usage）。
 /// </summary>
-public sealed record ChatContextUsageState(int? EstimatedTokens, int WindowTokens, int TriggerTokens);
+public sealed record ChatContextUsageState(int? InputTokens, int WindowTokens, int TriggerTokens);
 
 /// <summary>工作区。</summary>
 public sealed record ChatWorkspaceState(string Path, string Name);
@@ -226,5 +227,5 @@ public sealed record ChatOpAsk(ChatAskState? Ask) : ChatOp;
 
 public sealed record ChatOpUsage(ChatUsageState? Usage) : ChatOp;
 
-/// <summary>上下文占用变化（每轮估算后、压缩后、切换模型后）。</summary>
+/// <summary>上下文占用变化（收到响应用量后、压缩后、切换模型后）。</summary>
 public sealed record ChatOpContextUsage(ChatContextUsageState? ContextUsage) : ChatOp;

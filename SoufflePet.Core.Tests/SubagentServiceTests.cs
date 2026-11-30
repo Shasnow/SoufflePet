@@ -304,12 +304,6 @@ public sealed class SubagentServiceTests : IAsyncLifetime
             CancellationToken cancellationToken,
             ITurnContextGuard? contextGuard = null) => stream(model, history, cancellationToken);
 
-        public Task<int> EstimateContextTokensAsync(
-            ChatModelConfig model,
-            IReadOnlyList<Microsoft.Extensions.AI.ChatMessage> history,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(SoufflePet.Services.TokenEstimator.EstimateMessages(history));
-
         public async IAsyncEnumerable<LlmStreamEvent> SummarizeAsync(
             ChatModelConfig model,
             IReadOnlyList<Microsoft.Extensions.AI.ChatMessage> history,

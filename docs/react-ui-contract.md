@@ -171,8 +171,8 @@ interface ChatSnapshotDto {
   workspaces: WorkspaceDto[]
   usage: UsageDto | null        // 本会话累计
   ask: AskStateDto | null
-  // 上下文占用（估算的请求 token 与模型窗口）；没有可用模型时省略
-  contextUsage?: { estimatedTokens?: number | null; windowTokens: number; triggerTokens: number } | null
+  // 上下文占用（服务端报告的实际输入 token 与模型窗口）；没有可用模型时省略
+  contextUsage?: { inputTokens?: number | null; windowTokens: number; triggerTokens: number } | null
 }
 
 interface SessionSummaryDto {
@@ -465,7 +465,7 @@ type ChatOp =
   | { op: 'models'; models: ChatModelDto[]; selectedModelKey: string | null }
   | { op: 'ask'; ask: AskStateDto | null }
   | { op: 'usage'; usage: UsageDto | null }
-  | { op: 'context'; contextUsage: { estimatedTokens?: number | null; windowTokens: number; triggerTokens: number } | null }
+  | { op: 'context'; contextUsage: { inputTokens?: number | null; windowTokens: number; triggerTokens: number } | null }
 ```
 
 约束：
@@ -491,7 +491,7 @@ type ChatOp =
   sessions\
     index.json                       # 会话索引
     <workspace-group>\<id>\conversation.jsonl
-    <workspace-group>\<id>\window.json
+    <workspace-group>\<id>\state.json        # 父会话 / 窗口轮数 / 上下文水位
     <workspace-group>\<id>\summary.md
     <workspace-group>\<id>\diffs\<id>.json
     <workspace-group>\<id>\backups\<文件名>.<hash>.bak
@@ -577,7 +577,7 @@ type ChatOp =
 ## 13. 与 v4 方案的差异记录
 
 1. 视觉基线 `docs/prototype/chat-mock.html` 不存在 → 用 SPA mock + `dev/widths.html` 代替。
-2. 窗口几何从 `window.json` 改为 `ui-window.json`（`window.json` 继续存历史窗口轮数）。
+2. 窗口几何从 `window.json` 改为 `ui-window.json`（会话目录的历史窗口轮数等状态存 `state.json`）。
 3. 不新增 `LegacyChatViewModel`：旧 `ChatViewModel` 原样保留到 P4，避免双状态源；M7 已随旧窗口一起删除。
 4. 系统强调色用 DWM/注册表读取，不引入 WinRT `UISettings`。
 5. Mermaid 不纳入 v1；KaTeX 纳入。

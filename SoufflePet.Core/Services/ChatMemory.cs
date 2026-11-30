@@ -85,12 +85,12 @@ public sealed class ChatMemory
     private string _root;
     private string _conversationsPath;
     private string _profilePath;
-    private string _windowPath;
     private string _summaryPath;
     private readonly List<Turn> _turns = [];
     private List<MemoryEntry> _profile = [];
     private int _windowTurns;
     private string? _summary;
+    private int? _contextInputTokens;
 
     /// <summary>
     /// 用户级数据根目录：默认 <c>%USERPROFILE%\.souffle</c>，长期档案、统计、调度日志、窗口几何、附件与
@@ -133,16 +133,15 @@ public sealed class ChatMemory
         _root = root;
         _conversationsPath = Path.Combine(root, conversationFileName);
         _profilePath = profilePath;
-        _windowPath = Path.Combine(root, "window.json");
         _summaryPath = Path.Combine(root, "summary.md");
 
         LoadProfile();
         LoadTurns();
-        LoadWindow();
+        LoadState();
         LoadSummary();
     }
 
-    /// <summary>会话目录：conversation.jsonl / window.json / summary.md / diffs / backups / tool-results 都在这里。</summary>
+    /// <summary>会话目录：conversation.jsonl / state.json / summary.md / diffs / backups / tool-results 都在这里。</summary>
     public string SessionDirectory => _root;
 
     /// <summary>会话目录；首次写入时才真正创建（草稿会话保持在纯内存状态）。</summary>
@@ -160,7 +159,7 @@ public sealed class ChatMemory
 
     /// <summary>
     /// 会话换工作区时把落盘目录一起搬走（会话按工作区分组存放）。
-    /// 已写过的 conversation.jsonl / window.json 与 diffs / backups / tool-results 随之移动，之后继续写新位置。
+    /// 已写过的 conversation.jsonl / state.json 与 diffs / backups / tool-results 随之移动，之后继续写新位置。
     /// </summary>
     public void Rebase(string root)
     {
@@ -183,8 +182,10 @@ public sealed class ChatMemory
             {
                 Directory.CreateDirectory(target);
                 MoveFileIfExists(_conversationsPath, Path.Combine(target, Path.GetFileName(_conversationsPath)));
-                MoveFileIfExists(_windowPath, Path.Combine(target, "window.json"));
                 MoveFileIfExists(_summaryPath, Path.Combine(target, "summary.md"));
+                MoveFileIfExists(
+                    Path.Combine(source, SessionStateFile.FileName),
+                    Path.Combine(target, SessionStateFile.FileName));
                 MoveDirectoryIfExists(Path.Combine(source, "diffs"), Path.Combine(target, "diffs"));
                 MoveDirectoryIfExists(Path.Combine(source, "backups"), Path.Combine(target, "backups"));
                 MoveDirectoryIfExists(
@@ -202,7 +203,6 @@ public sealed class ChatMemory
 
             _root = target;
             _conversationsPath = Path.Combine(target, Path.GetFileName(_conversationsPath));
-            _windowPath = Path.Combine(target, "window.json");
             _summaryPath = Path.Combine(target, "summary.md");
         }
     }
@@ -526,35 +526,15 @@ public sealed class ChatMemory
         if (turns <= 0 || turns == _windowTurns) return;
 
         _windowTurns = turns;
-        try
-        {
-            EnsureDirectory();
-            File.WriteAllText(_windowPath, JsonSerializer.Serialize(new WindowState { Turns = turns }, JsonOptions));
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning(ex, "save window state failed");
-        }
+        SessionStateFile.Update(_root, state => state.WindowTurns = turns);
     }
 
-    private void LoadWindow()
+    /// <summary>从会话目录的 state.json 恢复窗口轮数与上下文水位。</summary>
+    private void LoadState()
     {
-        try
-        {
-            if (!File.Exists(_windowPath)) return;
-            var state = JsonSerializer.Deserialize<WindowState>(File.ReadAllText(_windowPath), JsonOptions);
-            if (state is { Turns: > 0 }) _windowTurns = state.Turns;
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning(ex, "load window state failed");
-        }
-    }
-
-    /// <summary>window.json 的落盘结构。</summary>
-    private sealed class WindowState
-    {
-        public int Turns { get; set; }
+        var state = SessionStateFile.Read(_root);
+        _windowTurns = state.WindowTurns ?? 0;
+        _contextInputTokens = state.ContextInputTokens;
     }
 
     /// <summary>
@@ -614,6 +594,40 @@ public sealed class ChatMemory
         {
             Logger.Warning(ex, "load context summary failed");
         }
+    }
+
+    /// <summary>
+    /// 上次响应报告的实际输入 token（会话目录的 <c>state.json</c>）：重启后恢复上下文水位，界面不再显示 <c>—</c>。
+    /// 历史被压缩或按轮数丢弃后它就不再对应现有上下文，由会话负责清除。
+    /// </summary>
+    public int? ContextInputTokens
+    {
+        get
+        {
+            lock (_gate) return _contextInputTokens;
+        }
+    }
+
+    /// <summary>记录上次响应的实际输入 token；与已有值相同时不重复写盘。</summary>
+    public void SaveContextInputTokens(int tokens)
+    {
+        if (tokens <= 0) return;
+
+        lock (_gate)
+        {
+            if (_contextInputTokens == tokens) return;
+            _contextInputTokens = tokens;
+        }
+
+        SessionStateFile.Update(_root, state => state.ContextInputTokens = tokens);
+    }
+
+    /// <summary>清除上下文水位的缓存（历史被替换后它已不对应当前上下文）。</summary>
+    public void ClearContextInputTokens()
+    {
+        lock (_gate) _contextInputTokens = null;
+
+        SessionStateFile.Update(_root, state => state.ContextInputTokens = null);
     }
 
     /// <summary>写入/覆盖一条档案；value 为空等同于删除。</summary>

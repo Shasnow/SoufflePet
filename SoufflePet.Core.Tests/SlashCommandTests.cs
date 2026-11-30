@@ -315,12 +315,6 @@ public sealed class SlashCommandTests : IAsyncLifetime
             yield return new LlmTextDelta("ok");
         }
 
-        public Task<int> EstimateContextTokensAsync(
-            ChatModelConfig model,
-            IReadOnlyList<Microsoft.Extensions.AI.ChatMessage> history,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(SoufflePet.Services.TokenEstimator.EstimateMessages(history));
-
         public async IAsyncEnumerable<LlmStreamEvent> SummarizeAsync(
             ChatModelConfig model,
             IReadOnlyList<Microsoft.Extensions.AI.ChatMessage> history,

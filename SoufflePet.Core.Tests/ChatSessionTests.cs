@@ -144,11 +144,14 @@ public sealed class ChatSessionTests : IAsyncLifetime
             yield return new LlmTextDelta("回复");
         }
 
-        var llm = new FakeLlm((_, history, _) => StreamAsync(history));
+        // 服务端实际输入还包含系统提示词与工具定义：在文本估算之外加 10K 模拟这部分开销
+        var llm = new FakeLlm(
+            (_, history, _) => StreamAsync(history),
+            actualInput: (_, history) => TokenEstimator.EstimateMessages(history) + 10_000);
         var manager = CreateManager(llm);
         var session = manager.ActiveSession!;
 
-        // 第一轮自己还在触发线以下（约 52.5K），第二轮补上后才超窗
+        // 第一轮响应的实际输入约 62.5K（文本约 52.5K + 开销），已超过触发线；第二轮请求前据此压缩
         await session.SendAsync(new string('a', 210_000), null, CancellationToken.None);
         await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
         await session.SendAsync(new string('b', 30_000), null, CancellationToken.None);
@@ -225,7 +228,10 @@ public sealed class ChatSessionTests : IAsyncLifetime
         }
 
         // 摘要恒为空 → 压缩失败，退回按轮数丢弃
-        var llm = new FakeLlm((_, history, _) => StreamAsync(history), summary: string.Empty);
+        var llm = new FakeLlm(
+            (_, history, _) => StreamAsync(history),
+            actualInput: (_, history) => TokenEstimator.EstimateMessages(history) + 10_000,
+            summary: string.Empty);
         var manager = CreateManager(llm);
         var session = manager.ActiveSession!;
 
@@ -247,32 +253,28 @@ public sealed class ChatSessionTests : IAsyncLifetime
     [Fact]
     public async Task TurnContextGuardCompactsMidTurn()
     {
-        // 窗口 64K → 触发线约 54.9K、保留预算约 6.5K。第一轮 40K token 不会触发自动压缩，
-        // 但已经超过保留预算，所以中途守卫压缩时必须丢掉它。
+        // 窗口 64K → 触发线约 54.9K、保留预算约 6.5K。第一轮响应的实际输入约 50K，不触发；
+        // 第二轮请求已经约 90K，响应报告后守卫在下一次请求前压缩。
         _settings.DefaultContextWindowTokens = 64 * 1024;
 
-        var estimates = 0;
-        var histories = new List<IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>>();
-        var requestsSeen = new List<IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>>();
         var guardResults = new List<IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>?>();
 
         async IAsyncEnumerable<LlmStreamEvent> StreamAsync(
             IReadOnlyList<Microsoft.Extensions.AI.ChatMessage> history)
         {
-            histories.Add(history);
             await Task.Yield();
             yield return new LlmTextDelta("回复");
+            // 服务端报告本次请求的实际输入量（文本估算 + 系统提示词/工具定义的开销）
+            var actual = TokenEstimator.EstimateMessages(history) + 10_000;
+            yield return new LlmUsageEvent(actual, 0, 0, actual);
         }
 
-        // 入场检查报「还没超」（奇数次估算），工具循环中途报「已超」（偶数次估算），
-        // 模拟工具结果把水位顶过触发线；守卫压缩后用压缩后的历史继续本轮请求。
+        // 模拟工具循环：一轮响应（含用量）结束后、下一轮请求前问守卫
         var llm = new FakeLlm(
             (_, history, _) => StreamAsync(history),
-            estimate: (_, _) => Interlocked.Increment(ref estimates) % 2 == 1 ? 1_000 : 80_000,
-            guard: async (contextGuard, request) =>
+            guard: async contextGuard =>
             {
-                requestsSeen.Add(request);
-                var compacted = await contextGuard.CompactIfNeededAsync(request, CancellationToken.None);
+                var compacted = await contextGuard.CompactIfNeededAsync(CancellationToken.None);
                 guardResults.Add(compacted);
                 return compacted;
             });
@@ -281,23 +283,16 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
         await session.SendAsync(new string('a', 160_000), null, CancellationToken.None);
         await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
-        await session.SendAsync("问题2", null, CancellationToken.None);
+        await session.SendAsync(new string('b', 160_000), null, CancellationToken.None);
         await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
 
-        // 第一轮中途：只有一轮可摘要 → 不压缩；第二轮中途：压缩并返回重建后的历史
+        // 第一轮实际输入未过触发线 → 不压缩；第二轮响应的实际输入约 90K → 压缩并返回重建后的历史
         Assert.Equal(2, guardResults.Count);
         Assert.Null(guardResults[0]);
         var compacted = Assert.IsAssignableFrom<IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>>(guardResults[1]);
         Assert.Contains(compacted, message => message.Text.Contains("<conversation_summary>"));
-        Assert.Contains(compacted, message => message.Text.Contains("问题2"));
+        Assert.Equal(1, compacted.Count(message => message.Role == Microsoft.Extensions.AI.ChatRole.User));
 
-        // 守卫拿到的是「即将发出的请求」：压缩前的那份，含本轮提问、不含系统提示词
-        Assert.Contains(requestsSeen[1], message => message.Text.Contains("问题2"));
-        Assert.DoesNotContain(requestsSeen[1],
-            message => message.Role == Microsoft.Extensions.AI.ChatRole.System);
-
-        // 本轮请求就是用压缩后的历史发的
-        Assert.Contains(histories[^1], message => message.Text.Contains("问题2"));
         Assert.Contains(session.Snapshot.Messages, message => message.Text.Contains("已压缩上下文"));
         // 工具循环中途压缩同样要留下摘要气泡
         Assert.Contains(session.Snapshot.Messages, message => message.Kind == ChatMessageKinds.Summary);
@@ -358,12 +353,13 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task PublishesContextUsageBeforeEachTurn()
+    public async Task PublishesContextUsageAfterResponse()
     {
         async IAsyncEnumerable<LlmStreamEvent> StreamAsync()
         {
             await Task.Yield();
             yield return new LlmTextDelta("回复");
+            yield return new LlmUsageEvent(1_234, 10, 0, LastInputTokens: 1_234);
         }
 
         var llm = new FakeLlm((_, _, _) => StreamAsync());
@@ -380,15 +376,84 @@ public sealed class ChatSessionTests : IAsyncLifetime
         await session.SendAsync("第一问", null, CancellationToken.None);
         await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
 
-        // 请求前估算并推给界面：估算值大于 0，窗口取全局默认值
+        // 请求前不估算、不推送；只在响应报告实际输入量后推一次
         var state = Assert.IsType<ChatContextUsageState>(Assert.Single(published));
-        Assert.True(state.EstimatedTokens > 0);
+        Assert.Equal(1_234, state.InputTokens);
         Assert.Equal(_settings.DefaultContextWindowTokens, state.WindowTokens);
         // 触发线由后端统一给出，界面直接比它，不再自己算 90%
         Assert.Equal(ContextCompaction.TriggerTokens(state.WindowTokens), state.TriggerTokens);
 
         // 快照同样带上上下文占用，页面刷新后底部水位条不会丢
         Assert.Equal(state, session.Snapshot.ContextUsage);
+    }
+
+    [Fact]
+    public async Task UsesServerUsageForContextWatermark()
+    {
+        async IAsyncEnumerable<LlmStreamEvent> StreamAsync()
+        {
+            await Task.Yield();
+            yield return new LlmTextDelta("回复");
+            // 服务端报告的实际输入只有 1K：与请求正文的体量无关
+            yield return new LlmUsageEvent(1_000, 10, 0, LastInputTokens: 1_000);
+        }
+
+        var llm = new FakeLlm((_, _, _) => StreamAsync());
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+
+        var published = new List<ChatContextUsageState?>();
+        session.OpsProduced += batch =>
+        {
+            foreach (var op in batch.Ops)
+                if (op is ChatOpContextUsage usage) published.Add(usage.ContextUsage);
+        };
+
+        // 第二轮请求正文约 100K token，远超窗口触发线；但还没有任何实际用量可供判断
+        await session.SendAsync("第一问", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await session.SendAsync(new string('a', 400_000), null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        // 请求前不做估算：不会因为正文超长触发压缩，水位始终是服务端报告的实际值
+        Assert.DoesNotContain(session.Snapshot.Messages, message => message.Kind == ChatMessageKinds.Summary);
+        Assert.Equal(2, published.Count);
+        Assert.Equal(1_000, Assert.IsType<ChatContextUsageState>(published[^1]).InputTokens);
+    }
+
+    [Fact]
+    public async Task RestoresContextUsageFromDiskAfterRestart()
+    {
+        async IAsyncEnumerable<LlmStreamEvent> StreamAsync()
+        {
+            await Task.Yield();
+            yield return new LlmTextDelta("回复");
+            yield return new LlmUsageEvent(212_000, 10, 0, LastInputTokens: 212_000);
+        }
+
+        var llm = new FakeLlm((_, _, _) => StreamAsync());
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+
+        await session.SendAsync("第一问", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(212_000, session.Snapshot.ContextUsage!.InputTokens);
+
+        var id = session.Id;
+        await manager.DisposeAsync();
+        _manager = null!;
+
+        // 重启后从 state.json 恢复水位，底部水位条不再退回 —
+        var reloaded = new ChatSessionManager(_settings, _factory, _store);
+        try
+        {
+            var opened = await reloaded.OpenAsync(id, CancellationToken.None);
+            Assert.Equal(212_000, opened.Snapshot.ContextUsage?.InputTokens);
+        }
+        finally
+        {
+            await reloaded.DisposeAsync();
+        }
     }
 
     [Fact]
@@ -537,6 +602,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
                 histories.Add(history);
                 return Streams(new LlmTextDelta("回复"));
             },
+            actualInput: (_, history) => TokenEstimator.EstimateMessages(history) + 10_000,
             summary: "首次压缩的摘要",
             onSummarize: _ =>
             {
@@ -546,15 +612,16 @@ public sealed class ChatSessionTests : IAsyncLifetime
         var manager = CreateManager(llm);
         var session = manager.ActiveSession!;
 
-        // 第一轮 40K + 第二轮 40K：第二轮请求前自动压缩成功（保留预算约 6.5K，只留最后一轮）
-        await session.SendAsync(new string('a', 160_000), null, CancellationToken.None);
+        // 每轮 50K token + 开销：第一轮响应后水位过触发线，第二轮请求前压缩成功（只留最后一轮）；
+        // 压缩后请求的实际输入仍然过线，所以第三轮请求前会再次压缩并失败
+        await session.SendAsync(new string('a', 200_000), null, CancellationToken.None);
         await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
-        await session.SendAsync(new string('b', 160_000), null, CancellationToken.None);
+        await session.SendAsync(new string('b', 200_000), null, CancellationToken.None);
         await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(1, summarizeCalls);
 
         // 第三轮同样超窗：这次压缩失败 → 按轮数丢弃到最近 1 轮，摘要必须重新挂回请求开头
-        await session.SendAsync(new string('c', 160_000), null, CancellationToken.None);
+        await session.SendAsync(new string('c', 200_000), null, CancellationToken.None);
         await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal(2, summarizeCalls);
@@ -939,6 +1006,39 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
         var opened = await manager.OpenAsync(first.Id, CancellationToken.None);
         Assert.Equal(2, opened.Snapshot.Messages.Count);
+    }
+
+    [Fact]
+    public async Task ParentLinkSharesStateFileWithWindowAndContext()
+    {
+        var manager = CreateManager(new FakeLlm((_, _, _) => Streams(new LlmTextDelta("ok"))));
+        var parent = manager.ActiveSession!;
+        await parent.SendAsync("父会话", null, CancellationToken.None);
+        await parent.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        var child = await manager.CreateChildAsync(parent.Id, "子代理", null, CancellationToken.None);
+
+        // 父 id、窗口轮数与上下文水位统一落在 state.json，不再各自单独成文件
+        var directory = _store.SessionDirectory(child.Id);
+        var statePath = Path.Combine(directory, "state.json");
+        Assert.True(File.Exists(statePath));
+        Assert.Contains(parent.Id, File.ReadAllText(statePath));
+        Assert.False(File.Exists(Path.Combine(directory, "parent.json")));
+        Assert.False(File.Exists(Path.Combine(directory, "window.json")));
+        Assert.False(File.Exists(Path.Combine(directory, "context.json")));
+
+        // 索引丢失后按目录重建，父子关系仍能从 state.json 还原
+        File.Delete(_store.IndexPath);
+        var rebuilt = new ChatSessionManager(_settings, _factory, _store);
+        try
+        {
+            var record = Assert.Single(rebuilt.Sessions, item => item.Id == child.Id);
+            Assert.Equal(parent.Id, record.ParentSessionId);
+        }
+        finally
+        {
+            await rebuilt.DisposeAsync();
+        }
     }
 
     [Fact]
@@ -1401,34 +1501,38 @@ public sealed class ChatSessionTests : IAsyncLifetime
     private sealed class FakeLlm(
         Func<ChatModelConfig, IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>, CancellationToken,
             IAsyncEnumerable<LlmStreamEvent>> stream,
-        Func<ChatModelConfig, IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>, int>? estimate = null,
+        Func<ChatModelConfig, IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>, int>? actualInput = null,
         string summary = "已压缩的对话摘要",
         Action<IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>>? onSummarize = null,
-        Func<ITurnContextGuard, IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>,
-            Task<IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>?>>? guard = null,
+        Func<ITurnContextGuard, Task<IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>?>>? guard = null,
         Func<CancellationToken, Task>? summarizeDelay = null)
         : ILlmChatService
     {
-        /// <summary>模拟工具循环：真服务在下一轮请求前会问一次守卫，这里在开播前问一次。</summary>
+        /// <summary>
+        /// 模拟真实服务：可选的 <c>actualInput</c> 在响应结束后补一条服务端实际输入量；
+        /// 可选的 <c>guard</c> 在收到用量事件后、下一次请求前问一次守卫（模拟工具循环）。
+        /// </summary>
         public async IAsyncEnumerable<LlmStreamEvent> StreamAsync(
             ChatModelConfig model,
             IReadOnlyList<Microsoft.Extensions.AI.ChatMessage> history,
             [EnumeratorCancellation] CancellationToken cancellationToken,
             ITurnContextGuard? contextGuard = null)
         {
-            var effectiveHistory = guard is null || contextGuard is null
-                ? history
-                : await guard(contextGuard, history) ?? history;
-            await foreach (var evt in stream(model, effectiveHistory, cancellationToken))
+            var asked = false;
+            await foreach (var evt in stream(model, history, cancellationToken))
+            {
                 yield return evt;
-        }
+                if (asked || evt is not LlmUsageEvent || guard is null || contextGuard is null) continue;
+                asked = true;
+                await guard(contextGuard);
+            }
 
-        public Task<int> EstimateContextTokensAsync(
-            ChatModelConfig model,
-            IReadOnlyList<Microsoft.Extensions.AI.ChatMessage> history,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(estimate?.Invoke(model, history)
-                            ?? SoufflePet.Services.TokenEstimator.EstimateMessages(history));
+            if (actualInput is not null)
+            {
+                var tokens = actualInput(model, history);
+                yield return new LlmUsageEvent(tokens, 0, 0, tokens);
+            }
+        }
 
         public async IAsyncEnumerable<LlmStreamEvent> SummarizeAsync(
             ChatModelConfig model,

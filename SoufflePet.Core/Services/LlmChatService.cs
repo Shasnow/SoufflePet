@@ -44,7 +44,11 @@ public sealed record LlmToolCallEvent(string CallId, string Name, string Argumen
 /// 本次回复为止累计的 token 用量（含多轮工具调用的总和）。每完成一轮就产出一份累计值，
 /// 这样中途取消 / 出错时，已完成轮次已经花掉的用量不会因为拿不到「结束事件」而丢失。
 /// </summary>
-public sealed record LlmUsageEvent(long InputTokens, long OutputTokens, long CachedInputTokens) : LlmStreamEvent;
+public sealed record LlmUsageEvent(
+    long InputTokens,
+    long OutputTokens,
+    long CachedInputTokens,
+    long LastInputTokens = 0) : LlmStreamEvent;
 
 /// <summary>LLM 对话服务：通过 Microsoft.Extensions.AI 的 IChatClient 流式请求回复。</summary>
 public interface ILlmChatService
@@ -66,15 +70,6 @@ public interface ILlmChatService
         ITurnContextGuard? contextGuard = null);
 
     /// <summary>
-    /// 估算「系统提示词 + 工具定义 + 历史」的总 token 数，用于判断是否接近上下文窗口上限。
-    /// 只是近似值：实现按字符粗略折算，不依赖 tokenizer。
-    /// </summary>
-    Task<int> EstimateContextTokensAsync(
-        ChatModelConfig model,
-        IReadOnlyList<ChatMessage> history,
-        CancellationToken cancellationToken);
-
-    /// <summary>
     /// 上下文压缩专用：把完整对话历史原样带上，追加一条压缩指令；不注入工具、无工具循环，
     /// 只产出 <see cref="LlmTextDelta" />。与 <see cref="StreamAsync" /> 分开，避免压缩过程触发有副作用的工具。
     /// </summary>
@@ -93,14 +88,11 @@ public interface ILlmChatService
 public interface ITurnContextGuard
 {
     /// <summary>
-    /// 需要时压缩上下文。<paramref name="request" /> 是即将发出的消息（**不含**系统提示词，
-    /// 但含本轮工具调用的结果与媒体）：用它比用会话历史更准，工具刚返回的截图/大段文件内容也在里面。
+    /// 需要时压缩上下文。会话只按上一轮响应报告的实际输入量判断水位，不在这里估算即将发出的请求。
     /// 返回 null 表示无需改动，请求按原样发出；返回历史表示已压缩，调用方要用它（配上系统提示词）
     /// 重建本次请求，否则工具循环会继续按压缩前那份超窗的消息发请求。
     /// </summary>
-    Task<IReadOnlyList<ChatMessage>?> CompactIfNeededAsync(
-        IReadOnlyList<ChatMessage> request,
-        CancellationToken cancellationToken);
+    Task<IReadOnlyList<ChatMessage>?> CompactIfNeededAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -203,35 +195,6 @@ public sealed class LlmChatService(
         memory.BuildProfileBlock(systemPrompt);
 
         return systemPrompt.ToString();
-    }
-
-    /// <summary>估算系统提示词 + 工具定义 + 历史的 token 数，供 <c>ChatSession</c> 判断上下文水位。</summary>
-    public async Task<int> EstimateContextTokensAsync(
-        ChatModelConfig model,
-        IReadOnlyList<ChatMessage> history,
-        CancellationToken cancellationToken)
-    {
-        var total = TokenEstimator.Estimate(BuildSystemPrompt()) + TokenEstimator.EstimateMessages(history);
-
-        var tools = await chatTools.GetToolsAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var function in tools.OfType<AIFunction>())
-            total += TokenEstimator.Estimate(function.Name) + TokenEstimator.Estimate(function.Description)
-                     + EstimateToolSchema(function);
-
-        return total;
-    }
-
-    /// <summary>工具参数的 JSON Schema 体积：估成文本 token，避免把工具定义漏算。</summary>
-    private static int EstimateToolSchema(AIFunction function)
-    {
-        try
-        {
-            return TokenEstimator.Estimate(function.JsonSchema.ToString());
-        }
-        catch
-        {
-            return 0;
-        }
     }
 
     /// <summary>
@@ -356,8 +319,7 @@ public sealed class LlmChatService(
             // 首轮由会话在进入本轮对话前就检查过，这里只管中途增长的部分。
             if (round > 0 && contextGuard is not null
                 && await contextGuard
-                        // 去掉首条系统提示词：守卫自己要把它算进去，这里只交出「本轮请求的对话部分」
-                        .CompactIfNeededAsync(messages.GetRange(1, messages.Count - 1), cancellationToken)
+                        .CompactIfNeededAsync(cancellationToken)
                         .ConfigureAwait(false)
                     is { } compactedHistory)
             {
@@ -445,10 +407,12 @@ public sealed class LlmChatService(
 
                 // 每完成一轮就产出一次累计用量：后续轮次可能被取消或抛错，届时已经花掉的 token 就再也报不出去了。
                 // 命中率是 prompt 结构是否稳定的直接指标：缓存命中的部分按缓存价计费。
+                // LastInputTokens 是最后一段请求的实际输入量，供上下文水位判断使用（累计值会跨多轮工具调用重复计数）。
                 Logger.Debug("LLM usage input={Input} output={Output} cached={Cached} hit={Hit:P0}",
                     inputTokens, outputTokens, cachedInputTokens,
                     inputTokens > 0 ? (double)cachedInputTokens / inputTokens : 0d);
-                yield return new LlmUsageEvent(inputTokens, outputTokens, cachedInputTokens);
+                yield return new LlmUsageEvent(
+                    inputTokens, outputTokens, cachedInputTokens, usage.InputTokenCount ?? 0);
             }
 
             var calls = response.Messages

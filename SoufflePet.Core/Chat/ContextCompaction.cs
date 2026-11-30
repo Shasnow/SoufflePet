@@ -82,11 +82,11 @@ public static class ContextCompaction
             ? 0
             : Math.Max(0, (int)Math.Ceiling(windowTokens * TriggerRatio) - ReservedOutputTokens);
 
-    /// <summary>估算占用是否已达到触发线（窗口未知时永不触发）。</summary>
-    public static bool ShouldCompress(int estimatedTokens, int windowTokens)
+    /// <summary>占用是否已达到触发线（窗口未知时永不触发）。</summary>
+    public static bool ShouldCompress(int usedTokens, int windowTokens)
     {
         if (windowTokens <= 0) return false;
-        return estimatedTokens >= TriggerTokens(windowTokens);
+        return usedTokens >= TriggerTokens(windowTokens);
     }
 
     /// <summary>把摘要正文包成 <c>&lt;conversation_summary&gt;</c> 块。</summary>

@@ -234,8 +234,6 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
                 {
                     var session = await _sessions.OpenAsync(
                         RequireString(parameters, "sessionId"), cancellationToken).ConfigureAwait(false);
-                    // 打开会话就先估一次上下文占用：否则底部水位要等到第一次提问才有数字
-                    await session.EstimateContextTokensAsync(cancellationToken).ConfigureAwait(false);
                     return MapChat(session.Snapshot);
                 }
                 case "session.close":
@@ -619,7 +617,7 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
                 .ToList());
 
     private static ChatContextUsageDto? MapContextUsage(ChatContextUsageState? usage) =>
-        usage is null ? null : new ChatContextUsageDto(usage.EstimatedTokens, usage.WindowTokens, usage.TriggerTokens);
+        usage is null ? null : new ChatContextUsageDto(usage.InputTokens, usage.WindowTokens, usage.TriggerTokens);
 
     private static WorkspaceDto? MapWorkspace(ChatWorkspaceState? workspace) =>
         workspace is null ? null : new WorkspaceDto(workspace.Path, workspace.Name);
