@@ -12,6 +12,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using SoufflePet.Plugins.BrowserUse.Browser;
+using SoufflePet.Plugins.BrowserUse.Web;
 using Xunit;
 
 namespace SoufflePet.Plugins.Tests;

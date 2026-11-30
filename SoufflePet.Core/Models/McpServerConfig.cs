@@ -6,7 +6,7 @@ using System.ComponentModel;
 using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
 
-namespace SoufflePet.Models;
+namespace SoufflePet.Core.Models;
 
 /// <summary>MCP 服务器的传输方式（JSON 中以字符串读写）。</summary>
 [JsonConverter(typeof(JsonStringEnumConverter))]

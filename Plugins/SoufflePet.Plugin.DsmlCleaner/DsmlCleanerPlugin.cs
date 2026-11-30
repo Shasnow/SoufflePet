@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using SoufflePet.Plugin.Sdk;
 
+using SoufflePet.Plugins.DsmlCleaner.Response;
 namespace SoufflePet.Plugins.DsmlCleaner;
 
 /// <summary>

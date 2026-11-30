@@ -4,8 +4,6 @@
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Extensions.AI;
-using SoufflePet.Chat;
-using SoufflePet.Services;
 using Xunit;
 
 namespace SoufflePet.Core.Tests;

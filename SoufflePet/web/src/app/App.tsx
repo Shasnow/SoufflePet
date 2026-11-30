@@ -9,7 +9,7 @@ import { AppShell } from './AppShell'
 import { ChatPage } from '@/features/chat/ChatPage'
 import { ExtensionsPage } from '@/features/settings/ExtensionsPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
-import { TasksPage } from '@/features/settings/TasksPage'
+import { TasksPage } from '@/features/settings/tasks/TasksPage'
 import { ToastHost } from '@/ui/ToastHost'
 import { ErrorBoundary } from '@/ui/ErrorBoundary'
 

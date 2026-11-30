@@ -58,18 +58,22 @@ pnpm --dir SoufflePet/web screenshots
 ```
 SoufflePet.sln
 ├─ SoufflePet/                     # 主程序（Avalonia）
-│  ├─ Views/                       # 窗口（原生桌宠、React 主窗口）
-│  │  └─ Web/AppWebWindow.cs       #   React SPA 主窗口（WebView2、拖拽/缩放/隐藏）
-│  ├─ Services/                    # 宿主服务：窗口/托盘/热键/平台实现
-│  │  ├─ AppWindowService.cs       #   主窗口单例、Ctrl+Alt+Space、戳一戳/摸头唤醒
-│  │  └─ Web/                      #   WebBridgeServer / ChatRpc / SettingsApi / ThemeService
-│  ├─ Utils/                       # 开机自启、全局光标、窗口几何等
-│  ├─ native/                      # 原生渲染控件与 Avalonia→OpenGL 桥接
+│  ├─ Presentation/                # 表现层
+│  │  ├─ Windows/                  #   原生桌宠窗口、IPetWindow；Web/AppWebWindow.cs
+│  │  ├─ Native/                   #   OpenGL 渲染控件、Avalonia→OpenGL 桥、Win32 声明
+│  │  ├─ Pet/                      #   表情/口型/手柄/电源事件/应用检测
+│  │  ├─ Tray/                     #   托盘
+│  │  └─ Web/                      #   React 桥：Bridge / Rpc / Dto / Theme
+│  ├─ Hosting/                     # 主窗口单例、热键、本地文件服务、UI 线程调度
+│  ├─ Utils/                       # 开机自启、全局光标、窗口几何、WebView 数据目录
 │  ├─ web/                         # React SPA 源码（Vite / React 19 / TS / Tailwind 4）
 │  ├─ wwwroot/                     # 前端产物（app/，gitignore）
 │  └─ Assets/                      # 图标、Live2DCubismCore.dll
-├─ SoufflePet.Core/                # 无 Avalonia 的领域层（模型/LLM/工具/MCP/记忆/调度）
-│  └─ Chat/                        #   ChatSession / ChatSessionManager / 会话存储 / 触发路由
+├─ SoufflePet.Core/                # 无 Avalonia 的领域层
+│  ├─ Abstractions/  Models/  Chat/  Utils/
+│  ├─ Services/                   #   Llm/Tools/Memory/Skills/Scheduling/Platforms/
+│  │                              #   Plugins/Mcp/Users/Files/Live2D/Statistics/Subagents
+│  └─ Infrastructure/              #   路径、JSON、文件 IO、令牌存储
 ├─ SoufflePet.Core.Tests/          # xUnit（会话状态机、会话管理、记忆、调度、token 格式、命令、平台消息路由）
 ├─ SoufflePet.Plugins.Tests/       # xUnit（插件消息解析：装饰只置字段、不拼正文）
 ├─ SoufflePet.Plugin.Sdk/          # 插件契约（PluginBase、清单、配置表单、IMessagePlatform）
@@ -81,7 +85,8 @@ SoufflePet.sln
 │  └─ SoufflePet.Plugin.QqBot/
 ├─ Live2DCSharpSDK.Framework/      # Cubism 框架层
 ├─ Live2DCSharpSDK.App/            # 应用封装
-└─ Live2DCSharpSDK.OpenGL/         # OpenGL ES2 渲染后端
+├─ Live2DCSharpSDK.OpenGL/         # OpenGL ES2 渲染后端
+└─ docs/                           # 架构、插件规范与桥契约
 ```
 
 ## 许可证与文件头
@@ -104,8 +109,9 @@ SoufflePet.sln
 ## 编码约定
 
 - 面向可空引用类型：项目 `Nullable` 一律 `enable`，不要引入新的可空性警告。
-- 命名空间与目录、文件名对齐；宿主服务放 `SoufflePet/Services/`，领域模型与服务放 `SoufflePet.Core/`，前端组件放 `SoufflePet/web/src/`。
-- 依赖注入优先：`Services/` 中面向窗口消费的服务常用 `IXxxService` 接口 + 实现，在 `App.axaml.cs` 注册（如 `IAutoExpressionService`、`IAppWindowService`）。新增服务遵循同一模式。
+- 命名空间与目录、文件名对齐；Core 使用 `SoufflePet.Core.*`，宿主表现层使用 `SoufflePet.Presentation.*`，宿主基础设施使用 `SoufflePet.Hosting`，前端组件放 `SoufflePet/web/src/`。
+- 分层命名空间的集中导入写在各自的 `GlobalUsings.cs`（Core / 宿主 / Core.Tests）；新增子命名空间时同步维护，业务文件内不再散落重复 using。
+- 依赖注入优先：`Presentation/` 与 `Hosting/` 中面向窗口消费的服务常用 `IXxxService` 接口 + 实现，在 `App.axaml.cs` 注册（如 `IAutoExpressionService`、`IAppWindowService`）。新增服务遵循同一模式。
 - 日志统一用 Serilog：`private static readonly ILogger Logger = Log.ForContext<T>();`（`Services` 中普遍如此）。
 - UI 线程：涉及 UI 的更新经 `Avalonia.Threading.Dispatcher` 切换；后台线程（平台回调、检测轮询）不要长时间同步阻塞。
 - 现有代码注释与提交均为**中文**，保持一致。
@@ -136,24 +142,25 @@ SoufflePet.sln
 | --- | --- |
 | 应用启动 / DI 注册 | [Program.cs](SoufflePet/Program.cs)、[App.axaml.cs](SoufflePet/App.axaml.cs) |
 | React SPA 源码 | [web/src](SoufflePet/web/src)、[App.tsx](SoufflePet/web/src/app/App.tsx) |
-| React 宿主窗口 / 桥 | [AppWebWindow.cs](SoufflePet/Views/Web/AppWebWindow.cs)、[WebBridgeServer.cs](SoufflePet/Services/Web/WebBridgeServer.cs)、[ChatRpc.cs](SoufflePet/Services/Web/ChatRpc.cs) |
-| 设置 API / 设置页 | [SettingsApi.cs](SoufflePet/Services/Web/SettingsApi.cs)、[SettingsDto.cs](SoufflePet/Services/Web/SettingsDto.cs)、[features/settings](SoufflePet/web/src/features/settings) |
+| React 宿主窗口 / 桥 | [AppWebWindow.cs](SoufflePet/Presentation/Windows/Web/AppWebWindow.cs)、[WebBridgeServer.cs](SoufflePet/Presentation/Web/Bridge/WebBridgeServer.cs)、[ChatRpc.cs](SoufflePet/Presentation/Web/Rpc/ChatRpc.cs) |
+| 设置 API / 设置页 | [SettingsApi.cs](SoufflePet/Presentation/Web/Rpc/SettingsApi.cs)、[SettingsDto.cs](SoufflePet/Presentation/Web/Dto/SettingsDto.cs)、[features/settings](SoufflePet/web/src/features/settings) |
 | 桥接契约 / mock 宿主 | [react-ui-contract.md](docs/react-ui-contract.md)、[client.ts](SoufflePet/web/src/bridge/client.ts)、[mock-host.ts](SoufflePet/web/src/bridge/mock-host.ts) |
-| OKLCH 主题 | [tokens.css](SoufflePet/web/src/styles/tokens.css)、[oklch.ts](SoufflePet/web/src/theme/oklch.ts)、[ThemeService.cs](SoufflePet/Services/Web/ThemeService.cs) |
+| OKLCH 主题 | [tokens.css](SoufflePet/web/src/styles/tokens.css)、[oklch.ts](SoufflePet/web/src/theme/oklch.ts)、[ThemeService.cs](SoufflePet/Presentation/Web/Theme/ThemeService.cs) |
 | Core 领域层 / 组合根 | [SoufflePet.Core](SoufflePet.Core)、[CoreServiceCollectionExtensions.cs](SoufflePet.Core/Services/CoreServiceCollectionExtensions.cs) |
+| 架构总览 / 插件规范 | [architecture.md](docs/architecture.md)、[plugin-architecture.md](docs/plugin-architecture.md) |
 | 会话状态机 / 会话管理 | [ChatSession.cs](SoufflePet.Core/Chat/ChatSession.cs)、[ChatSessionManager.cs](SoufflePet.Core/Chat/ChatSessionManager.cs)、[ChatSessionStore.cs](SoufflePet.Core/Chat/ChatSessionStore.cs) |
 | Core 测试 | [CoreTests.cs](SoufflePet.Core.Tests/CoreTests.cs)、[ChatSessionTests.cs](SoufflePet.Core.Tests/ChatSessionTests.cs) |
-| 对话与工具调用 | [LlmChatService.cs](SoufflePet.Core/Services/LlmChatService.cs)、[ChatTools.cs](SoufflePet.Core/Services/ChatTools.cs) |
+| 对话与工具调用 | [LlmChatService.cs](SoufflePet.Core/Services/Llm/LlmChatService.cs)、[ChatTools.cs](SoufflePet.Core/Services/Tools/ChatTools.cs) |
 | 命令（/model 等） | [SlashCommands.cs](SoufflePet.Core/Chat/SlashCommands.cs)、[Composer.tsx](SoufflePet/web/src/features/chat/Composer.tsx)、[SlashCommandMenu.tsx](SoufflePet/web/src/features/chat/SlashCommandMenu.tsx) |
-| 平台消息路由 / 平台命令管理员 | [ChatTriggerRouter.cs](SoufflePet.Core/Chat/ChatTriggerRouter.cs)、[PlatformService.cs](SoufflePet.Core/Services/PlatformService.cs)、[NapCatConfig.cs](Plugins/SoufflePet.Plugin.NapCat/Configuration/NapCatConfig.cs) |
+| 平台消息路由 / 平台命令管理员 | [ChatTriggerRouter.cs](SoufflePet.Core/Chat/ChatTriggerRouter.cs)、[PlatformService.cs](SoufflePet.Core/Services/Platforms/PlatformService.cs)、[NapCatConfig.cs](Plugins/SoufflePet.Plugin.NapCat/Configuration/NapCatConfig.cs) |
 | 平台消息解析（@ 了你 / 引用） | [NapCatMessageParser.cs](Plugins/SoufflePet.Plugin.NapCat/Messaging/NapCatMessageParser.cs)、[NapCatQuoteTracker.cs](Plugins/SoufflePet.Plugin.NapCat/Support/NapCatQuoteTracker.cs)、[IMessagePlatform.cs](SoufflePet.Plugin.Sdk/IMessagePlatform.cs) |
 | NapCat 插件分层架构 | [napcat-plugin-architecture.md](docs/napcat-plugin-architecture.md)、[NapCatPlugin.cs](Plugins/SoufflePet.Plugin.NapCat/NapCatPlugin.cs) |
-| 上下文压缩 / 水位 | [ContextCompaction.cs](SoufflePet.Core/Chat/ContextCompaction.cs)、[TokenEstimator.cs](SoufflePet.Core/Services/TokenEstimator.cs)、[ChatSession.cs](SoufflePet.Core/Chat/ChatSession.cs) |
-| 主窗口呼出 / 热键 / 戳一戳 | [AppWindowService.cs](SoufflePet/Services/AppWindowService.cs) |
-| 对话模型配置 / 设置页 | [ChatProviderConfig.cs](SoufflePet.Core/Models/ChatProviderConfig.cs)、[LlmSettings.tsx](SoufflePet/web/src/features/settings/LlmSettings.tsx)、[LlmModelCatalog.cs](SoufflePet.Core/Services/LlmModelCatalog.cs) |
+| 上下文压缩 / 水位 | [ContextCompaction.cs](SoufflePet.Core/Chat/ContextCompaction.cs)、[TokenEstimator.cs](SoufflePet.Core/Services/Llm/TokenEstimator.cs)、[ChatSession.cs](SoufflePet.Core/Chat/ChatSession.cs) |
+| 主窗口呼出 / 热键 / 戳一戳 | [AppWindowService.cs](SoufflePet/Hosting/AppWindowService.cs) |
+| 对话模型配置 / 设置页 | [ChatProviderConfig.cs](SoufflePet.Core/Models/ChatProviderConfig.cs)、[LlmSettings.tsx](SoufflePet/web/src/features/settings/llm/LlmSettings.tsx)、[LlmModelCatalog.cs](SoufflePet.Core/Services/Llm/LlmModelCatalog.cs) |
 | 消息气泡 / Markdown 渲染 | [MessageList.tsx](SoufflePet/web/src/features/chat/MessageList.tsx)、[Markdown.tsx](SoufflePet/web/src/ui/Markdown.tsx) |
-| 桌宠渲染窗口 | [NativePetWindow.cs](SoufflePet/Views/NativePetWindow.cs) |
+| 桌宠渲染窗口 | [NativePetWindow.cs](SoufflePet/Presentation/Windows/NativePetWindow.cs) |
 | 插件系统 | [PluginService.cs](SoufflePet.Core/Services/Plugins/PluginService.cs)、[PluginBase.cs](SoufflePet.Plugin.Sdk/PluginBase.cs) |
-| MCP 集成 | [McpToolService.cs](SoufflePet.Core/Services/McpToolService.cs) |
-| 定时任务 / 记忆 / 调度 | [ScheduledTaskService.cs](SoufflePet.Core/Services/ScheduledTaskService.cs)、[ChatMemory.cs](SoufflePet.Core/Services/ChatMemory.cs) |
+| MCP 集成 | [McpToolService.cs](SoufflePet.Core/Services/Mcp/McpToolService.cs) |
+| 定时任务 / 记忆 / 调度 | [ScheduledTaskService.cs](SoufflePet.Core/Services/Scheduling/ScheduledTaskService.cs)、[ChatMemory.cs](SoufflePet.Core/Services/Memory/ChatMemory.cs) |
 | 自动表情 / 口型 | [AutoExpressionService.cs](SoufflePet/Services/AutoExpressionService.cs)、[LipSyncService.cs](SoufflePet/Services/LipSyncService.cs) |

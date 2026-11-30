@@ -3,7 +3,7 @@
 
 using System;
 
-namespace SoufflePet.Models;
+namespace SoufflePet.Core.Models;
 
 /// <summary>
 /// 长期记忆里的一条用户档案（称呼、偏好、常用路径等）。

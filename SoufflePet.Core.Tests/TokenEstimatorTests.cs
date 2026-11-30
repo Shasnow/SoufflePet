@@ -3,7 +3,6 @@
 
 using System.Collections.Generic;
 using Microsoft.Extensions.AI;
-using SoufflePet.Services;
 using Xunit;
 
 namespace SoufflePet.Core.Tests;

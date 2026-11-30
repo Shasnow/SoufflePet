@@ -2,10 +2,8 @@
 // Copyright (C) 2026 Shasnow
 
 using Microsoft.Extensions.DependencyInjection;
-using SoufflePet.Core.Chat;
-using SoufflePet.Services.Plugins;
 
-namespace SoufflePet.Services;
+namespace SoufflePet.Core.Services;
 
 /// <summary>
 /// Core 组合根：注册与 UI 无关的模型/服务。宿主必须先注册

@@ -8,11 +8,8 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
-using SoufflePet.Chat;
 using SoufflePet.Core.Chat;
-using SoufflePet.Models;
 using SoufflePet.Plugin.Sdk;
-using SoufflePet.Services;
 using Xunit;
 
 namespace SoufflePet.Core.Tests;

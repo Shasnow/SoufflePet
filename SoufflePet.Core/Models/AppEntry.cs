@@ -1,10 +1,10 @@
-﻿// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
-namespace SoufflePet.Models;
+namespace SoufflePet.Core.Models;
 
 /// <summary>单个应用的检测条目（逐应用配置检测策略）。</summary>
 public class AppEntry

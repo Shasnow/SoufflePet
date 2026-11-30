@@ -5,7 +5,7 @@ using System;
 using System.ComponentModel;
 using System.Text.Json.Serialization;
 
-namespace SoufflePet.Models;
+namespace SoufflePet.Core.Models;
 
 /// <summary>
 /// 对话窗口模型选择列表里的一项：由提供商配置展开而来（提供商 / 接口 / 密钥都取自提供商），

@@ -5,7 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
-namespace SoufflePet.Services;
+namespace SoufflePet.Core.Abstractions;
 
 /// <summary>
 /// 桌宠表情控制：ChatTools 只依赖这个接口，宿主用 PetExpressionService（绑定 IPetWindow）实现。

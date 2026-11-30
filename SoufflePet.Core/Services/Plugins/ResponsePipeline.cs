@@ -6,7 +6,7 @@ using System.Collections.Generic;
 using System.Text;
 using SoufflePet.Plugin.Sdk;
 
-namespace SoufflePet.Services.Plugins;
+namespace SoufflePet.Core.Services.Plugins;
 
 /// <summary>
 /// 一轮回复的插件正文管线：按启用顺序把增量交给参与本轮响应的插件。

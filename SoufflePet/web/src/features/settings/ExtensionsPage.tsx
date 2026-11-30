@@ -3,9 +3,9 @@
 
 import { EXTENSION_TABS, extensionsRoute, navigate, type ExtensionTab } from '@/app/router'
 import { PageTabs } from '@/ui/PageTabs'
-import { McpSettings } from './McpSettings'
-import { PluginsSettings } from './PluginsSettings'
-import { SkillsSettings } from './SkillsSettings'
+import { McpSettings } from './mcp/McpSettings'
+import { PluginsSettings } from './plugins/PluginsSettings'
+import { SkillsSettings } from './skills/SkillsSettings'
 
 /** 插件、技能、MCP 合并后的独立页面：用页内标签切换，不再拆成多个设置项。 */
 export function ExtensionsPage({ tab }: { tab: ExtensionTab }) {

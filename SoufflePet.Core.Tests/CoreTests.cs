@@ -6,10 +6,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
-using SoufflePet.Models;
 using SoufflePet.Plugin.Sdk;
-using SoufflePet.Services;
-using SoufflePet.Utils;
 using Xunit;
 
 namespace SoufflePet.Core.Tests;

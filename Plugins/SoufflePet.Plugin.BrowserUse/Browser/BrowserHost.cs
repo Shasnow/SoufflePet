@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Threading;
 
+using SoufflePet.Plugins.BrowserUse.Web;
 namespace SoufflePet.Plugins.BrowserUse.Browser;
 
 /// <summary>

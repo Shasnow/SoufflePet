@@ -10,14 +10,8 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Serilog;
-using SoufflePet.Chat;
 using SoufflePet.Core.Chat;
-using SoufflePet.Models;
-using SoufflePet.Services;
-using SoufflePet.Services.Plugins;
-using SoufflePet.Services.Web;
 using SoufflePet.Utils;
-using SoufflePet.Views;
 
 namespace SoufflePet;
 

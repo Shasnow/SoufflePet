@@ -6,7 +6,7 @@ using System.ComponentModel;
 using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
 
-namespace SoufflePet.Models;
+namespace SoufflePet.Core.Models;
 
 /// <summary>
 /// 一个可切换的 Live2D 模型：模型名、水印部件 Id，以及该模型自己的游戏/音乐表情名。

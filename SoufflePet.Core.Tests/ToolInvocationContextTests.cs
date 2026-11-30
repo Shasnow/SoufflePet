@@ -5,8 +5,6 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using SoufflePet.Models;
-using SoufflePet.Services;
 using Xunit;
 
 namespace SoufflePet.Core.Tests;

@@ -4,7 +4,7 @@
 using System.Collections.Generic;
 using SoufflePet.Plugin.Sdk;
 
-namespace SoufflePet.Services.Plugins;
+namespace SoufflePet.Core.Services.Plugins;
 
 /// <summary>插件生命周期状态。</summary>
 public enum PluginState

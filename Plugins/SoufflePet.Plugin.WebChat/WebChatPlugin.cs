@@ -14,6 +14,8 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using SoufflePet.Plugin.Sdk;
 
+using SoufflePet.Plugins.WebChat.Transport;
+using SoufflePet.Plugins.WebChat.History;
 namespace SoufflePet.Plugins.WebChat;
 
 /// <summary>

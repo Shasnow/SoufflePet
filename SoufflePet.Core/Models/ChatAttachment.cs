@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-namespace SoufflePet.Models;
+namespace SoufflePet.Core.Models;
 
 /// <summary>
 /// 待发送的附件：文件与文件夹只记录本地绝对路径，发送时以「@路径」附加到消息里，

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-namespace SoufflePet.Utils;
+namespace SoufflePet.Core.Utils;
 
 /// <summary>token 数量的统一展示格式：底部信息栏、气泡用量胶囊与用量浮窗共用。</summary>
 public static class TokenDisplay

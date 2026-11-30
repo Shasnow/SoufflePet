@@ -6,9 +6,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Serilog;
-using SoufflePet.Chat;
 using SoufflePet.Plugin.Sdk;
-using SoufflePet.Services;
 
 namespace SoufflePet.Core.Chat;
 

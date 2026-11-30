@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-namespace SoufflePet.Services;
+namespace SoufflePet.Core.Services;
 
 /// <summary>
 /// 桌宠联动判定表（纯函数，无 Avalonia 依赖）：组合根用它决定手柄/口型服务的启停。

@@ -4,7 +4,7 @@
 using System;
 using System.Threading.Tasks;
 
-namespace SoufflePet.Models;
+namespace SoufflePet.Core.Models;
 
 /// <summary>工具调用的人工审批规则（保存在设置文件中）。</summary>
 public enum ToolApprovalMode

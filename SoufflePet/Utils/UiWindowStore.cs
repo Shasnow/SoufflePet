@@ -5,7 +5,6 @@ using System;
 using System.IO;
 using System.Text.Json;
 using Serilog;
-using SoufflePet.Services;
 
 namespace SoufflePet.Utils;
 
@@ -23,9 +22,7 @@ public static class UiWindowStore
 {
     private static readonly ILogger Logger = Log.ForContext(typeof(UiWindowStore));
 
-    private static readonly string Path = System.IO.Path.Combine(
-        ChatMemory.SouffleHome,
-        "ui-window.json");
+    private static readonly string Path = SoufflePaths.UiWindowFile;
 
     public static UiWindowState? Load()
     {

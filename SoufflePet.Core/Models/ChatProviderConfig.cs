@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 
-namespace SoufflePet.Models;
+namespace SoufflePet.Core.Models;
 
 /// <summary>
 /// 一个模型提供商的配置（OpenAI 兼容接口）：名称 + 接口信息 + 该提供商下的模型清单。

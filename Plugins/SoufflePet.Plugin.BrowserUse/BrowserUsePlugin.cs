@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging;
 using SoufflePet.Plugin.Sdk;
 using SoufflePet.Plugins.BrowserUse.Browser;
 
+using SoufflePet.Plugins.BrowserUse.Web;
 namespace SoufflePet.Plugins.BrowserUse;
 
 /// <summary>

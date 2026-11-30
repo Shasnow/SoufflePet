@@ -9,7 +9,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using Serilog;
 
-namespace SoufflePet.Chat;
+namespace SoufflePet.Core.Chat;
 
 /// <summary>
 /// 会话目录下 <c>state.json</c> 的落盘结构：父会话、历史窗口轮数、上次响应报告的实际输入 token。

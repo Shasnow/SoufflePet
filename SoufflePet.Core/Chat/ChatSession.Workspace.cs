@@ -1,0 +1,402 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Shasnow
+
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.AI;
+using Serilog;
+using ChatMessage = Microsoft.Extensions.AI.ChatMessage;
+
+namespace SoufflePet.Core.Chat;
+
+/// <summary>草稿、附件、模型、审批与工作区切换。</summary>
+public sealed partial class ChatSession
+{
+    public Task SetDraftAsync(string text)
+    {
+        lock (_gate) _draft = text;
+        TouchActivity();
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<ChatAttachmentState>> AddAttachmentsAsync(IReadOnlyList<string> paths)
+    {
+        var failed = new List<string>();
+        var added = 0;
+        lock (_gate)
+        {
+            foreach (var path in paths)
+            {
+                if (string.IsNullOrWhiteSpace(path)) continue;
+                string full;
+                try
+                {
+                    full = WorkspaceContext.Resolve(path, _workspacePath);
+                }
+                catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+                {
+                    failed.Add(Path.GetFileName(path));
+                    continue;
+                }
+
+                var isDirectory = Directory.Exists(full);
+                if (!isDirectory && !File.Exists(full))
+                {
+                    failed.Add(Path.GetFileName(full));
+                    continue;
+                }
+
+                if (_attachments.Any(a => string.Equals(a.Path, full, StringComparison.OrdinalIgnoreCase))) continue;
+
+                long? size = null;
+                try
+                {
+                    if (!isDirectory) size = new FileInfo(full).Length;
+                }
+                catch (IOException)
+                {
+                    // 文件刚被移走：仍然允许添加，发送时模型自己会看到路径不存在
+                }
+
+                _attachments.Add(new AttachmentEntry(
+                    NewMessageId("a"),
+                    isDirectory ? Path.GetFileName(full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) : Path.GetFileName(full),
+                    full,
+                    IsImagePath(full),
+                    null,
+                    size));
+                added += 1;
+            }
+
+            if (failed.Count > 0) Logger.Warning("attachments rejected names={Names}", string.Join(",", failed));
+            // 按「本批新增数」判断：草稿里已有附件时，整批被拒不能被静默吞掉
+            if (added == 0 && failed.Count > 0)
+                throw new ChatSessionException("invalid_argument", $"未能添加附件：{string.Join("、", failed)}");
+
+            var state = SnapshotAttachmentsLocked();
+            EmitLocked(new ChatOpAttachments(state));
+            return Task.FromResult(state);
+        }
+    }
+
+    /// <summary>粘贴的剪贴板图片：先留在内存，发送时才落盘成 PNG。</summary>
+    public Task<ChatAttachmentState> AddPastedImageAsync(byte[] data, string fileName)
+    {
+        if (data.Length == 0) throw new ChatSessionException("invalid_argument", "剪贴板里没有图片");
+        fileName = Path.GetFileName(string.IsNullOrWhiteSpace(fileName) ? "粘贴图片.png" : fileName);
+        if (Path.GetExtension(fileName).Length == 0) fileName += ".png";
+
+        lock (_gate)
+        {
+            _attachments.Add(new AttachmentEntry(NewMessageId("a"), fileName, string.Empty, true, data, data.Length));
+            var state = SnapshotAttachmentsLocked();
+            EmitLocked(new ChatOpAttachments(state));
+            return Task.FromResult(state[^1]);
+        }
+    }
+
+    public Task<IReadOnlyList<ChatAttachmentState>> RemoveAttachmentAsync(string id)
+    {
+        lock (_gate)
+        {
+            _attachments.RemoveAll(a => string.Equals(a.Id, id, StringComparison.Ordinal));
+            var state = SnapshotAttachmentsLocked();
+            EmitLocked(new ChatOpAttachments(state));
+            return Task.FromResult(state);
+        }
+    }
+
+    public Task SelectModelAsync(string key)
+    {
+        lock (_gate)
+        {
+            if (_settings.ChatModels.All(model => model.Key != key))
+                throw new ChatSessionException("not_found", "模型不存在或已被停用");
+            _selectedModelKey = key;
+            _settings.ChatModelKey = key;
+            _settings.Save();
+            EmitLocked(new ChatOpModels(SnapshotModelsLocked(), _selectedModelKey));
+            EmitContextUsageLocked();
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// 仅切换本会话使用的模型（定时任务等后台投递使用），不改动全局默认模型；
+    /// 模型已停用或不存在时保持原选择。
+    /// </summary>
+    internal void ApplyModelForBackgroundTurn(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return;
+        lock (_gate)
+        {
+            if (_settings.ChatModels.All(model => model.Key != key)) return;
+            if (string.Equals(_selectedModelKey, key, StringComparison.Ordinal)) return;
+            _selectedModelKey = key;
+            EmitLocked(new ChatOpModels(SnapshotModelsLocked(), _selectedModelKey));
+            EmitContextUsageLocked();
+        }
+    }
+
+    /// <summary>设置页改了提供商/模型后，把新清单推给对话页；选中项失效时回落到默认模型。</summary>
+    public void RefreshModels()
+    {
+        lock (_gate)
+        {
+            var models = SnapshotModelsLocked();
+            if (models.All(model => model.Key != _selectedModelKey))
+            {
+                _selectedModelKey = models.Any(model => model.Key == _settings.ChatModelKey)
+                    ? _settings.ChatModelKey
+                    : null;
+            }
+
+            EmitLocked(new ChatOpModels(models, _selectedModelKey));
+            EmitContextUsageLocked();
+        }
+    }
+
+    public Task SetApprovalModeAsync(string mode)
+    {
+        var parsed = mode == ChatApprovalModes.Full ? ToolApprovalMode.FullAccess : ToolApprovalMode.Manual;
+        lock (_gate)
+        {
+            _settings.ToolApproval = parsed;
+            _settings.Save();
+            _approvalMode = ApprovalModeString(parsed);
+            EmitLocked(new ChatOpApproval(_approvalMode));
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>允许/拒绝一条待审批的工具调用；消息 id 必须对应仍在等待的审批气泡。</summary>
+    public Task DecideApprovalAsync(string messageId, bool approve)
+    {
+        ToolApprovalRequest? request;
+        lock (_gate)
+        {
+            if (!string.Equals(_approvalMessageId, messageId, StringComparison.Ordinal) || _approvalRequest is null)
+                throw new ChatSessionException("not_found", "这条审批已经处理过了");
+            request = _approvalRequest;
+        }
+
+        if (approve) request.Approve();
+        else request.Reject();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>切换工作区：目录必须存在；只记录为该会话的逻辑工作目录，不改变进程 cwd。</summary>
+    public Task<ChatWorkspaceState?> SwitchWorkspaceAsync(string path)
+    {
+        var full = NormalizeDirectory(path);
+        if (!string.IsNullOrWhiteSpace(path) && full is null)
+            throw new ChatSessionException("invalid_argument", "工作区目录不存在");
+
+        ChatWorkspaceState? workspace;
+        string? newWorkspace;
+        lock (_gate)
+        {
+            _workspacePath = full;
+            newWorkspace = _workspacePath;
+            if (full is not null && !_settings.WorkspacePaths.Any(p =>
+                    string.Equals(p, full, StringComparison.OrdinalIgnoreCase)))
+                _settings.WorkspacePaths = [.. _settings.WorkspacePaths, full];
+            _settings.ActiveWorkspacePath = full ?? string.Empty;
+            _settings.Save();
+            workspace = ToWorkspace(full);
+            var workspaces = SnapshotWorkspacesLocked();
+            EmitLocked(new ChatOpWorkspace(workspace, workspaces));
+        }
+
+        // 会话目录跟着工作区分组走：历史文件一起搬到新分组
+        RebaseStorage(newWorkspace);
+        RaiseSummary();
+        return Task.FromResult(workspace);
+    }
+
+    /// <summary>从工作区历史里移除一项；删的是当前工作区时回落到应用目录。</summary>
+    public Task<IReadOnlyList<ChatWorkspaceState>> DeleteWorkspaceAsync(string path)
+    {
+        var full = NormalizeDirectory(path);
+        IReadOnlyList<ChatWorkspaceState> workspaces;
+        bool cleared;
+        lock (_gate)
+        {
+            var key = full ?? path;
+            _settings.WorkspacePaths = _settings.WorkspacePaths
+                .Where(item => !string.Equals(item, key, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (full is not null)
+            {
+                var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var entry in _settings.WorkspaceNames)
+                {
+                    if (string.Equals(entry.Key, full, StringComparison.OrdinalIgnoreCase)) continue;
+                    names[entry.Key] = entry.Value;
+                }
+
+                _settings.WorkspaceNames = names;
+            }
+
+            cleared = full is null
+                ? string.Equals(_workspacePath, path, StringComparison.OrdinalIgnoreCase)
+                : string.Equals(_workspacePath, full, StringComparison.OrdinalIgnoreCase);
+            if (cleared)
+            {
+                _workspacePath = null;
+                _settings.ActiveWorkspacePath = string.Empty;
+            }
+
+            _settings.Save();
+            workspaces = SnapshotWorkspacesLocked();
+            var active = ToWorkspace(_workspacePath);
+            EmitLocked(new ChatOpWorkspace(active, workspaces));
+        }
+
+        // 工作区被移除后会话回到默认分组，历史文件一起搬走
+        if (cleared) RebaseStorage(null);
+        RaiseSummary();
+        return Task.FromResult(workspaces);
+    }
+
+    /// <summary>重命名工作区：只改展示名称，磁盘目录与会话分组不变。</summary>
+    public Task<IReadOnlyList<ChatWorkspaceState>> RenameWorkspaceAsync(string path, string? name)
+    {
+        string? full = NormalizeDirectory(path);
+        if (full is null) throw new ChatSessionException("invalid_argument", "工作区目录不存在");
+
+        IReadOnlyList<ChatWorkspaceState> workspaces;
+        ChatWorkspaceState? active;
+        lock (_gate)
+        {
+            var known = _settings.WorkspacePaths.Any(item =>
+                            string.Equals(item, full, StringComparison.OrdinalIgnoreCase))
+                        || string.Equals(_workspacePath, full, StringComparison.OrdinalIgnoreCase);
+            if (!known) throw new ChatSessionException("invalid_argument", "工作区不在历史列表中");
+
+            var label = (name ?? string.Empty).Trim();
+            if (label.Length > WorkspaceNameLength) label = label[..WorkspaceNameLength];
+
+            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in _settings.WorkspaceNames)
+            {
+                if (string.Equals(entry.Key, full, StringComparison.OrdinalIgnoreCase)) continue;
+                names[entry.Key] = entry.Value;
+            }
+
+            if (label.Length > 0) names[full] = label;
+            _settings.WorkspaceNames = names;
+            _settings.Save();
+
+            workspaces = SnapshotWorkspacesLocked();
+            active = ToWorkspace(_workspacePath);
+            EmitLocked(new ChatOpWorkspace(active, workspaces));
+        }
+
+        return Task.FromResult(workspaces);
+    }
+
+    /// <summary>处理提问面板的提交/取消；其余导航动作由页面本地完成。</summary>
+    public Task SubmitAskAsync(string requestId, string action, JsonElement payload)
+    {
+        UserQuestionRequest? request;
+        lock (_gate)
+        {
+            if (_askRequest is null || !string.Equals(_ask?.RequestId, requestId, StringComparison.Ordinal))
+                throw new ChatSessionException("not_found", "这次提问已经结束");
+            request = _askRequest;
+        }
+
+        switch (action)
+        {
+            case "cancel":
+                request.Cancel();
+                break;
+            case "submit":
+                var answers = ParseAnswers(payload);
+                if (answers.Count == 0)
+                    throw new ChatSessionException("invalid_argument", "请先回答全部问题");
+                request.Submit(answers);
+                break;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task ExpandMessageAsync(string messageId, bool expanded)
+    {
+        MessageState? message;
+        lock (_gate) message = _messages.FirstOrDefault(m => m.Id == messageId);
+        if (message is null) throw new ChatSessionException("not_found", "消息不存在");
+        PatchMessage(message, new ChatMessagePatch(Expanded: expanded));
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// 等待当前轮次和排队中的系统对话全部结束（测试与子代理等待用）。
+    /// 等待期间若又开了新一轮（例如用户直接给子会话发消息），会继续等到再次空闲。
+    /// </summary>
+    public async Task WaitForIdleAsync()
+    {
+        while (true)
+        {
+            Task idle;
+            lock (_gate) idle = _idle?.Task ?? Task.CompletedTask;
+            await idle.ConfigureAwait(false);
+            if (!IsBusy) return;
+        }
+    }
+
+    /// <summary>是否卡在需要用户处理的审批/提问上；子代理会话里的这类提示在父会话看不到，界面据此提醒。</summary>
+    public bool IsWaitingForUser
+    {
+        get
+        {
+            lock (_gate) return _approvalRequest is not null || _askRequest is not null;
+        }
+    }
+
+    /// <summary>当前正在执行工具的会话 id；工具在子会话里运行，据此把子代理挂到正确的父会话下。</summary>
+    public static string? CurrentTurnId => CurrentTurn.Value?.Id;
+
+    /// <summary>最近一条有正文的助手消息，供子代理等待结束后回传结论。</summary>
+    public string? LastAssistantText
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _messages
+                    .LastOrDefault(message => message.Kind == ChatMessageKinds.Assistant
+                                              && !string.IsNullOrWhiteSpace(message.Text))
+                    ?.Text;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 最后一轮提问的回答：最近一条用户消息之后、最后一条有正文的助手消息。
+    /// 与 <see cref="LastAssistantText" /> 不同，它不会把上一轮的结论当成本轮的回答。
+    /// </summary>
+    public string? LastAnswerText
+    {
+        get
+        {
+            lock (_gate)
+            {
+                var lastUserIndex = _messages.FindLastIndex(message => message.Kind == ChatMessageKinds.User);
+                for (var index = _messages.Count - 1; index > lastUserIndex; index--)
+                {
+                    var message = _messages[index];
+                    if (message.Kind == ChatMessageKinds.Assistant && !string.IsNullOrWhiteSpace(message.Text))
+                        return message.Text;
+                }
+
+                return null;
+            }
+        }
+    }
+}

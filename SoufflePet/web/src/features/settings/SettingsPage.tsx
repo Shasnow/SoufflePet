@@ -2,11 +2,11 @@
 // Copyright (C) 2026 Shasnow
 
 import { SETTINGS_PANELS, navigate, type SettingsPanel } from '@/app/router'
-import { AppearanceSettings } from './AppearanceSettings'
-import { LlmSettings } from './LlmSettings'
-import { MemorySettings } from './MemorySettings'
-import { ModelsSettings } from './ModelsSettings'
-import { PersonaSettings } from './PersonaSettings'
+import { AppearanceSettings } from './appearance/AppearanceSettings'
+import { LlmSettings } from './llm/LlmSettings'
+import { MemorySettings } from './memory/MemorySettings'
+import { ModelsSettings } from './models/ModelsSettings'
+import { PersonaSettings } from './persona/PersonaSettings'
 
 const DESCRIPTIONS: Record<SettingsPanel, string> = {
   persona: '桌宠的称呼与对话人设：名称会同步到侧栏、窗口标题与输入提示。',

@@ -4,9 +4,8 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.Extensions.AI;
-using SoufflePet.Services;
 
-namespace SoufflePet.Chat;
+namespace SoufflePet.Core.Chat;
 
 /// <summary>
 /// 上下文压缩的纯逻辑：水位判断、按 token 预算确定拆分点、摘要包装、把摘要挂回历史、压缩指令的生成。

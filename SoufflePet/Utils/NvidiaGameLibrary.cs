@@ -6,8 +6,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using Serilog;
-using SoufflePet.Services;
-using SoufflePet.Models;
 
 namespace SoufflePet.Utils;
 

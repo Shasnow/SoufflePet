@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Runtime.Loader;
 using SoufflePet.Plugin.Sdk;
 
-namespace SoufflePet.Services.Plugins;
+namespace SoufflePet.Core.Services.Plugins;
 
 /// <summary>
 /// 每个插件独占一个可卸载的 <see cref="AssemblyLoadContext"/>：禁用时 Unload 即可尽力卸载程序集，

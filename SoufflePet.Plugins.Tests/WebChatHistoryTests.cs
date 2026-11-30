@@ -4,6 +4,7 @@
 using System;
 using System.IO;
 using SoufflePet.Plugins.WebChat;
+using SoufflePet.Plugins.WebChat.History;
 using Xunit;
 
 namespace SoufflePet.Plugins.Tests;

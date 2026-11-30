@@ -258,21 +258,22 @@ dotnet run --project SoufflePet -- --web-dev
 ```
 SoufflePet.sln
 ├─ SoufflePet/                  # 主程序（Avalonia 桌面应用）
-│  ├─ Views/                     # 窗口层（原生桌宠、React 主窗口）
-│  │  ├─ NativePetWindow.cs      #   原生桌宠（拖拽 / 穿透 / 全局光标 / 右键菜单）
-│  │  └─ Web/AppWebWindow.cs     #   React SPA 主窗口（自定义标题栏 / 8 向缩放 / 关闭隐藏）
-│  ├─ Services/                  # 宿主服务：窗口、托盘、热键、平台实现
-│  │  ├─ AppWindowService.cs     #   主窗口单例 / 热键 / 戳一戳与摸头唤醒
-│  │  └─ Web/                    #   React 桥：WebBridgeServer / ChatRpc / SettingsApi / ThemeService
+│  ├─ Presentation/              # 表现层
+│  │  ├─ Windows/                #   原生桌宠窗口、React 主窗口（Web/AppWebWindow.cs）
+│  │  ├─ Native/                 #   OpenGL 渲染控件、Avalonia→OpenGL 桥、Win32 声明
+│  │  ├─ Pet/                    #   表情 / 口型 / 手柄 / 电源事件 / 应用检测
+│  │  ├─ Tray/                   #   托盘
+│  │  └─ Web/                    #   React 桥：Bridge / Rpc / Dto / Theme
+│  ├─ Hosting/                   # 主窗口单例、热键、本地文件服务、UI 线程调度
 │  ├─ Utils/                     # 窗口几何、WebView 配置等辅助代码
-│  ├─ native/                    # 原生渲染控件
-│  │  ├─ NativePetControl.cs     #   OpenGL 渲染循环、逐像素命中检测
-│  │  └─ AvaloniaApi.cs          #   Avalonia GlInterface → OpenGLApi 桥接
 │  ├─ web/                       # React SPA 源码（Vite / React 19 / TS / Tailwind）
 │  ├─ wwwroot/                   # 前端产物（app/，构建生成）
 │  └─ Assets/                    # 应用图标等资源
-├─ SoufflePet.Core/              # 无 Avalonia 的领域层：模型、记忆、LLM/工具/MCP/技能/插件/调度
-│  └─ Chat/                      #   会话状态机 / 会话索引与存储 / 平台消息触发路由
+├─ SoufflePet.Core/              # 无 Avalonia 的领域层
+│  ├─ Abstractions/ Models/ Chat/ Utils/
+│  ├─ Services/                  #   Llm/Tools/Memory/Skills/Scheduling/Platforms/
+│  │                             #   Plugins/Mcp/Users/Files/Live2D/Statistics/Subagents
+│  └─ Infrastructure/            #   路径、JSON、文件 IO、令牌存储
 ├─ SoufflePet.Core.Tests/        # xUnit（会话状态机、会话管理、记忆、调度、token 格式）
 ├─ SoufflePet.Plugin.Sdk/        # 插件契约（清单、基类、配置表单、消息平台接口）
 ├─ Plugins/                      # 随主程序分发的内置插件
@@ -283,8 +284,8 @@ SoufflePet.sln
 │  └─ SoufflePet.Plugin.QqBot/         # QQ 官方机器人消息平台
 ├─ Live2DCSharpSDK.Framework/    # Cubism 框架层（数学、Motion、模型解析）
 ├─ Live2DCSharpSDK.App/          # 应用封装（LAppDelegate、LAppModel、Live2dManager）
-├─ Live2DCSharpSDK.OpenGL/        # OpenGL ES2 渲染后端（CubismRenderer_OpenGLES2）
-└─ docs/                         # 方案与冻结契约（react-ui-contract.md）
+├─ Live2DCSharpSDK.OpenGL/       # OpenGL ES2 渲染后端（CubismRenderer_OpenGLES2）
+└─ docs/                         # 架构、插件规范与桥契约（architecture.md / plugin-architecture.md）
 ```
 
 ## 对 Live2DCSharpSDK 的本地修改

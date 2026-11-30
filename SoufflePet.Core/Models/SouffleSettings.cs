@@ -12,9 +12,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Serilog;
-using SoufflePet.Services;
 
-namespace SoufflePet.Models;
+namespace SoufflePet.Core.Models;
 
 /// <summary>
 /// 应用设置（用户数据目录下的 SoufflePet.json）：唯一事实源。属性变化触发 PropertyChanged，
@@ -24,7 +23,7 @@ namespace SoufflePet.Models;
 public partial class SouffleSettings : ObservableObject
 {
     /// <summary>设置文件完整路径：用户数据目录（默认 ~/.souffle）下的 SoufflePet.json，可用 SOUFFLEPET_DATA_DIR 重定向。</summary>
-    public static string SettingsFilePath => Path.Combine(ChatMemory.SouffleHome, "SoufflePet.json");
+    public static string SettingsFilePath => SoufflePaths.SettingsFile;
 
     private static readonly JsonSerializerOptions JsonSerializerOptions = new()
     {

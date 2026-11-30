@@ -8,8 +8,6 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Serilog;
-using SoufflePet.Chat;
-using SoufflePet.Services;
 
 namespace SoufflePet.Core.Chat;
 
@@ -41,19 +39,10 @@ public sealed class ChatSessionStore
     private const string DefaultTitle = "新会话";
     private const int TitleLength = 30;
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        WriteIndented = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
     /// <summary>默认存储：用户目录 <c>~/.souffle/sessions</c>（按工作区分组）。</summary>
     public static ChatSessionStore CreateDefault() => new(
-        Path.Combine(ChatMemory.SouffleHome, "sessions"),
-        Path.Combine(ChatMemory.SouffleHome, "memory.json"));
+        SoufflePaths.Sessions,
+        SoufflePaths.MemoryFile);
 
     /// <param name="root">会话存储根目录（索引、按工作区分组的会话目录、回收站都在其下）。</param>
     /// <param name="profilePath">全局用户档案；会话之间共享。</param>
@@ -244,7 +233,7 @@ public sealed class ChatSessionStore
         if (!File.Exists(path)) return null;
         try
         {
-            return JsonSerializer.Deserialize<ChatSessionIndex>(File.ReadAllText(path), JsonOptions);
+            return JsonSerializer.Deserialize<ChatSessionIndex>(File.ReadAllText(path), SouffleJson.StoreCamelCase);
         }
         catch (Exception ex) when (ex is JsonException or IOException)
         {
@@ -287,9 +276,9 @@ public sealed class ChatSessionStore
         try
         {
             Directory.CreateDirectory(Root);
-            var temp = IndexPath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(index, JsonOptions));
-            File.Move(temp, IndexPath, overwrite: true);
+            SouffleFileIo.WriteAtomic(
+                IndexPath,
+                JsonSerializer.Serialize(index, SouffleJson.StoreCamelCase));
             LinkParentSessions(index);
         }
         catch (Exception ex)
