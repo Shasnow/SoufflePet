@@ -114,7 +114,7 @@ public sealed partial class ChatMemory
         LoadSummary();
     }
 
-    /// <summary>会话目录：conversation.jsonl / state.json / summary.md / diffs / backups / tool-results 都在这里。</summary>
+    /// <summary>会话目录：conversation.jsonl / state.json / summary.md / diffs / checkpoints / tool-results 都在这里。</summary>
     public string SessionDirectory => _root;
 
     /// <summary>会话目录；首次写入时才真正创建（草稿会话保持在纯内存状态）。</summary>
@@ -132,7 +132,7 @@ public sealed partial class ChatMemory
 
     /// <summary>
     /// 会话换工作区时把落盘目录一起搬走（会话按工作区分组存放）。
-    /// 已写过的 conversation.jsonl / state.json 与 diffs / backups / tool-results 随之移动，之后继续写新位置。
+    /// 已写过的 conversation.jsonl / state.json 与 diffs / checkpoints / tool-results 随之移动，之后继续写新位置。
     /// </summary>
     public void Rebase(string root)
     {
@@ -160,7 +160,10 @@ public sealed partial class ChatMemory
                     Path.Combine(source, SessionStateFile.FileName),
                     Path.Combine(target, SessionStateFile.FileName));
                 MoveDirectoryIfExists(Path.Combine(source, "diffs"), Path.Combine(target, "diffs"));
-                MoveDirectoryIfExists(Path.Combine(source, "backups"), Path.Combine(target, "backups"));
+                // checkpoints 下每个检查点是一个子目录，需要连同子目录整体搬移
+                MoveTreeIfExists(
+                    Path.Combine(source, SessionCheckpoints.RootDirectoryName),
+                    Path.Combine(target, SessionCheckpoints.RootDirectoryName));
                 MoveDirectoryIfExists(
                     Path.Combine(source, "tool-results"),
                     Path.Combine(target, "tool-results"));
@@ -195,6 +198,30 @@ public sealed partial class ChatMemory
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Logger.Warning(ex, "move session diff directory failed from={From} to={To}", from, to);
+        }
+    }
+
+    /// <summary>整棵目录树搬移：checkpoints 下每个检查点是一个子目录，不能按平铺文件处理。</summary>
+    private static void MoveTreeIfExists(string from, string to)
+    {
+        if (!Directory.Exists(from) || string.Equals(from, to, StringComparison.OrdinalIgnoreCase)) return;
+
+        try
+        {
+            if (!Directory.Exists(to))
+            {
+                Directory.Move(from, to);
+                return;
+            }
+
+            Directory.CreateDirectory(to);
+            foreach (var directory in Directory.EnumerateDirectories(from))
+                Directory.Move(directory, Path.Combine(to, Path.GetFileName(directory)));
+            if (!Directory.EnumerateFileSystemEntries(from).Any()) Directory.Delete(from);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Logger.Warning(ex, "move session directory tree failed from={From} to={To}", from, to);
         }
     }
 

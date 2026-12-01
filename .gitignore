@@ -6,6 +6,8 @@
 obj
 bin
 tools
+# Core 的 Services/Tools 目录会被上面的 tools 误伤（Windows 下大小写不敏感），显式放行
+!SoufflePet.Core/Services/Tools/
 **/wwwroot/*
 !**/wwwroot/index.html
 *.DotSettings.user

@@ -339,7 +339,7 @@ public sealed partial class ChatTools
         var directory = resultDirectory;
         if (string.IsNullOrWhiteSpace(directory))
         {
-            var session = ToolInvocationContext.BackupDirectory;
+            var session = ToolInvocationContext.SessionDirectory;
             directory = string.IsNullOrWhiteSpace(session)
                 ? Path.Combine(Path.GetTempPath(), "SoufflePet", "tool-results")
                 : Path.Combine(session, "tool-results");

@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Shasnow
 
 using System.ComponentModel;
-using System.Security.Cryptography;
 using System.Text;
 
 namespace SoufflePet.Core.Services.Tools;
@@ -59,27 +58,7 @@ public sealed partial class ChatTools
             return $"文件「{fullPath}」内容没有变化，未写入。";
 
         var diff = LineDiff.Compute(fullPath, oldText ?? string.Empty, content);
-
-        // 覆盖已有文件时把旧版本留在会话备份目录，写坏/写错还能找回
-        var backupPath = oldText is null ? null : BackupPathFor(fullPath);
-        string? actualBackup;
-        try
-        {
-            var directory = Path.GetDirectoryName(fullPath);
-            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-            // 临时文件 + File.Replace：中途崩溃不会把原文件截断；沿用原编码与 BOM
-            actualBackup = WriteTextFile(fullPath, content, encoding, backupPath);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
-            or NotSupportedException or ArgumentException)
-        {
-            return $"写入文件失败：{ex.Message}";
-        }
-
-        RecordEdit(diff);
-        var result = EditResult("已写入", fullPath, diff);
-        if (actualBackup is not null) result += $"\n原文件已备份到 {actualBackup}。";
-        return result;
+        return CommitFileWrite(fullPath, content, encoding, diff, "已写入");
     }
 
     /// <summary>
@@ -116,12 +95,27 @@ public sealed partial class ChatTools
             return $"修改后的内容超过 {MaxEditChars} 字符的上限，未写入。";
 
         var diff = LineDiff.Compute(fullPath, text, updated);
+        return CommitFileWrite(fullPath, updated, encoding, diff, "已编辑");
+    }
 
-        var backupPath = BackupPathFor(fullPath);
-        string? actualBackup;
+    /// <summary>
+    /// 写入前的公共收尾：把文件当前状态记入检查点、原子写盘，并把差异交给界面。
+    /// 写盘失败时返回错误文本，成功时返回带增删行数的工具结果。
+    /// </summary>
+    private string CommitFileWrite(
+        string fullPath,
+        string content,
+        Encoding encoding,
+        ChatFileDiffState diff,
+        string verb)
+    {
+        // 快照必须在写盘前完成，否则检查点里存的就是改过的内容
+        ToolInvocationContext.CurrentCheckpoint?.Record(fullPath);
+
         try
         {
-            actualBackup = WriteTextFile(fullPath, updated, encoding, backupPath);
+            // 临时文件 + File.Replace：中途崩溃不会把原文件截断；沿用原编码与 BOM
+            WriteTextFile(fullPath, content, encoding);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
             or NotSupportedException or ArgumentException)
@@ -130,9 +124,7 @@ public sealed partial class ChatTools
         }
 
         RecordEdit(diff);
-        var result = EditResult("已编辑", fullPath, diff);
-        if (actualBackup is not null) result += $"\n原文件已备份到 {actualBackup}。";
-        return result;
+        return EditResult(verb, fullPath, diff);
     }
 
     /// <summary>工具回给模型的写盘结果：有差异时带增删行数，过大时说明未生成 diff。</summary>
@@ -220,16 +212,12 @@ public sealed partial class ChatTools
     /// <summary>
     /// 原子写回文本文件：先写同目录临时文件，再用 <see cref="File.Replace(string, string, string?, bool)" />
     /// 替换目标。中途失败或断电时原文件保持完整，不会出现写到一半被截断。
-    /// 覆盖已有文件时可在替换前把旧版本复制到 <paramref name="backupPath" />（可跨盘），返回实际备份路径。
     /// </summary>
-    internal static string? WriteTextFile(
-        string fullPath,
-        string text,
-        Encoding encoding,
-        string? backupPath = null)
+    internal static void WriteTextFile(string fullPath, string text, Encoding encoding)
     {
         var directory = Path.GetDirectoryName(fullPath);
         if (string.IsNullOrEmpty(directory)) directory = ".";
+        Directory.CreateDirectory(directory);
 
         var tempPath = Path.Combine(directory, $".souffle-{Guid.NewGuid():N}.tmp");
         try
@@ -239,38 +227,14 @@ public sealed partial class ChatTools
             if (!File.Exists(fullPath))
             {
                 File.Move(tempPath, fullPath);
-                return null;
+                return;
             }
 
-            // 备份先复制到会话目录（跨盘也能用），再原子替换目标。
-            // File.Replace 的备份参数要求与目标同卷，所以这里不把会话备份直接交给它。
-            if (!string.IsNullOrEmpty(backupPath)) SaveBackup(fullPath, backupPath);
-
             File.Replace(tempPath, fullPath, null, ignoreMetadataErrors: true);
-            return string.IsNullOrEmpty(backupPath) ? null : backupPath;
         }
         finally
         {
             DeleteIfExists(tempPath);
-        }
-    }
-
-    /// <summary>把旧版本完整复制到备份路径：先写同目录临时文件再改名，避免留下半份备份。</summary>
-    private static void SaveBackup(string source, string backupPath)
-    {
-        var directory = Path.GetDirectoryName(backupPath);
-        if (string.IsNullOrEmpty(directory)) directory = ".";
-
-        Directory.CreateDirectory(directory);
-        var tempBackup = Path.Combine(directory, $".souffle-{Guid.NewGuid():N}.bak.tmp");
-        try
-        {
-            File.Copy(source, tempBackup, overwrite: false);
-            File.Move(tempBackup, backupPath, overwrite: true);
-        }
-        finally
-        {
-            DeleteIfExists(tempBackup);
         }
     }
 
@@ -286,18 +250,6 @@ public sealed partial class ChatTools
         {
             Logger.Debug(ex, "delete edit temp file failed path={Path}", path);
         }
-    }
-
-    /// <summary>同一文件的备份路径稳定：会话目录 <c>backups/</c> 下保留最近一个版本。</summary>
-    internal static string? BackupPathFor(string fullPath)
-    {
-        var directory = ToolInvocationContext.BackupDirectory;
-        if (string.IsNullOrWhiteSpace(directory)) return null;
-
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fullPath.ToUpperInvariant())))[..16];
-        var name = Path.GetFileName(fullPath).ToLowerInvariant();
-        if (name.Length > 60) name = name[..60];
-        return Path.Combine(directory, "backups", $"{name}.{hash}.bak");
     }
 
     /// <summary>按 BOM 识别编码并严格解码；无 BOM 时只接受 UTF-8。</summary>

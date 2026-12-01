@@ -233,7 +233,7 @@ public sealed partial class ChatTools
     {
         if (ToolInvocationContext.CurrentSessionId is { Length: > 0 } sessionId) return sessionId;
 
-        var directory = ToolInvocationContext.BackupDirectory;
+        var directory = ToolInvocationContext.SessionDirectory;
         if (string.IsNullOrWhiteSpace(directory)) return null;
 
         try

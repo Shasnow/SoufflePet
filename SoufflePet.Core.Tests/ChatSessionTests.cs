@@ -876,12 +876,12 @@ public sealed class ChatSessionTests : IAsyncLifetime
         var llm = new FakeLlm((_, _, _) => DiffStreamAsync());
         var manager = CreateManager(llm);
         var session = manager.ActiveSession!;
-        string? backupDirectory = null;
+        string? sessionDirectory = null;
 
         async IAsyncEnumerable<LlmStreamEvent> DiffStreamAsync()
         {
             yield return new LlmToolCallStartedEvent("call-1", "edit_file", "{\"path\":\"a.txt\"}");
-            backupDirectory = ToolInvocationContext.BackupDirectory;
+            sessionDirectory = ToolInvocationContext.SessionDirectory;
             _files.RecordEdit(new ChatFileEdit("call-1", [diff]));
             yield return new LlmToolCallEvent("call-1", "edit_file", "{\"path\":\"a.txt\"}", "已编辑");
             yield return new LlmTextDelta("完成");
@@ -890,7 +890,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         await session.SendAsync("改文件", null, CancellationToken.None);
         await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
 
-        Assert.Equal(_store.SessionDirectory(session.Id), backupDirectory);
+        Assert.Equal(_store.SessionDirectory(session.Id), sessionDirectory);
         var tool = session.Snapshot.Messages.First(message => message.Kind == ChatMessageKinds.Tool);
         var attached = Assert.Single(tool.Tool!.Diffs!);
         Assert.Equal("a.txt", attached.Path);

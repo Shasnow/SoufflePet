@@ -91,56 +91,29 @@ public sealed class ChatToolsTextFileTests : IDisposable
     }
 
     [Fact]
-    public void AtomicWriteReplacesTargetAndKeepsPreviousVersion()
+    public void AtomicWriteReplacesTarget()
     {
         var path = Path.Combine(_root, "atomic.txt");
-        var backup = Path.Combine(_root, "backups", "atomic.txt.bak");
         File.WriteAllText(path, "old", new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
 
-        Assert.Equal(backup, ChatTools.WriteTextFile(path, "new", new UTF8Encoding(false), backup));
+        ChatTools.WriteTextFile(path, "new", new UTF8Encoding(false));
 
         Assert.Equal("new", File.ReadAllText(path));
-        Assert.Equal("old", File.ReadAllText(backup));
 
-        // 同一文件的备份只保留上一版
-        ChatTools.WriteTextFile(path, "newer", new UTF8Encoding(false), backup);
-        Assert.Equal("new", File.ReadAllText(backup));
+        // 再次替换沿用同一条原子写路径
+        ChatTools.WriteTextFile(path, "newer", new UTF8Encoding(false));
+        Assert.Equal("newer", File.ReadAllText(path));
     }
 
     [Fact]
-    public void AtomicWriteCreatesNewFileWithoutBackup()
+    public void AtomicWriteCreatesNewFile()
     {
         var path = Path.Combine(_root, "brand-new.txt");
-        var backup = Path.Combine(_root, "backups", "brand-new.txt.bak");
 
-        Assert.Null(ChatTools.WriteTextFile(path, "new", new UTF8Encoding(false), backup));
+        ChatTools.WriteTextFile(path, "new", new UTF8Encoding(false));
 
         Assert.True(File.Exists(path));
         Assert.Equal("new", File.ReadAllText(path));
-        Assert.False(File.Exists(backup));
-    }
-
-    [Fact]
-    public void BackupPathIsStableAndInsideSessionBackupsDirectory()
-    {
-        using var scope = ToolInvocationContext.EnterBackupDirectory(_root);
-
-        var path = Path.Combine(_root, "notes.txt");
-        var backup = ChatTools.BackupPathFor(path);
-        Assert.NotNull(backup);
-        Assert.Equal(Path.Combine(_root, "backups"), Path.GetDirectoryName(backup));
-        Assert.StartsWith("notes.txt.", Path.GetFileName(backup));
-        Assert.EndsWith(".bak", backup);
-
-        // 大小写不同仍是同一路径，备份不会重复堆积
-        Assert.Equal(backup, ChatTools.BackupPathFor(path.ToUpperInvariant()));
-    }
-
-    [Fact]
-    public void NoBackupPathWithoutSessionContext()
-    {
-        Assert.Null(ToolInvocationContext.BackupDirectory);
-        Assert.Null(ChatTools.BackupPathFor(Path.Combine(_root, "notes.txt")));
     }
 
     [Fact]

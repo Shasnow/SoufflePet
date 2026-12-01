@@ -85,6 +85,12 @@ public static class ToolDisplay
                 Clip(ReadString(root, "displayName")) ?? FileName(ReadString(root, "path"))),
             "write_file" => Compose("写入", FileName(ReadString(root, "path"))),
             "edit_file" => Compose("编辑", FileName(ReadString(root, "path"))),
+            "list_checkpoints" => "列出检查点",
+            "restore_checkpoint" => ReadString(root, "path") is { Length: > 0 } path
+                ? Compose("回滚文件", FileName(path))
+                : ReadString(root, "checkpointId") is { Length: > 0 } checkpointId
+                    ? Compose("回滚检查点", checkpointId)
+                    : "回滚最近检查点",
             "grep" => Compose("搜索内容", ReadString(root, "pattern")),
             "glob" => Compose("查找文件", ReadString(root, "pattern")),
             "subagent" => Compose("子代理", ReadString(root, "description")),

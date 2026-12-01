@@ -191,8 +191,11 @@ public sealed partial class ChatSession
             using var workspaceScope = WorkspaceContext.Enter(workspacePath);
             // 审批 / 提问请求带上发起会话 id，多会话并发时界面与路由都能准确归属
             using var sessionScope = ToolInvocationContext.EnterSession(Id);
-            // 编辑工具覆盖文件前把旧版本备份到本轮会话目录，删除会话时随目录进入 .deleted
-            using var backupScope = ToolInvocationContext.EnterBackupDirectory(_memory.SessionDirectory);
+            // 会话目录：文件检查点与 tool-results 都写到本轮会话目录
+            using var sessionDirectoryScope = ToolInvocationContext.EnterSessionDirectory(_memory.SessionDirectory);
+            // 本轮文件检查点：编辑工具首次改文件前把旧内容快照到 checkpoints/，供 restore_checkpoint 回滚
+            using var checkpointScope = ToolInvocationContext.EnterCheckpoint(
+                new TurnCheckpoint(_memory.SessionDirectory, turnStartedAt));
             // 上下文水位：以上一次响应返回的实际输入量判断，达到窗口 90% 时先把较早历史压成摘要。
             // 请求前不做本地估算：界面与压缩触发都只使用服务端报告的真实用量。
             int? usedTokens;

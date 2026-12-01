@@ -16,6 +16,31 @@ public static class SouffleFileIo
         File.Move(temp, path, overwrite: true);
     }
 
+    /// <summary>
+    /// 按原始字节原子写回：先写同目录临时文件再替换，编码、BOM 与换行完全按原样保留。
+    /// 目标不存在时直接改名为目标文件。
+    /// </summary>
+    public static void WriteBytesAtomic(string path, byte[] data)
+    {
+        var directory = Path.GetDirectoryName(path);
+        if (string.IsNullOrEmpty(directory)) directory = ".";
+        Directory.CreateDirectory(directory);
+
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temp, data);
+            if (File.Exists(path))
+                File.Replace(temp, path, null, ignoreMetadataErrors: true);
+            else
+                File.Move(temp, path);
+        }
+        finally
+        {
+            if (File.Exists(temp)) File.Delete(temp);
+        }
+    }
+
     /// <summary>向 JSONL 追加一行，使用当前平台的换行符。</summary>
     public static void AppendLine(string path, string line) =>
         File.AppendAllText(path, line + Environment.NewLine);
