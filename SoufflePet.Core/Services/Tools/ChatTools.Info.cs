@@ -124,15 +124,14 @@ public sealed partial class ChatTools
     {
         var names = _expressions.GetExpressionNames();
         var model = _settings.ActiveLive2DModel?.Name ?? "当前模型";
-        return names.Count == 0
+        var available = names.Count == 0
             ? $"当前模型 {model} 没有配置表情。"
             : $"当前模型 {model} 的可用表情：{string.Join("、", names)}。";
-    }
-
-    private string GetCurrentExpression() =>
-        _expressions.GetCurrentExpression() is { Length: > 0 } name
+        var current = _expressions.GetCurrentExpression() is { Length: > 0 } name
             ? $"当前表情：「{name}」。"
             : "当前没有显示表情（默认状态）。";
+        return available + current;
+    }
 
     private Task<string> SetExpression(
         [Description("表情名称（取自 get_expressions），空字符串表示恢复默认")]

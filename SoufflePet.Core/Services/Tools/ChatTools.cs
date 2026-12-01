@@ -168,11 +168,7 @@ public sealed partial class ChatTools
             AIFunctionFactory.Create(
                 GetExpressions,
                 "get_expressions",
-                "列出当前 Live2D 模型可用的表情名称"),
-            AIFunctionFactory.Create(
-                GetCurrentExpression,
-                "get_current_expression",
-                "获取当前显示的 Live2D 表情"),
+                "列出当前 Live2D 模型的可用表情，和当前显示的表情"),
             AIFunctionFactory.Create(
                 SetExpression,
                 "set_expression",
