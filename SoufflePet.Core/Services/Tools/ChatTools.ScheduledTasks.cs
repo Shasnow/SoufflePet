@@ -327,9 +327,9 @@ public sealed partial class ChatTools
         return true;
     }
 
-    /// <summary>任务工作区的展示文本：未指定时投递到全局「定时任务」会话。</summary>
+    /// <summary>任务工作区的展示文本：未指定时为默认分组。</summary>
     private static string TaskWorkspaceText(string? workspacePath) =>
-        string.IsNullOrWhiteSpace(workspacePath) ? "全局" : workspacePath;
+        string.IsNullOrWhiteSpace(workspacePath) ? "默认分组" : workspacePath;
 
     /// <summary>把任务内容压成单行预览，供审批与结果转述。</summary>
     private static string ContentPreview(string content)

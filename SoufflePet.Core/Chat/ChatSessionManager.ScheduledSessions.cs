@@ -11,6 +11,9 @@ namespace SoufflePet.Core.Chat;
 /// <summary>定时任务会话：每个任务在自己的工作区下使用与任务同名的独立会话。</summary>
 public sealed partial class ChatSessionManager
 {
+    /// <summary>任务名称为空时的兜底标题；正常任务都有名称，会话标题与任务名保持一致。</summary>
+    private const string DefaultScheduledTitle = "定时任务";
+
     /// <summary>
     /// 取某个定时任务的独立会话：按任务 id 查找，不存在时在任务工作区下新建，标题与任务名一致。
     /// 任务未指定工作区时落到默认分组；指定了模型时只切换该会话的模型，不改全局默认模型。
@@ -23,7 +26,10 @@ public sealed partial class ChatSessionManager
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(taskId))
-            return await GetOrCreateDedicatedSessionAsync(ScheduledInboxTitle, workspacePath, modelKey,
+            return await GetOrCreateDedicatedSessionAsync(
+                string.IsNullOrWhiteSpace(taskName) ? DefaultScheduledTitle : taskName.Trim(),
+                workspacePath,
+                modelKey,
                 cancellationToken).ConfigureAwait(false);
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -34,7 +40,7 @@ public sealed partial class ChatSessionManager
                 workspacePath);
 
         var model = NormalizeModelKey(modelKey);
-        var title = string.IsNullOrWhiteSpace(taskName) ? ScheduledInboxTitle : taskName.Trim();
+        var title = string.IsNullOrWhiteSpace(taskName) ? DefaultScheduledTitle : taskName.Trim();
 
         SessionRecord record;
         bool created = false;

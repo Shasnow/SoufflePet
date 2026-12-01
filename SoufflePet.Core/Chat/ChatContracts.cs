@@ -143,21 +143,19 @@ public sealed record SessionRecord(
     string? ModelKey,
     /// <summary>父会话 id：非空表示这是子代理会话（子会话），侧栏不列出，只在父会话的面包屑里进入。</summary>
     string? ParentSessionId = null,
-    /// <summary>定时任务 id：非空表示这是某个定时任务的独立会话；旧版共享的「定时任务」会话为 null。</summary>
+    /// <summary>定时任务 id：非空表示这是某个定时任务的独立会话。</summary>
     string? ScheduledTaskId = null);
 
 /// <summary>
-/// 后台收件箱的固定标题：标题即身份，普通会话不能占用，否则平台消息 / 定时任务会认错会话或反复新建。
+/// 后台收件箱的固定标题：标题即身份，普通会话不能占用，否则平台消息会认错会话或反复新建。
+/// 定时任务会话按任务标题命名，不再使用固定标题。
 /// </summary>
 internal static class DedicatedSessionTitles
 {
     public const string PlatformInbox = "平台消息";
 
-    public const string ScheduledInbox = "定时任务";
-
     public static bool IsReserved(string title) =>
-        string.Equals(title, PlatformInbox, StringComparison.Ordinal)
-        || string.Equals(title, ScheduledInbox, StringComparison.Ordinal);
+        string.Equals(title, PlatformInbox, StringComparison.Ordinal);
 }
 
 /// <summary>会话摘要变化（重命名/首条消息生成标题/一轮结束）。</summary>

@@ -48,7 +48,6 @@ public sealed partial class ChatSessionManager : IAsyncDisposable, IDisposable
 {
     private static readonly ILogger Logger = Log.ForContext<ChatSessionManager>();
     private const string PlatformInboxTitle = DedicatedSessionTitles.PlatformInbox;
-    private const string ScheduledInboxTitle = DedicatedSessionTitles.ScheduledInbox;
 
     private readonly object _gate = new();
     /// <summary>索引落盘串行化：多会话并发生成会同时触发 Save，共享的 index.json.tmp 不能并发写。</summary>

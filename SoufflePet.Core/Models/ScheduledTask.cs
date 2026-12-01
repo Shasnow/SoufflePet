@@ -120,7 +120,7 @@ public partial class ScheduledTask : ObservableObject
     [NotifyPropertyChangedFor(nameof(ContentPreview))]
     public partial string Content { get; set; } = string.Empty;
 
-    /// <summary>任务投递的目标工作区；为空时投递到全局「定时任务」会话。</summary>
+    /// <summary>任务投递的目标工作区；为空时在该任务的独立会话中执行（会话落在默认分组）。</summary>
     [ObservableProperty]
     public partial string? WorkspacePath { get; set; }
 
