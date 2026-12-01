@@ -592,6 +592,8 @@ public sealed partial class ChatSession
         if (!string.Equals(_title, DefaultTitle, StringComparison.Ordinal) && _title.Length > 0) return;
         var line = text.ReplaceLineEndings(" ").Trim();
         if (line.Length == 0) return;
+        // 首条消息恰好是后台收件箱标题时保留默认标题，避免普通会话被平台消息误认领
+        if (DedicatedSessionTitles.IsReserved(line)) return;
         _title = line.Length <= TitleLength ? line : line[..TitleLength] + "…";
     }
 

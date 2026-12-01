@@ -131,19 +131,6 @@ public sealed record ChatSessionSnapshot(
     ChatAskState? Ask,
     ChatContextUsageState? ContextUsage = null);
 
-/// <summary>会话用途：普通对话，或由后台事件固定投递的专用会话。</summary>
-public enum SessionKind
-{
-    /// <summary>普通对话，用户手动创建或打开。</summary>
-    Normal = 0,
-
-    /// <summary>平台消息专用会话：所有消息平台的提醒固定投递到这里。</summary>
-    PlatformInbox = 1,
-
-    /// <summary>定时任务专用会话：所有定时任务的提醒固定投递到这里。</summary>
-    ScheduledInbox = 2,
-}
-
 /// <summary>会话索引里的一条摘要。</summary>
 public sealed record SessionRecord(
     string Id,
@@ -154,10 +141,24 @@ public sealed record SessionRecord(
     int MessageCount,
     string? LastUserText,
     string? ModelKey,
-    /// <summary>会话用途；后台事件按用途查找专用会话，不再跟随用户当前选中的会话。</summary>
-    SessionKind Kind = SessionKind.Normal,
     /// <summary>父会话 id：非空表示这是子代理会话（子会话），侧栏不列出，只在父会话的面包屑里进入。</summary>
-    string? ParentSessionId = null);
+    string? ParentSessionId = null,
+    /// <summary>定时任务 id：非空表示这是某个定时任务的独立会话；旧版共享的「定时任务」会话为 null。</summary>
+    string? ScheduledTaskId = null);
+
+/// <summary>
+/// 后台收件箱的固定标题：标题即身份，普通会话不能占用，否则平台消息 / 定时任务会认错会话或反复新建。
+/// </summary>
+internal static class DedicatedSessionTitles
+{
+    public const string PlatformInbox = "平台消息";
+
+    public const string ScheduledInbox = "定时任务";
+
+    public static bool IsReserved(string title) =>
+        string.Equals(title, PlatformInbox, StringComparison.Ordinal)
+        || string.Equals(title, ScheduledInbox, StringComparison.Ordinal);
+}
 
 /// <summary>会话摘要变化（重命名/首条消息生成标题/一轮结束）。</summary>
 public sealed record ChatSessionSummary(

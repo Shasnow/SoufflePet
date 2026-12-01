@@ -145,25 +145,17 @@ public sealed partial class ChatSessionManager
     }
 
     /// <summary>
-    /// 取平台消息专用会话；不存在时创建并立即写入索引。它不会切换当前活动会话，
-    /// 平台提醒固定进入同一个会话，避免打断用户正在看的对话，也让请求前缀保持稳定。
+    /// 取平台消息专用会话：按标题「平台消息」识别；不存在时创建并立即写入索引。
+    /// 它不会切换当前活动会话，平台提醒固定进入同一个会话，避免打断用户正在看的对话，也让请求前缀保持稳定。
     /// </summary>
     public Task<ChatSession> GetOrCreatePlatformInboxAsync(CancellationToken cancellationToken)
-        => GetOrCreateInboxAsync(SessionKind.PlatformInbox, PlatformInboxTitle, null, null, cancellationToken);
+        => GetOrCreateDedicatedSessionAsync(PlatformInboxTitle, null, null, cancellationToken);
 
     /// <summary>
-    /// 取某个工作区下的定时任务专用会话；不存在时创建并立即写入索引，同样不切换当前活动会话。
-    /// 指定了 <paramref name="modelKey" /> 时会把该会话的模型切到指定模型（不改全局默认模型）。
-    /// 工作区为空表示全局定时任务会话。
+    /// 按「标题 + 工作区」取后台专用会话：同名会话只保留一个；独立定时任务会话（有任务归属）
+    /// 与子代理会话不参与匹配，避免被误当成后台收件箱。
     /// </summary>
-    public Task<ChatSession> GetOrCreateScheduledInboxAsync(
-        string? workspacePath,
-        string? modelKey,
-        CancellationToken cancellationToken)
-        => GetOrCreateInboxAsync(SessionKind.ScheduledInbox, ScheduledInboxTitle, workspacePath, modelKey, cancellationToken);
-
-    private async Task<ChatSession> GetOrCreateInboxAsync(
-        SessionKind kind,
+    private async Task<ChatSession> GetOrCreateDedicatedSessionAsync(
         string title,
         string? workspacePath,
         string? modelKey,
@@ -173,11 +165,11 @@ public sealed partial class ChatSessionManager
 
         var workspace = NormalizeWorkspacePath(workspacePath);
         if (workspace is null && !string.IsNullOrWhiteSpace(workspacePath))
-            Logger.Warning("dedicated session workspace missing, fallback to default kind={Kind} path={Path}", kind, workspacePath);
+            Logger.Warning("dedicated session workspace missing, fallback to default title={Title} path={Path}", title, workspacePath);
 
         var model = NormalizeModelKey(modelKey);
         if (model is null && !string.IsNullOrWhiteSpace(modelKey))
-            Logger.Warning("dedicated session model unavailable, keep session model kind={Kind} model={Model}", kind, modelKey);
+            Logger.Warning("dedicated session model unavailable, keep session model title={Title} model={Model}", title, modelKey);
 
         SessionRecord record;
         bool created = false;
@@ -185,7 +177,9 @@ public sealed partial class ChatSessionManager
         lock (_gate)
         {
             var existing = _records.FirstOrDefault(item =>
-                item.Kind == kind &&
+                item.ScheduledTaskId is null &&
+                item.ParentSessionId is null &&
+                string.Equals(item.Title, title, StringComparison.Ordinal) &&
                 string.Equals(item.WorkspacePath, workspace, StringComparison.OrdinalIgnoreCase));
             if (existing is not null)
             {
@@ -203,7 +197,6 @@ public sealed partial class ChatSessionManager
                 record = _store.NewDraftRecord(workspace) with
                 {
                     Title = title,
-                    Kind = kind,
                     ModelKey = model,
                 };
                 _records.Add(record);
@@ -216,8 +209,8 @@ public sealed partial class ChatSessionManager
             Save();
             RaiseSessionsChanged();
             Logger.Information(
-                "dedicated session {Action} kind={Kind} id={Id} workspace={Workspace} model={Model}",
-                created ? "created" : "updated", kind, record.Id, workspace, model);
+                "dedicated session {Action} title={Title} id={Id} workspace={Workspace} model={Model}",
+                created ? "created" : "updated", title, record.Id, workspace, model);
         }
 
         var session = await ResolveAsync(record.Id, cancellationToken).ConfigureAwait(false);

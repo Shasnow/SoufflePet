@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Shasnow
+
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Serilog;
+
+namespace SoufflePet.Core.Chat;
+
+/// <summary>定时任务会话：每个任务在自己的工作区下使用与任务同名的独立会话。</summary>
+public sealed partial class ChatSessionManager
+{
+    /// <summary>
+    /// 取某个定时任务的独立会话：按任务 id 查找，不存在时在任务工作区下新建，标题与任务名一致。
+    /// 任务未指定工作区时落到默认分组；指定了模型时只切换该会话的模型，不改全局默认模型。
+    /// </summary>
+    public async Task<ChatSession> GetOrCreateScheduledTaskSessionAsync(
+        string taskId,
+        string taskName,
+        string? workspacePath,
+        string? modelKey,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(taskId))
+            return await GetOrCreateDedicatedSessionAsync(ScheduledInboxTitle, workspacePath, modelKey,
+                cancellationToken).ConfigureAwait(false);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var workspace = NormalizeWorkspacePath(workspacePath);
+        if (workspace is null && !string.IsNullOrWhiteSpace(workspacePath))
+            Logger.Warning("scheduled task workspace missing, fallback to default task={Task} path={Path}", taskId,
+                workspacePath);
+
+        var model = NormalizeModelKey(modelKey);
+        var title = string.IsNullOrWhiteSpace(taskName) ? ScheduledInboxTitle : taskName.Trim();
+
+        SessionRecord record;
+        bool created = false;
+        bool changed = false;
+        bool workspaceChanged = false;
+        bool titleChanged = false;
+        lock (_gate)
+        {
+            var index = _records.FindIndex(item =>
+                string.Equals(item.ScheduledTaskId, taskId, StringComparison.Ordinal));
+
+            if (index >= 0)
+            {
+                var existing = _records[index];
+                workspaceChanged = !string.Equals(existing.WorkspacePath, workspace, StringComparison.OrdinalIgnoreCase);
+                titleChanged = !string.Equals(existing.Title, title, StringComparison.Ordinal);
+                var next = existing with
+                {
+                    Title = title,
+                    WorkspacePath = workspace,
+                    ModelKey = model ?? existing.ModelKey,
+                    UpdatedAt = DateTimeOffset.Now,
+                };
+                changed = workspaceChanged || titleChanged
+                          || !string.Equals(existing.ModelKey, next.ModelKey, StringComparison.Ordinal);
+                record = changed ? next : existing;
+                _records[index] = record;
+            }
+            else
+            {
+                record = _store.NewDraftRecord(workspace) with
+                {
+                    Title = title,
+                    ScheduledTaskId = taskId,
+                    ModelKey = model,
+                };
+                _records.Add(record);
+                created = true;
+            }
+        }
+
+        if (created || changed)
+        {
+            // 记下工作区分组：索引丢失后按目录重建时仍能还原会话的工作区与定时任务归属
+            if (created) _store.EnsureGroup(workspace);
+            Save();
+            RaiseSessionsChanged();
+            Logger.Information(
+                "scheduled task session {Action} task={Task} id={Id} workspace={Workspace} model={Model}",
+                created ? "created" : "updated", taskId, record.Id, workspace, model);
+        }
+
+        var session = await ResolveAsync(record.Id, cancellationToken).ConfigureAwait(false);
+        if (!created && workspaceChanged) session.MoveWorkspaceForBackground(workspace);
+        if (!created && titleChanged) session.SetTitle(title);
+        if (model is not null) session.ApplyModelForBackgroundTurn(model);
+        return session;
+    }
+}

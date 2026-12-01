@@ -12,7 +12,7 @@ using Serilog;
 namespace SoufflePet.Core.Chat;
 
 /// <summary>
-/// 会话目录下 <c>state.json</c> 的落盘结构：父会话、历史窗口轮数、上次响应报告的实际输入 token。
+/// 会话目录下 <c>state.json</c> 的落盘结构：父会话、定时任务归属、历史窗口轮数、上次响应报告的实际输入 token。
 /// 字段只增不改，缺失字段按默认值处理。
 /// </summary>
 public sealed class SessionState
@@ -20,13 +20,19 @@ public sealed class SessionState
     /// <summary>子会话的父会话 id；普通会话为 null。</summary>
     public string? ParentSessionId { get; set; }
 
+    /// <summary>定时任务 id：索引丢失后重建时仍能找回会话的任务归属，不会为同一任务重复建会话。</summary>
+    public string? ScheduledTaskId { get; set; }
+
     /// <summary>上次对话保存的窗口轮数；0 / null 表示没有记录。</summary>
     public int? WindowTurns { get; set; }
 
     /// <summary>上次响应报告的实际输入 token；null 表示没有可用数据。</summary>
     public int? ContextInputTokens { get; set; }
 
-    public bool IsEmpty => ParentSessionId is null && WindowTurns is null && ContextInputTokens is null;
+    public bool IsEmpty => ParentSessionId is null
+                           && ScheduledTaskId is null
+                           && WindowTurns is null
+                           && ContextInputTokens is null;
 }
 
 /// <summary>

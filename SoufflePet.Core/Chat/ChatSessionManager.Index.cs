@@ -27,6 +27,15 @@ public sealed partial class ChatSessionManager
         {
             var index = _records.FindIndex(record => record.Id == sessionId);
             if (index < 0) throw new ChatSessionException("not_found", "会话不存在");
+
+            // 标题是后台收件箱的身份：既不能改掉专用会话的标题，也不能把普通会话改成这两个标题，
+            // 否则平台消息 / 定时任务会认错会话或反复新建。
+            var current = _records[index];
+            if (current.ScheduledTaskId is null && DedicatedSessionTitles.IsReserved(current.Title))
+                throw new ChatSessionException("invalid_argument", $"「{current.Title}」是后台专用会话，不能重命名");
+            if (DedicatedSessionTitles.IsReserved(title))
+                throw new ChatSessionException("invalid_argument", $"「{title}」是后台专用会话名称，请换一个标题");
+
             updated = _records[index] = _records[index] with { Title = title, UpdatedAt = DateTimeOffset.Now };
             _open.TryGetValue(sessionId, out session);
         }

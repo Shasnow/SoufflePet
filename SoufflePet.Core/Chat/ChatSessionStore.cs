@@ -279,7 +279,7 @@ public sealed class ChatSessionStore
             SouffleFileIo.WriteAtomic(
                 IndexPath,
                 JsonSerializer.Serialize(index, SouffleJson.StoreCamelCase));
-            LinkParentSessions(index);
+            LinkSessionState(index);
         }
         catch (Exception ex)
         {
@@ -287,16 +287,24 @@ public sealed class ChatSessionStore
         }
     }
 
-    /// <summary>把子会话的父 id 写进会话目录的 state.json：索引丢失后重建也能还原父子关系，子会话不会重新出现在侧栏。</summary>
-    private void LinkParentSessions(ChatSessionIndex index)
+    /// <summary>
+    /// 把子会话的父 id 与定时任务归属写进会话目录的 state.json：
+    /// 索引丢失后重建也能还原父子关系与任务归属，不会把子会话当普通会话列出、也不会为同一个任务重复建会话。
+    /// </summary>
+    private void LinkSessionState(ChatSessionIndex index)
     {
         foreach (var record in index.Sessions)
         {
-            if (record.ParentSessionId is not { Length: > 0 } parent) continue;
+            var parent = record.ParentSessionId;
+            if (string.IsNullOrEmpty(parent) && string.IsNullOrEmpty(record.ScheduledTaskId)) continue;
 
             SessionStateFile.Update(
                 SessionDirectory(record.Id, record.WorkspacePath),
-                state => state.ParentSessionId = parent);
+                state =>
+                {
+                    state.ParentSessionId = parent;
+                    state.ScheduledTaskId = record.ScheduledTaskId;
+                });
         }
     }
 
@@ -402,9 +410,13 @@ public sealed class ChatSessionStore
             created = updated = DateTimeOffset.Now;
         }
 
+        var savedState = SessionStateFile.Read(directory);
+        // 首条消息恰好是后台收件箱标题时回落默认标题，避免重建出的普通会话被平台消息误认领
+        var title = MakeTitle(firstUser?.Text);
+        if (title is null || DedicatedSessionTitles.IsReserved(title)) title = DefaultTitle;
         records.Add(new SessionRecord(
             id,
-            MakeTitle(firstUser?.Text) ?? DefaultTitle,
+            title,
             workspacePath,
             created,
             updated,
@@ -412,8 +424,9 @@ public sealed class ChatSessionStore
             lastUser?.Text,
             model)
         {
-            // 子会话的父 id 存在会话目录的 state.json：索引丢了也能还原，不会当成普通会话列出来
-            ParentSessionId = SessionStateFile.Read(directory).ParentSessionId,
+            // 子会话的父 id 与定时任务归属存在会话目录的 state.json：索引丢了也能还原
+            ParentSessionId = savedState.ParentSessionId,
+            ScheduledTaskId = savedState.ScheduledTaskId,
         });
     }
 

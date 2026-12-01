@@ -210,6 +210,17 @@ public sealed partial class ChatSession : IAsyncDisposable, ITurnContextGuard
         }
     }
 
+    /// <summary>
+    /// 后台会话（定时任务）换工作区：只改本会话的工作区并搬移目录，
+    /// 不写入用户的全局工作区记录，避免后台任务改掉界面上的当前工作区。
+    /// </summary>
+    internal void MoveWorkspaceForBackground(string? workspacePath)
+    {
+        lock (_gate) _workspacePath = workspacePath;
+        RebaseStorage(workspacePath);
+        RaiseSummary();
+    }
+
     internal void SetTitle(string title)
     {
         lock (_gate) _title = string.IsNullOrWhiteSpace(title) ? DefaultTitle : title.Trim();

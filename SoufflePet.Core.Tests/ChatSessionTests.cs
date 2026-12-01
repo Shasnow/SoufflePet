@@ -1039,7 +1039,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ScheduledInboxRoutesToWorkspaceAndAppliesModelWithoutChangingDefault()
+    public async Task ScheduledTaskSessionAppliesModelWithoutChangingDefault()
     {
         var manager = CreateManager(new FakeLlm((_, _, _) => Streams(new LlmTextDelta("ok"))));
         var workspace = Path.Combine(_root, "ws-scheduled");
@@ -1051,21 +1051,90 @@ public sealed class ChatSessionTests : IAsyncLifetime
         var defaultKey = _settings.ChatModelKey;
         var modelKey = _settings.ChatModels.First(model => model.Key != defaultKey).Key;
 
-        var inbox = await manager.GetOrCreateScheduledInboxAsync(workspace, modelKey, CancellationToken.None);
-        Assert.Equal(Path.GetFullPath(workspace), inbox.Snapshot.Workspace?.Path);
-        Assert.Equal(modelKey, inbox.Snapshot.SelectedModelKey);
+        var session = await manager.GetOrCreateScheduledTaskSessionAsync(
+            "task-model", "日报", workspace, modelKey, CancellationToken.None);
+        Assert.Equal(Path.GetFullPath(workspace), session.Snapshot.Workspace?.Path);
+        Assert.Equal(modelKey, session.Snapshot.SelectedModelKey);
         // 后台投递切换会话模型，但不能改掉用户的全局默认模型
         Assert.Equal(defaultKey, _settings.ChatModelKey);
 
-        // 同一工作区复用同一个定时任务会话，未指定模型时保持原模型
-        var again = await manager.GetOrCreateScheduledInboxAsync(workspace, null, CancellationToken.None);
-        Assert.Equal(inbox.Id, again.Id);
+        // 同一个任务再次触发复用同一个会话，未指定模型时保持原模型
+        var again = await manager.GetOrCreateScheduledTaskSessionAsync(
+            "task-model", "日报", workspace, null, CancellationToken.None);
+        Assert.Equal(session.Id, again.Id);
         Assert.Equal(modelKey, again.Snapshot.SelectedModelKey);
 
-        // 未指定工作区仍进入全局定时任务会话
-        var global = await manager.GetOrCreateScheduledInboxAsync(null, null, CancellationToken.None);
-        Assert.NotEqual(inbox.Id, global.Id);
+        // 未指定工作区的任务落在默认分组，且与前面的任务不共用会话
+        var global = await manager.GetOrCreateScheduledTaskSessionAsync(
+            "task-global", "全局任务", null, null, CancellationToken.None);
+        Assert.NotEqual(session.Id, global.Id);
         Assert.Null(global.Snapshot.Workspace);
+    }
+
+    [Fact]
+    public async Task InboxTitlesAreReservedAndIgnoreChildSessions()
+    {
+        var manager = CreateManager(new FakeLlm((_, _, _) => Streams(new LlmTextDelta("ok"))));
+        var parent = manager.ActiveSession!;
+        await parent.SendAsync("父会话", null, CancellationToken.None);
+        await parent.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        // 子代理标题可以和收件箱同名：平台消息不能投进这个隐藏的子会话
+        var child = await manager.CreateChildAsync(parent.Id, "平台消息", null, CancellationToken.None);
+        var inbox = await manager.GetOrCreatePlatformInboxAsync(CancellationToken.None);
+        Assert.NotEqual(child.Id, inbox.Id);
+        Assert.Equal("平台消息", Assert.Single(manager.Sessions, item => item.Id == inbox.Id).Title);
+
+        // 专用会话的标题是识别依据：既不能给它改名，也不能把普通会话改成这个标题
+        await Assert.ThrowsAsync<ChatSessionException>(
+            () => manager.RenameAsync(inbox.Id, "通知", CancellationToken.None));
+        await Assert.ThrowsAsync<ChatSessionException>(
+            () => manager.RenameAsync(parent.Id, "平台消息", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ScheduledTaskGetsOwnSessionNamedAfterTask()
+    {
+        var workspace = Path.GetFullPath(Path.Combine(_root, "ws-task"));
+        Directory.CreateDirectory(workspace);
+        var manager = CreateManager(new FakeLlm((_, _, _) => Streams(new LlmTextDelta("ok"))));
+
+        var first = await manager.GetOrCreateScheduledTaskSessionAsync(
+            "task-1", "日报", workspace, null, CancellationToken.None);
+        var again = await manager.GetOrCreateScheduledTaskSessionAsync(
+            "task-1", "日报", workspace, null, CancellationToken.None);
+        Assert.Equal(first.Id, again.Id);
+
+        var record = Assert.Single(manager.Sessions, item => item.Id == first.Id);
+        Assert.Equal("日报", record.Title);
+        Assert.Equal("task-1", record.ScheduledTaskId);
+        Assert.Equal(workspace, record.WorkspacePath);
+
+        // 另一个任务得到自己的会话，不与前一个任务共用
+        var second = await manager.GetOrCreateScheduledTaskSessionAsync(
+            "task-2", "周报", workspace, null, CancellationToken.None);
+        Assert.NotEqual(first.Id, second.Id);
+        Assert.Equal("周报", Assert.Single(manager.Sessions, item => item.Id == second.Id).Title);
+
+        // 任务改名后再次触发：会话标题跟随任务名
+        await manager.GetOrCreateScheduledTaskSessionAsync(
+            "task-1", "日报（改）", workspace, null, CancellationToken.None);
+        Assert.Equal("日报（改）", Assert.Single(manager.Sessions, item => item.Id == first.Id).Title);
+
+        // 索引丢失后按目录重建：任务归属仍能从 state.json 还原，不会为同一个任务重复建会话
+        await manager.DisposeAsync();
+        _manager = null!;
+        File.Delete(_store.IndexPath);
+        var rebuilt = new ChatSessionManager(_settings, _factory, _store);
+        try
+        {
+            var rebuiltRecord = Assert.Single(rebuilt.Sessions, item => item.Id == first.Id);
+            Assert.Equal("task-1", rebuiltRecord.ScheduledTaskId);
+        }
+        finally
+        {
+            await rebuilt.DisposeAsync();
+        }
     }
 
     [Fact]

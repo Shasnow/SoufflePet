@@ -456,7 +456,7 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
                   value={editing.workspacePath ?? ''}
                   onChange={(event) => update({ workspacePath: event.target.value || undefined })}
                 >
-                  <option value="">不指定（全局定时任务会话）</option>
+                  <option value="">不指定（默认分组）</option>
                   {editing.workspacePath && !workspaces.some((item) => item.path === editing.workspacePath) ? (
                     <option value={editing.workspacePath}>{editing.workspacePath}（已失效）</option>
                   ) : null}
@@ -486,7 +486,7 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
               </div>
             </div>
             <p className="field-hint">
-              指定工作区后，任务会投递到该工作区下的「定时任务」会话（没有则自动新建）；指定模型会切换该会话使用的模型，不改动全局默认模型。
+              指定工作区后，任务会在该工作区下创建与任务同名的独立会话（没有则自动新建）；指定模型会切换该会话使用的模型，不改动全局默认模型。
             </p>
 
             <Toggle
