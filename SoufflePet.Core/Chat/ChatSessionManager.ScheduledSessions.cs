@@ -45,17 +45,26 @@ public sealed partial class ChatSessionManager
         SessionRecord record;
         bool created = false;
         bool changed = false;
-        bool workspaceChanged = false;
         bool titleChanged = false;
+        SessionRecord? retired = null;
         lock (_gate)
         {
             var index = _records.FindIndex(item =>
                 string.Equals(item.ScheduledTaskId, taskId, StringComparison.Ordinal));
 
+            // 任务换了工作区：不搬动已有会话目录，旧会话留在原分组转为普通会话，
+            // 任务在新工作区另起一个会话（会话目录跟着工作区搬家会带来跨分组写冲突）
+            if (index >= 0 && !string.Equals(_records[index].WorkspacePath, workspace, StringComparison.OrdinalIgnoreCase))
+            {
+                retired = _records[index];
+                _records[index] = retired with { ScheduledTaskId = null };
+                index = -1;
+                changed = true;
+            }
+
             if (index >= 0)
             {
                 var existing = _records[index];
-                workspaceChanged = !string.Equals(existing.WorkspacePath, workspace, StringComparison.OrdinalIgnoreCase);
                 titleChanged = !string.Equals(existing.Title, title, StringComparison.Ordinal);
                 var next = existing with
                 {
@@ -64,7 +73,7 @@ public sealed partial class ChatSessionManager
                     ModelKey = model ?? existing.ModelKey,
                     UpdatedAt = DateTimeOffset.Now,
                 };
-                changed = workspaceChanged || titleChanged
+                changed = changed || titleChanged
                           || !string.Equals(existing.ModelKey, next.ModelKey, StringComparison.Ordinal);
                 record = changed ? next : existing;
                 _records[index] = record;
@@ -82,6 +91,8 @@ public sealed partial class ChatSessionManager
             }
         }
 
+        if (retired is not null) _store.ClearScheduledTask(retired.Id, retired.WorkspacePath);
+
         if (created || changed)
         {
             // 记下工作区分组：索引丢失后按目录重建时仍能还原会话的工作区与定时任务归属
@@ -94,7 +105,6 @@ public sealed partial class ChatSessionManager
         }
 
         var session = await ResolveAsync(record.Id, cancellationToken).ConfigureAwait(false);
-        if (!created && workspaceChanged) session.MoveWorkspaceForBackground(workspace);
         if (!created && titleChanged) session.SetTitle(title);
         if (model is not null) session.ApplyModelForBackgroundTurn(model);
         return session;

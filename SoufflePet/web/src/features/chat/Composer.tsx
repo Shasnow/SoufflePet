@@ -422,9 +422,9 @@ export function Composer({ chat, hero = false }: ComposerProps) {
   }
 
   const canSend = chat.draft.trim().length > 0 || chat.attachments.length > 0 || chat.generating
-  // 还没发过消息的新会话（含从工作区新建的）可以随意切换工作区；
-  // 一旦有对话内容，绑定工作区的会话就不再提供入口
-  const canPickWorkspace = chat.messages.length === 0 || chat.workspace == null
+  // 只有草稿（还没有任何消息）的会话可以选择工作区；开聊后工作区固定，
+  // 避免会话目录与工具的工作目录跟着来回搬
+  const canPickWorkspace = chat.messages.length === 0
 
   return (
     <div className="composer-wrap" ref={composerRef}>

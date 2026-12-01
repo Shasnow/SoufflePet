@@ -182,7 +182,7 @@
 - `<workspace-group>/<id>/conversation.jsonl`：该会话每轮问答与工具调用记录（启动时据此重建请求上下文）；编辑工具的 diff 只记文件名引用，完整 hunk 不进 JSONL
 - `<workspace-group>/<id>/diffs/<id>.json`：编辑工具产生的完整行级差异，按需加载，避免会话文件随编辑次数膨胀
 - `<workspace-group>/<id>/checkpoints/<id>/`：每轮对话改动文件前的原始字节快照（`manifest.json` + `files/`），每个会话保留最近 50 个；模型通过 `list_checkpoints` / `restore_checkpoint` 查看与回滚
-- `<workspace-group>/<id>/tool-results/<工具>-<时间>-<随机>.txt`：`grep` / `glob` 超出返回上限时落盘的完整结果（不设体积上限），切换工作区时随会话目录一起搬迁
+- `<workspace-group>/<id>/tool-results/<工具>-<时间>-<随机>.txt`：`grep` / `glob` 超出返回上限时落盘的完整结果（不设体积上限），随会话固定在该工作区分组，不搬家
 - `<workspace-group>/<id>/state.json`：会话状态——该会话上次请求实际使用的历史窗口轮数（重启后按同一窗口恢复，第一次请求才能继续命中服务端前缀缓存）、上次响应报告的实际输入 token（重启后恢复底部水位）、子会话的父会话 id（索引丢失后重建仍能还原父子关系）
 - `<workspace-group>/<id>/summary.md`：上下文压缩出的摘要正文（纯 Markdown，可直接打开查看/编辑），重启后据此把它包进 `<conversation_summary>` 挂回请求历史开头
 - `memory.json`：模型通过 `remember` 写入的事实（称呼、喜好、常用路径等），所有会话共享，位于 `~/.souffle/memory.json`

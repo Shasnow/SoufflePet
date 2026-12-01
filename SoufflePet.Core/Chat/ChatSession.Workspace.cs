@@ -188,7 +188,10 @@ public sealed partial class ChatSession
         return Task.CompletedTask;
     }
 
-    /// <summary>切换工作区：目录必须存在；只记录为该会话的逻辑工作目录，不改变进程 cwd。</summary>
+    /// <summary>
+    /// 切换工作区：只有还没有消息的草稿会话可以选，目录必须存在；
+    /// 只记录为该会话的逻辑工作目录，不改变进程 cwd，也不搬动已落盘的会话文件。
+    /// </summary>
     public Task<ChatWorkspaceState?> SwitchWorkspaceAsync(string path)
     {
         var full = NormalizeDirectory(path);
@@ -196,11 +199,12 @@ public sealed partial class ChatSession
             throw new ChatSessionException("invalid_argument", "工作区目录不存在");
 
         ChatWorkspaceState? workspace;
-        string? newWorkspace;
         lock (_gate)
         {
+            if (_messages.Count > 0)
+                throw new ChatSessionException("forbidden", "只有还没有消息的草稿会话可以切换工作区");
+
             _workspacePath = full;
-            newWorkspace = _workspacePath;
             if (full is not null && !_settings.WorkspacePaths.Any(p =>
                     string.Equals(p, full, StringComparison.OrdinalIgnoreCase)))
                 _settings.WorkspacePaths = [.. _settings.WorkspacePaths, full];
@@ -211,8 +215,8 @@ public sealed partial class ChatSession
             EmitLocked(new ChatOpWorkspace(workspace, workspaces));
         }
 
-        // 会话目录跟着工作区分组走：历史文件一起搬到新分组
-        RebaseStorage(newWorkspace);
+        // 草稿还没有落盘内容：只把之后的写入指向新分组的会话目录
+        if (_directoryResolver is not null) _memory.Repoint(_directoryResolver(full));
         RaiseSummary();
         return Task.FromResult(workspace);
     }
@@ -256,8 +260,7 @@ public sealed partial class ChatSession
             EmitLocked(new ChatOpWorkspace(active, workspaces));
         }
 
-        // 工作区被移除后会话回到默认分组，历史文件一起搬走
-        if (cleared) RebaseStorage(null);
+        // 工作区被移除后会话回到默认分组；已落盘的历史文件留在原分组，不搬动
         RaiseSummary();
         return Task.FromResult(workspaces);
     }

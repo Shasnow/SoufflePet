@@ -78,7 +78,7 @@ public sealed partial class ChatSessionManager
             Logger.Information("draft session persisted id={Id} title={Title}", sessionId, summary.Title);
         }
 
-        // 记下工作区分组：换工作区后会话目录会搬到新分组，重建索引时也要能还原分组
+        // 记下工作区分组：索引丢失后按目录重建时也要能还原会话的工作区归属
         _store.EnsureGroup(summary.WorkspacePath);
 
         Save();

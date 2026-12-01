@@ -54,23 +54,6 @@ public sealed class ChatMemoryTests : IDisposable
     }
 
     [Fact]
-    public void RebaseMovesToolResultsWithTheSession()
-    {
-        var settings = new SouffleSettings { ChatMemoryEnabled = true };
-        var source = Path.Combine(_root, "session-a");
-        var target = Path.Combine(_root, "session-b");
-        var memory = new ChatMemory(settings, source);
-        Directory.CreateDirectory(Path.Combine(source, "tool-results"));
-        File.WriteAllText(Path.Combine(source, "tool-results", "grep-1.txt"), "x");
-
-        memory.Rebase(target);
-
-        // 完整搜索结果跟着会话走，否则旧分组会留下这个会话目录（索引重建时重复出现）
-        Assert.False(Directory.Exists(Path.Combine(source, "tool-results")));
-        Assert.Equal("x", File.ReadAllText(Path.Combine(target, "tool-results", "grep-1.txt")));
-    }
-
-    [Fact]
     public void SavesAndReloadsContextSummary()
     {
         var settings = new SouffleSettings { ChatMemoryEnabled = true };

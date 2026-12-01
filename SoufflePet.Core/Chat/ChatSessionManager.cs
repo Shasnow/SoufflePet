@@ -36,7 +36,7 @@ public sealed class ChatSessionFactory(
         questions,
         files,
         statistics,
-        // 会话换工作区时，目录跟着换到对应工作区分组
+        // 草稿切换工作区时只需要换落盘目标，不搬动会话目录
         workspacePath => store.SessionDirectory(record.Id, workspacePath));
 }
 

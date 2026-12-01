@@ -190,6 +190,23 @@ describe('Composer', () => {
     expect(chip.textContent).toContain('选择工作区')
   })
 
+  it('已有消息的会话即使没绑定工作区也不再提供切换入口', () => {
+    useChatStore.setState({
+      bySession: {
+        s1: {
+          ...snapshot,
+          workspace: null,
+          workspaces: [],
+          messages: [{ id: 'm1', kind: 'user', text: 'hi', time: '' }],
+        },
+      },
+      activeId: 's1',
+    })
+    render(<Harness />)
+    expect(screen.queryByLabelText('工作区')).toBeNull()
+    expect(document.querySelector('.composer-context')).toBeNull()
+  })
+
   it('询问工具内联在当前会话的输入卡上方，并带上 sessionId', async () => {
     useChatStore.setState({
       bySession: {

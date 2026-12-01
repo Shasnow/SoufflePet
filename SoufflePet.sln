@@ -30,8 +30,6 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SoufflePet.Core.Tests", "So
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SoufflePet.Plugins.Tests", "SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj", "{4A4687A4-E5AC-4833-AF84-79F6BDA5EFD4}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SoufflePet.Plugin.WebChat", "Plugins\SoufflePet.Plugin.WebChat\SoufflePet.Plugin.WebChat.csproj", "{A0C9C3E5-1B84-4D3D-9D95-B1A5E046B2E6}"
-EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -210,18 +208,6 @@ Global
 		{4A4687A4-E5AC-4833-AF84-79F6BDA5EFD4}.Release|x64.Build.0 = Release|Any CPU
 		{4A4687A4-E5AC-4833-AF84-79F6BDA5EFD4}.Release|x86.ActiveCfg = Release|Any CPU
 		{4A4687A4-E5AC-4833-AF84-79F6BDA5EFD4}.Release|x86.Build.0 = Release|Any CPU
-		{A0C9C3E5-1B84-4D3D-9D95-B1A5E046B2E6}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{A0C9C3E5-1B84-4D3D-9D95-B1A5E046B2E6}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{A0C9C3E5-1B84-4D3D-9D95-B1A5E046B2E6}.Debug|x64.ActiveCfg = Debug|Any CPU
-		{A0C9C3E5-1B84-4D3D-9D95-B1A5E046B2E6}.Debug|x64.Build.0 = Debug|Any CPU
-		{A0C9C3E5-1B84-4D3D-9D95-B1A5E046B2E6}.Debug|x86.ActiveCfg = Debug|Any CPU
-		{A0C9C3E5-1B84-4D3D-9D95-B1A5E046B2E6}.Debug|x86.Build.0 = Debug|Any CPU
-		{A0C9C3E5-1B84-4D3D-9D95-B1A5E046B2E6}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{A0C9C3E5-1B84-4D3D-9D95-B1A5E046B2E6}.Release|Any CPU.Build.0 = Release|Any CPU
-		{A0C9C3E5-1B84-4D3D-9D95-B1A5E046B2E6}.Release|x64.ActiveCfg = Release|Any CPU
-		{A0C9C3E5-1B84-4D3D-9D95-B1A5E046B2E6}.Release|x64.Build.0 = Release|Any CPU
-		{A0C9C3E5-1B84-4D3D-9D95-B1A5E046B2E6}.Release|x86.ActiveCfg = Release|Any CPU
-		{A0C9C3E5-1B84-4D3D-9D95-B1A5E046B2E6}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -233,6 +219,5 @@ Global
 		{13208363-B4C8-4259-995F-92F8CC8E24E1} = {07D57EEB-2F50-60C4-C011-FE4FA775C9A8}
 		{B3E4F5A6-7C8D-4E9F-A0B1-C2D3E4F5A6B7} = {07D57EEB-2F50-60C4-C011-FE4FA775C9A8}
 		{4E8F1A2B-3C4D-4E5F-8A9B-0C1D2E3F4A5B} = {07D57EEB-2F50-60C4-C011-FE4FA775C9A8}
-		{A0C9C3E5-1B84-4D3D-9D95-B1A5E046B2E6} = {07D57EEB-2F50-60C4-C011-FE4FA775C9A8}
 	EndGlobalSection
 EndGlobal

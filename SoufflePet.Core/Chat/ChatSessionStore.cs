@@ -309,6 +309,16 @@ public sealed class ChatSessionStore
     }
 
     /// <summary>
+    /// 清除会话目录 state.json 里的定时任务归属：任务改绑到别的工作区后，旧会话转为普通会话。
+    /// </summary>
+    public void ClearScheduledTask(string id, string? workspacePath)
+    {
+        SessionStateFile.Update(
+            SessionDirectory(id, workspacePath),
+            state => state.ScheduledTaskId = null);
+    }
+
+    /// <summary>
     /// 生成一条会话记录但不在磁盘上创建任何东西（草稿会话：首条消息发出时才落盘）。
     /// </summary>
     public SessionRecord NewDraftRecord(string? workspacePath)

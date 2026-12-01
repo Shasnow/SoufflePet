@@ -1138,6 +1138,55 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ScheduledTaskWorkspaceChangeStartsFreshSessionWithoutMovingFiles()
+    {
+        var workspaceA = Path.GetFullPath(Path.Combine(_root, "ws-task-a"));
+        var workspaceB = Path.GetFullPath(Path.Combine(_root, "ws-task-b"));
+        Directory.CreateDirectory(workspaceA);
+        Directory.CreateDirectory(workspaceB);
+
+        var manager = CreateManager(new FakeLlm((_, _, _) => Streams(new LlmTextDelta("ok"))));
+        var first = await manager.GetOrCreateScheduledTaskSessionAsync(
+            "task-ws", "巡检", workspaceA, null, CancellationToken.None);
+        await first.SendAsync("第一轮", null, CancellationToken.None);
+        await first.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        var firstDirectory = _store.SessionDirectory(first.Id, workspaceA);
+        Assert.True(File.Exists(Path.Combine(firstDirectory, "conversation.jsonl")));
+
+        // 任务改绑新工作区：不搬旧会话目录，任务在新工作区另起会话
+        var second = await manager.GetOrCreateScheduledTaskSessionAsync(
+            "task-ws", "巡检", workspaceB, null, CancellationToken.None);
+        Assert.NotEqual(first.Id, second.Id);
+        Assert.Equal(workspaceB, second.Snapshot.Workspace?.Path);
+
+        // 旧目录原样留在原分组，旧会话转为普通会话（不再占用任务归属）
+        Assert.True(File.Exists(Path.Combine(firstDirectory, "conversation.jsonl")));
+        Assert.False(Directory.Exists(_store.SessionDirectory(first.Id, workspaceB)));
+        var oldRecord = Assert.Single(manager.Sessions, item => item.Id == first.Id);
+        Assert.Null(oldRecord.ScheduledTaskId);
+        Assert.Equal(workspaceA, oldRecord.WorkspacePath);
+        Assert.Equal("task-ws", Assert.Single(manager.Sessions, item => item.Id == second.Id).ScheduledTaskId);
+
+        // 索引丢失后按目录重建：旧会话不会把任务归属捡回来，任务仍只对应新会话
+        await manager.DisposeAsync();
+        _manager = null!;
+        File.Delete(_store.IndexPath);
+        var rebuilt = new ChatSessionManager(_settings, _factory, _store);
+        try
+        {
+            Assert.Null(Assert.Single(rebuilt.Sessions, item => item.Id == first.Id).ScheduledTaskId);
+            Assert.Equal("task-ws", Assert.Single(rebuilt.Sessions, item => item.Id == second.Id).ScheduledTaskId);
+            Assert.Equal(second.Id, (await rebuilt.GetOrCreateScheduledTaskSessionAsync(
+                "task-ws", "巡检", workspaceB, null, CancellationToken.None)).Id);
+        }
+        finally
+        {
+            await rebuilt.DisposeAsync();
+        }
+    }
+
+    [Fact]
     public async Task ResolveAsyncDoesNotChangeActiveSession()
     {
         var manager = CreateManager(new FakeLlm((_, _, _) => Streams(new LlmTextDelta("ok"))));
@@ -1203,7 +1252,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SessionsAreGroupedByWorkspaceAndMoveOnSwitch()
+    public async Task SessionsAreGroupedByWorkspaceAndNeverMove()
     {
         var workspaceA = Path.Combine(_root, "workspace-a");
         var workspaceB = Path.Combine(_root, "workspace-b");
@@ -1220,13 +1269,11 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.True(File.Exists(Path.Combine(directoryA, "conversation.jsonl")));
         Assert.True(directoryA.Contains(ChatSessionStore.WorkspaceGroupName(workspaceA), StringComparison.Ordinal));
 
-        await session.SwitchWorkspaceAsync(workspaceB);
-
-        var directoryB = _store.SessionDirectory(record.Id, workspaceB);
-        Assert.True(File.Exists(Path.Combine(directoryB, "conversation.jsonl")));
-        Assert.False(Directory.Exists(directoryA));
-        Assert.True(directoryB.Contains(ChatSessionStore.WorkspaceGroupName(workspaceB), StringComparison.Ordinal));
-        Assert.Equal(workspaceB, Assert.Single(manager.Sessions).WorkspacePath);
+        // 已经有消息的会话不能再换工作区，会话目录也不会被搬走
+        await Assert.ThrowsAsync<ChatSessionException>(() => session.SwitchWorkspaceAsync(workspaceB));
+        Assert.True(File.Exists(Path.Combine(directoryA, "conversation.jsonl")));
+        Assert.False(Directory.Exists(_store.SessionDirectory(record.Id, workspaceB)));
+        Assert.Equal(workspaceA, Assert.Single(manager.Sessions).WorkspacePath);
 
         await manager.DisposeAsync();
         _manager = null!;
@@ -1236,7 +1283,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         {
             var opened = await reloaded.OpenAsync(record.Id, CancellationToken.None);
             Assert.Equal(2, opened.Snapshot.Messages.Count);
-            Assert.Equal(workspaceB, opened.Snapshot.Workspace?.Path);
+            Assert.Equal(workspaceA, opened.Snapshot.Workspace?.Path);
         }
         finally
         {
@@ -1250,66 +1297,12 @@ public sealed class ChatSessionTests : IAsyncLifetime
         {
             var restored = Assert.Single(rebuilt.Sessions);
             Assert.Equal(record.Id, restored.Id);
-            Assert.Equal(workspaceB, restored.WorkspacePath);
+            Assert.Equal(workspaceA, restored.WorkspacePath);
             Assert.Equal(2, (await rebuilt.OpenAsync(record.Id, CancellationToken.None)).Snapshot.Messages.Count);
         }
         finally
         {
             await rebuilt.DisposeAsync();
-        }
-    }
-
-    [Fact]
-    public async Task WorkspaceSwitchMovesDiffSidecarAndKeepsItReadable()
-    {
-        var workspaceA = Path.Combine(_root, "diff-workspace-a");
-        var workspaceB = Path.Combine(_root, "diff-workspace-b");
-        Directory.CreateDirectory(workspaceA);
-        Directory.CreateDirectory(workspaceB);
-
-        var diff = new ChatFileDiffState("a.txt", 1, 0, false,
-        [
-            new ChatDiffHunkState(1, 0, 1, 1, [new ChatDiffLineState("add", "x")]),
-        ]);
-        var llm = new FakeLlm((_, _, _) => DiffStreamAsync());
-        var manager = CreateManager(llm);
-        var record = await manager.CreateAsync(workspaceA, CancellationToken.None);
-        var session = manager.ActiveSession!;
-
-        async IAsyncEnumerable<LlmStreamEvent> DiffStreamAsync()
-        {
-            yield return new LlmToolCallStartedEvent("call-1", "edit_file", "{\"path\":\"a.txt\"}");
-            _files.RecordEdit(new ChatFileEdit("call-1", [diff]));
-            yield return new LlmToolCallEvent("call-1", "edit_file", "{\"path\":\"a.txt\"}", "已编辑");
-            yield return new LlmTextDelta("完成");
-        }
-
-        await session.SendAsync("改文件", null, CancellationToken.None);
-        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
-
-        var directoryA = _store.SessionDirectory(record.Id, workspaceA);
-        Assert.Single(Directory.GetFiles(Path.Combine(directoryA, "diffs"), "*.json"));
-
-        await session.SwitchWorkspaceAsync(workspaceB);
-
-        var directoryB = _store.SessionDirectory(record.Id, workspaceB);
-        Assert.False(Directory.Exists(directoryA));
-        Assert.Single(Directory.GetFiles(Path.Combine(directoryB, "diffs"), "*.json"));
-
-        await manager.DisposeAsync();
-        _manager = null!;
-
-        var reloaded = new ChatSessionManager(_settings, _factory, _store);
-        try
-        {
-            var opened = await reloaded.OpenAsync(record.Id, CancellationToken.None);
-            var tool = opened.Snapshot.Messages.First(message => message.Kind == ChatMessageKinds.Tool);
-            var restored = Assert.Single(tool.Tool!.Diffs!);
-            Assert.Equal(("add", "x"), (restored.Hunks[0].Lines[0].Kind, restored.Hunks[0].Lines[0].Text));
-        }
-        finally
-        {
-            await reloaded.DisposeAsync();
         }
     }
 

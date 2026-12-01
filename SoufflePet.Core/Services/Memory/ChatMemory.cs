@@ -131,10 +131,10 @@ public sealed partial class ChatMemory
     }
 
     /// <summary>
-    /// 会话换工作区时把落盘目录一起搬走（会话按工作区分组存放）。
-    /// 已写过的 conversation.jsonl / state.json 与 diffs / checkpoints / tool-results 随之移动，之后继续写新位置。
+    /// 把之后的落盘指向新的会话目录（草稿切换工作区时用）。
+    /// 只改写入目标，不搬动已有文件：草稿还没有落盘内容。
     /// </summary>
-    public void Rebase(string root)
+    public void Repoint(string root)
     {
         string target;
         try
@@ -149,92 +149,9 @@ public sealed partial class ChatMemory
         lock (_gate)
         {
             if (string.Equals(_root, target, StringComparison.OrdinalIgnoreCase)) return;
-
-            var source = _root;
-            try
-            {
-                Directory.CreateDirectory(target);
-                MoveFileIfExists(_conversationsPath, Path.Combine(target, Path.GetFileName(_conversationsPath)));
-                MoveFileIfExists(_summaryPath, Path.Combine(target, "summary.md"));
-                MoveFileIfExists(
-                    Path.Combine(source, SessionStateFile.FileName),
-                    Path.Combine(target, SessionStateFile.FileName));
-                MoveDirectoryIfExists(Path.Combine(source, "diffs"), Path.Combine(target, "diffs"));
-                // checkpoints 下每个检查点是一个子目录，需要连同子目录整体搬移
-                MoveTreeIfExists(
-                    Path.Combine(source, SessionCheckpoints.RootDirectoryName),
-                    Path.Combine(target, SessionCheckpoints.RootDirectoryName));
-                MoveDirectoryIfExists(
-                    Path.Combine(source, "tool-results"),
-                    Path.Combine(target, "tool-results"));
-
-                // 旧目录空了就顺手删掉，避免工作区切换留下空壳
-                if (Directory.Exists(source) && !Directory.EnumerateFileSystemEntries(source).Any())
-                    Directory.Delete(source);
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning(ex, "rebase session directory failed from={From} to={To}", source, target);
-            }
-
             _root = target;
             _conversationsPath = Path.Combine(target, Path.GetFileName(_conversationsPath));
             _summaryPath = Path.Combine(target, "summary.md");
-        }
-    }
-
-    private static void MoveDirectoryIfExists(string from, string to)
-    {
-        if (!Directory.Exists(from) || string.Equals(from, to, StringComparison.OrdinalIgnoreCase)) return;
-
-        try
-        {
-            Directory.CreateDirectory(to);
-            foreach (var file in Directory.EnumerateFiles(from))
-                File.Move(file, Path.Combine(to, Path.GetFileName(file)), overwrite: true);
-
-            if (!Directory.EnumerateFileSystemEntries(from).Any()) Directory.Delete(from);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Logger.Warning(ex, "move session diff directory failed from={From} to={To}", from, to);
-        }
-    }
-
-    /// <summary>整棵目录树搬移：checkpoints 下每个检查点是一个子目录，不能按平铺文件处理。</summary>
-    private static void MoveTreeIfExists(string from, string to)
-    {
-        if (!Directory.Exists(from) || string.Equals(from, to, StringComparison.OrdinalIgnoreCase)) return;
-
-        try
-        {
-            if (!Directory.Exists(to))
-            {
-                Directory.Move(from, to);
-                return;
-            }
-
-            Directory.CreateDirectory(to);
-            foreach (var directory in Directory.EnumerateDirectories(from))
-                Directory.Move(directory, Path.Combine(to, Path.GetFileName(directory)));
-            if (!Directory.EnumerateFileSystemEntries(from).Any()) Directory.Delete(from);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Logger.Warning(ex, "move session directory tree failed from={From} to={To}", from, to);
-        }
-    }
-
-    private static void MoveFileIfExists(string from, string to)
-    {
-        if (!File.Exists(from) || string.Equals(from, to, StringComparison.OrdinalIgnoreCase)) return;
-        try
-        {
-            File.Move(from, to, overwrite: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Logger.Warning(ex, "move session file failed from={From} to={To}", from, to);
         }
     }
 

@@ -115,7 +115,7 @@ public sealed partial class ChatSession : IAsyncDisposable, ITurnContextGuard
     private TaskCompletionSource? _idle;
     private Task? _turnTask;
     private Task? _pendingTask;
-    /// <summary>会话目录解析器：按当前工作区给出落盘目录（会话按工作区分组）。</summary>
+    /// <summary>会话目录解析器：草稿切换工作区时按新工作区重新指向落盘目录。</summary>
     private readonly Func<string?, string>? _directoryResolver;
 
     internal ChatSession(
@@ -194,31 +194,6 @@ public sealed partial class ChatSession : IAsyncDisposable, ITurnContextGuard
         if (_workspacePath is not { } path || NormalizeDirectory(path) is not null) return;
         _workspacePath = null;
         Logger.Warning("workspace no longer exists, fallback to default id={Session} path={Path}", Id, path);
-    }
-
-    /// <summary>把会话存储迁到当前工作区对应的分组目录（由工厂注入的解析器决定）。</summary>
-    private void RebaseStorage(string? workspacePath)
-    {
-        if (_directoryResolver is null) return;
-        try
-        {
-            _memory.Rebase(_directoryResolver(workspacePath));
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning(ex, "rebase session storage failed id={Session}", Id);
-        }
-    }
-
-    /// <summary>
-    /// 后台会话（定时任务）换工作区：只改本会话的工作区并搬移目录，
-    /// 不写入用户的全局工作区记录，避免后台任务改掉界面上的当前工作区。
-    /// </summary>
-    internal void MoveWorkspaceForBackground(string? workspacePath)
-    {
-        lock (_gate) _workspacePath = workspacePath;
-        RebaseStorage(workspacePath);
-        RaiseSummary();
     }
 
     internal void SetTitle(string title)

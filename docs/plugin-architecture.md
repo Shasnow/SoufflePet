@@ -19,7 +19,7 @@ Plugins/SoufflePet.Plugin.<Name>/
 └─ Transport/               # 网络连接（WebSocket/HTTP/本地监听）
 ```
 
-`NapCat` 是参考实现；`WebChat`、`QqBot`、`BrowserUse`、`DsmlCleaner` 已按同一规范对齐。入口类保持在插件根目录，子目录使用与目录一致的子命名空间。
+`NapCat` 是参考实现；`QqBot`、`BrowserUse`、`DsmlCleaner` 已按同一规范对齐。入口类保持在插件根目录，子目录使用与目录一致的子命名空间。
 
 ## 2. 生命周期
 
