@@ -34,6 +34,21 @@ public static class SoufflePaths
     /// <summary>会话存储根目录。</summary>
     public static string Sessions => Path.Combine(Root, "sessions");
 
+    /// <summary>
+    /// 默认工作区：文档文件夹下的 <c>SoufflePet/default-workspace</c>。
+    /// 会话没有指定工作区时，工具相对路径、命令执行目录与 AGENTS.md 查找都以它为准。
+    /// </summary>
+    public static string DefaultWorkspace
+    {
+        get
+        {
+            var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            if (string.IsNullOrWhiteSpace(documents))
+                documents = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            return Path.Combine(documents, "SoufflePet", "default-workspace");
+        }
+    }
+
     /// <summary>长期记忆文件。</summary>
     public static string MemoryFile => Path.Combine(Root, "memory.json");
 

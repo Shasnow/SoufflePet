@@ -192,7 +192,7 @@ public partial class SouffleSettings : ObservableObject
     public partial List<string> WorkspacePaths { get; set; } = [];
 
     [ObservableProperty]
-    [Description("当前激活的工作区路径；为空表示应用所在目录（工具相对路径、命令执行与 AGENTS.md 均以此为准）")]
+    [Description("当前激活的工作区路径；为空表示默认工作区（文档文件夹/SoufflePet/default-workspace），工具相对路径、命令执行与 AGENTS.md 均以此为准")]
     public partial string ActiveWorkspacePath { get; set; } = string.Empty;
 
     [ObservableProperty]

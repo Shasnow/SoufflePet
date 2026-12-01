@@ -4,6 +4,7 @@
 using System;
 using System.IO;
 using System.Threading;
+using Serilog;
 
 namespace SoufflePet.Core.Infrastructure;
 
@@ -17,13 +18,29 @@ namespace SoufflePet.Core.Infrastructure;
 /// </summary>
 public static class WorkspaceContext
 {
+    private static readonly ILogger Logger = Log.ForContext(typeof(WorkspaceContext));
+
     private static readonly AsyncLocal<string?> Holder = new();
 
-    /// <summary>进程启动时的目录，等同于旧行为里「没有工作区」时的 cwd。</summary>
-    public static string Fallback { get; } = AppContext.BaseDirectory;
+    /// <summary>没有会话上下文时使用的默认工作区：文档文件夹下的 <c>SoufflePet/default-workspace</c>。</summary>
+    public static string Fallback => SoufflePaths.DefaultWorkspace;
+
+    /// <summary>确保默认工作区目录存在；宿主启动时调用一次，失败只记日志。</summary>
+    public static void EnsureFallbackExists()
+    {
+        try
+        {
+            Directory.CreateDirectory(Fallback);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+            or NotSupportedException or ArgumentException)
+        {
+            Logger.Warning(ex, "create default workspace failed path={Path}", Fallback);
+        }
+    }
 
     /// <summary>
-    /// 当前异步流程所属会话的工作区；对话轮次之外（设置页、添加附件等）没有会话上下文，回落到应用目录。
+    /// 当前异步流程所属会话的工作区；对话轮次之外（设置页、添加附件等）没有会话上下文，回落到默认工作区。
     /// </summary>
     public static string Current => Holder.Value is { Length: > 0 } path ? path : Fallback;
 

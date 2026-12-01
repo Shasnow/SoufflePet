@@ -1355,7 +1355,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
         Assert.Equal(workspace, seen);
         // 轮次结束后回到无会话上下文状态，不留全局痕迹
-        Assert.Equal(AppContext.BaseDirectory, WorkspaceContext.Current);
+        Assert.Equal(SoufflePaths.DefaultWorkspace, WorkspaceContext.Current);
     }
 
     [Fact]

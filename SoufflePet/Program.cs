@@ -6,6 +6,7 @@ using System.IO;
 using Avalonia;
 using Serilog;
 using Serilog.Filters;
+using SoufflePet.Core.Infrastructure;
 
 namespace SoufflePet;
 
@@ -39,6 +40,8 @@ class Program
         Log.Logger = loggerConfig.CreateLogger();
 
         Log.Information("Application started args={Args}", string.Join(',', args));
+        // 默认工作区：文档文件夹下的 SoufflePet/default-workspace（无工作区时的工具工作目录）
+        WorkspaceContext.EnsureFallbackExists();
         System.Diagnostics.Trace.Listeners.Add(new System.Diagnostics.ConsoleTraceListener());
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
             Log.Fatal(e.ExceptionObject as Exception, "Unhandled exception: {Reason}", e.ExceptionObject);
