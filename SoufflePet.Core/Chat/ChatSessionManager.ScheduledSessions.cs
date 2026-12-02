@@ -46,7 +46,6 @@ public sealed partial class ChatSessionManager
         bool created = false;
         bool changed = false;
         bool titleChanged = false;
-        SessionRecord? retired = null;
         lock (_gate)
         {
             var index = _records.FindIndex(item =>
@@ -56,8 +55,7 @@ public sealed partial class ChatSessionManager
             // 任务在新工作区另起一个会话（会话目录跟着工作区搬家会带来跨分组写冲突）
             if (index >= 0 && !string.Equals(_records[index].WorkspacePath, workspace, StringComparison.OrdinalIgnoreCase))
             {
-                retired = _records[index];
-                _records[index] = retired with { ScheduledTaskId = null };
+                _records[index] = _records[index] with { ScheduledTaskId = null };
                 index = -1;
                 changed = true;
             }
@@ -91,11 +89,9 @@ public sealed partial class ChatSessionManager
             }
         }
 
-        if (retired is not null) _store.ClearScheduledTask(retired.Id, retired.WorkspacePath);
-
         if (created || changed)
         {
-            // 记下工作区分组：索引丢失后按目录重建时仍能还原会话的工作区与定时任务归属
+            // 记下工作区分组：索引丢失后按目录重建时仍能还原会话的工作区
             if (created) _store.EnsureGroup(workspace);
             Save();
             RaiseSessionsChanged();

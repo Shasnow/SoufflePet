@@ -1120,21 +1120,6 @@ public sealed class ChatSessionTests : IAsyncLifetime
         await manager.GetOrCreateScheduledTaskSessionAsync(
             "task-1", "日报（改）", workspace, null, CancellationToken.None);
         Assert.Equal("日报（改）", Assert.Single(manager.Sessions, item => item.Id == first.Id).Title);
-
-        // 索引丢失后按目录重建：任务归属仍能从 state.json 还原，不会为同一个任务重复建会话
-        await manager.DisposeAsync();
-        _manager = null!;
-        File.Delete(_store.IndexPath);
-        var rebuilt = new ChatSessionManager(_settings, _factory, _store);
-        try
-        {
-            var rebuiltRecord = Assert.Single(rebuilt.Sessions, item => item.Id == first.Id);
-            Assert.Equal("task-1", rebuiltRecord.ScheduledTaskId);
-        }
-        finally
-        {
-            await rebuilt.DisposeAsync();
-        }
     }
 
     [Fact]
@@ -1167,23 +1152,6 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.Null(oldRecord.ScheduledTaskId);
         Assert.Equal(workspaceA, oldRecord.WorkspacePath);
         Assert.Equal("task-ws", Assert.Single(manager.Sessions, item => item.Id == second.Id).ScheduledTaskId);
-
-        // 索引丢失后按目录重建：旧会话不会把任务归属捡回来，任务仍只对应新会话
-        await manager.DisposeAsync();
-        _manager = null!;
-        File.Delete(_store.IndexPath);
-        var rebuilt = new ChatSessionManager(_settings, _factory, _store);
-        try
-        {
-            Assert.Null(Assert.Single(rebuilt.Sessions, item => item.Id == first.Id).ScheduledTaskId);
-            Assert.Equal("task-ws", Assert.Single(rebuilt.Sessions, item => item.Id == second.Id).ScheduledTaskId);
-            Assert.Equal(second.Id, (await rebuilt.GetOrCreateScheduledTaskSessionAsync(
-                "task-ws", "巡检", workspaceB, null, CancellationToken.None)).Id);
-        }
-        finally
-        {
-            await rebuilt.DisposeAsync();
-        }
     }
 
     [Fact]

@@ -288,34 +288,20 @@ public sealed class ChatSessionStore
     }
 
     /// <summary>
-    /// 把子会话的父 id 与定时任务归属写进会话目录的 state.json：
-    /// 索引丢失后重建也能还原父子关系与任务归属，不会把子会话当普通会话列出、也不会为同一个任务重复建会话。
+    /// 把子会话的父 id 写进会话目录的 state.json：索引丢失后重建也能还原父子关系，
+    /// 不会把子会话当普通会话列出。
     /// </summary>
     private void LinkSessionState(ChatSessionIndex index)
     {
         foreach (var record in index.Sessions)
         {
             var parent = record.ParentSessionId;
-            if (string.IsNullOrEmpty(parent) && string.IsNullOrEmpty(record.ScheduledTaskId)) continue;
+            if (string.IsNullOrEmpty(parent)) continue;
 
             SessionStateFile.Update(
                 SessionDirectory(record.Id, record.WorkspacePath),
-                state =>
-                {
-                    state.ParentSessionId = parent;
-                    state.ScheduledTaskId = record.ScheduledTaskId;
-                });
+                state => state.ParentSessionId = parent);
         }
-    }
-
-    /// <summary>
-    /// 清除会话目录 state.json 里的定时任务归属：任务改绑到别的工作区后，旧会话转为普通会话。
-    /// </summary>
-    public void ClearScheduledTask(string id, string? workspacePath)
-    {
-        SessionStateFile.Update(
-            SessionDirectory(id, workspacePath),
-            state => state.ScheduledTaskId = null);
     }
 
     /// <summary>
@@ -434,9 +420,8 @@ public sealed class ChatSessionStore
             lastUser?.Text,
             model)
         {
-            // 子会话的父 id 与定时任务归属存在会话目录的 state.json：索引丢了也能还原
+            // 子会话的父 id 存在会话目录的 state.json：索引丢了也能还原父子关系
             ParentSessionId = savedState.ParentSessionId,
-            ScheduledTaskId = savedState.ScheduledTaskId,
         });
     }
 
