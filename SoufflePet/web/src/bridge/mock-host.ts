@@ -485,6 +485,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
     messageCount: number,
     updatedAt: string,
     lastUserText?: string,
+    scheduledTaskId?: string,
   ): SessionSummaryDto {
     return {
       id,
@@ -497,6 +498,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
       lastUserText,
       modelKey: MODELS[0].key,
       generating: false,
+      scheduledTaskId,
     }
   }
 
@@ -641,7 +643,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
     ]
     chat.usage = { inputTokens: 20_720, outputTokens: 930, cachedInputTokens: 20_400, model: 'deepseek/deepseek-chat' }
     sessions.push({
-      summary: summary(id, '整理表格与缓存说明', WORKSPACE, chat.messages.length, iso(14), '顺便提醒我今晚 9 点继续整理。'),
+      summary: summary(id, '整理表格与缓存说明', WORKSPACE, chat.messages.length, iso(14), '顺便提醒我今晚 9 点继续整理。', 'task-daily'),
       chat,
     })
   }

@@ -650,7 +650,8 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         record.ModelKey,
         generating,
         record.ParentSessionId,
-        waitingForUser);
+        waitingForUser,
+        record.ScheduledTaskId);
 
     private IReadOnlyList<SessionSummaryDto> MapSessions(IReadOnlyList<SessionRecord> records)
     {

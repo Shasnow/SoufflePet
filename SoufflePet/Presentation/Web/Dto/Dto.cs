@@ -130,7 +130,9 @@ public sealed record SessionSummaryDto(
     bool Generating,
     string? ParentSessionId = null,
     /// <summary>正卡在审批/提问上等用户处理；子代理会话的提示不在当前页面，界面据此提醒。</summary>
-    bool WaitingForUser = false);
+    bool WaitingForUser = false,
+    /// <summary>定时任务 id：非空表示这是某个定时任务的独立会话，侧栏显示任务图标。</summary>
+    string? ScheduledTaskId = null);
 
 public sealed record AppSnapshotDto(
     int ProtocolVersion,

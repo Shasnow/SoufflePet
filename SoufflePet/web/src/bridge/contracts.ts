@@ -161,6 +161,8 @@ export interface SessionSummaryDto {
   parentSessionId?: string
   /** 正卡在审批/提问上等用户处理：子代理会话的提示不在当前页面，据此提醒 */
   waitingForUser?: boolean
+  /** 定时任务 id：非空表示这是某个定时任务的独立会话，侧栏显示任务图标 */
+  scheduledTaskId?: string
 }
 
 export type ThemeMode = 'dark' | 'light'
