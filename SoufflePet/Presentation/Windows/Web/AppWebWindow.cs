@@ -15,7 +15,6 @@ using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Serilog;
-using SoufflePet.Core.Chat;
 using SoufflePet.Utils;
 
 namespace SoufflePet.Presentation.Windows.Web;
@@ -38,7 +37,11 @@ public sealed class AppWebWindow : Window, IAppWindowCommands
     private const int HtBottomRight = 17;
 
     private const int DwmwaWindowCornerPreference = 33;
+    private const int DwmwaBorderColor = 34;
+    private const int DwmwcpDoNotRound = 1;
     private const int DwmwcpRound = 2;
+    private const int DwmColorDefault = unchecked((int)0xFFFFFFFF);
+    private const int DwmColorNone = unchecked((int)0xFFFFFFFE);
 
     private const uint SwpNoSize = 0x0001;
     private const uint SwpNoMove = 0x0002;
@@ -134,6 +137,7 @@ public sealed class AppWebWindow : Window, IAppWindowCommands
         {
             if (e.Property == WindowStateProperty)
             {
+                ApplyWindowFrame();
                 PublishWindowState();
                 CaptureNormalGeometry();
             }
@@ -504,7 +508,7 @@ public sealed class AppWebWindow : Window, IAppWindowCommands
 
     private void OnOpened(object? sender, EventArgs e)
     {
-        ApplyRoundedCorners();
+        ApplyWindowFrame();
         FocusInput();
         PublishWindowState();
     }
@@ -602,22 +606,28 @@ public sealed class AppWebWindow : Window, IAppWindowCommands
     }
 
     /// <summary>
-    /// Windows 11 的 DWM 圆角：无边框窗口默认是直角，和页面里的圆角卡片不协调。
-    /// 低于 22H2 时该属性不存在，DwmSetWindowAttribute 会失败，直接忽略。
+    /// 无边框窗口的 DWM 圆角与描边：窗口化时圆角要和页面里的圆角卡片一致；
+    /// 最大化时窗口正好铺满工作区，强制圆角和 Windows 默认的 1px 描边会露在屏幕边缘
+    /// （四角能透出桌面、四周多出一条亮边），所以最大化时改成直角并去掉描边，还原后恢复。
+    /// 低于 Windows 11 时这些属性不存在，DwmSetWindowAttribute 会失败，直接忽略。
     /// </summary>
-    private void ApplyRoundedCorners()
+    private void ApplyWindowFrame()
     {
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)) return;
         var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
         if (hwnd == IntPtr.Zero) return;
-        var preference = DwmwcpRound;
+
+        var maximized = WindowState == WindowState.Maximized;
+        var corner = maximized ? DwmwcpDoNotRound : DwmwcpRound;
+        var border = maximized ? DwmColorNone : DwmColorDefault;
         try
         {
-            DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref preference, sizeof(int));
+            DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref corner, sizeof(int));
+            DwmSetWindowAttribute(hwnd, DwmwaBorderColor, ref border, sizeof(int));
         }
         catch (Exception ex)
         {
-            Logger.Debug(ex, "apply dwm rounded corners failed");
+            Logger.Debug(ex, "apply dwm window frame failed");
         }
     }
 
