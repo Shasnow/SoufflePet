@@ -182,6 +182,43 @@ public sealed class ChatToolsTextFileTests : IDisposable
     }
 
     [Fact]
+    public void GrepScansFilesLargerThanOneMegabyte()
+    {
+        // 旧实现会跳过 1 MiB 以上的文件；现在应能搜到尾部标记
+        var filler = new string('a', 1_200_000);
+        File.WriteAllText(Path.Combine(_root, "big.txt"), filler + "\nneedle-big\n", new UTF8Encoding(false));
+
+        var report = ChatTools.GrepIn(_root, null, "needle-big", null, 250);
+
+        Assert.Contains("找到 1 条匹配", report);
+        Assert.Contains("big.txt", report);
+    }
+
+    [Fact]
+    public void GrepReadsUtf16TextFile()
+    {
+        File.WriteAllText(Path.Combine(_root, "u16.txt"), "第一行\r\nneedle-utf16", Encoding.Unicode);
+
+        var report = ChatTools.GrepIn(_root, null, "needle-utf16", null, 250);
+
+        Assert.Contains("找到 1 条匹配", report);
+        Assert.Contains("u16.txt", report);
+    }
+
+    [Fact]
+    public void GrepSkipsLargeBinaryFileWithNulBytes()
+    {
+        // 流式读取时遇到 NUL 即判定为二进制，整个文件不会读进内存
+        var bytes = new byte[2_000_000];
+        bytes[0] = (byte)'M';
+        File.WriteAllBytes(Path.Combine(_root, "big.bin"), bytes);
+
+        var report = ChatTools.GrepIn(_root, null, "M", null, 250);
+
+        Assert.DoesNotContain("big.bin", report);
+    }
+
+    [Fact]
     public void GrepSupportsRegexIncludeGlobAndBraceExpansion()
     {
         File.WriteAllText(Path.Combine(_root, "one.cs"), "alpha\nbeta\n", new UTF8Encoding(false));

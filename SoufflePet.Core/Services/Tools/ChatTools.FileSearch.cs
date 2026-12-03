@@ -97,39 +97,26 @@ public sealed partial class ChatTools
 
             scanned++;
             var info = new FileInfo(file);
-            if (!info.Exists || info.Length == 0 || info.Length > SearchFileMaxBytes) continue;
+            if (!info.Exists || info.Length == 0) continue;
 
             var relative = Path.GetRelativePath(baseDirectory, file);
             if (includeMatchers is not null
                 && !MatchesAny(includeMatchers, relative.Replace('\\', '/'), ref timedOut))
                 continue;
+            if (timedOut) break;
 
-            // 复用文本读取的编码/二进制校验：非 UTF-8/UTF-16 或含 NUL 的文件直接跳过
-            if (!TryReadTextFile(file, out var text, out _, out _)) continue;
-
-            var lines = text.Split('\n');
-            // 文件以 \n 结尾时 Split 会多产出一个空段，去掉避免多余循环；
-            // 不去掉中间合法空行以保证行号正确。
-            if (lines.Length > 0 && lines[^1].Length == 0)
-                lines = lines[..^1];
-
+            // 流式逐行扫描：大文本不会被整体读进内存，非文本 / 含 NUL 的文件跳过
             var hits = new List<GrepLine>();
-            for (var index = 0; index < lines.Length; index++)
-            {
-                var line = lines[index].TrimEnd('\r');
-                try
-                {
-                    if (regex.IsMatch(line)) hits.Add(new GrepLine(index + 1, line));
-                }
-                catch (RegexMatchTimeoutException)
-                {
-                    timedOut = true;
-                    break;
-                }
-            }
+            var status = ScanTextFile(file, regex, hits, cancellationToken);
+            if (status == GrepScanStatus.Cancelled) return "搜索已取消。";
+            if (status == GrepScanStatus.Skipped) continue;
 
             if (hits.Count > 0) groups.Add(new GrepFileMatches(relative, hits));
-            if (timedOut) break;
+            if (status == GrepScanStatus.TimedOut)
+            {
+                timedOut = true;
+                break;
+            }
         }
 
         var total = groups.Sum(group => group.Hits.Count);
@@ -175,6 +162,103 @@ public sealed partial class ChatTools
 
         if (timedOut) builder.Append("\n…（正则匹配超时，结果可能不完整）");
         return builder.ToString();
+    }
+
+    private const int GrepChunkChars = 16 * 1024;
+
+    /// <summary>单行参与匹配的最大字符数；超长行只匹配前 16K 字符，避免一行占满内存。</summary>
+    private const int GrepMaxLineChars = 16 * 1024;
+
+    private enum GrepScanStatus
+    {
+        Text,
+        Skipped,
+        TimedOut,
+        Cancelled,
+    }
+
+    /// <summary>
+    /// 流式扫描一个文本文件：按块解码、逐行匹配，不把整个文件读进内存。
+    /// 非 UTF-8/UTF-16、含 NUL 或读取失败的文件跳过；正则超时时保留已找到的匹配。
+    /// </summary>
+    private static GrepScanStatus ScanTextFile(
+        string path,
+        Regex regex,
+        List<GrepLine> hits,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.SequentialScan);
+
+            Span<byte> head = stackalloc byte[4];
+            var headLength = 0;
+            while (headLength < head.Length)
+            {
+                var read = stream.Read(head[headLength..]);
+                if (read == 0) break;
+                headLength += read;
+            }
+
+            DetectTextEncoding(head[..headLength], out var encoding, out var offset);
+            stream.Position = offset;
+
+            using var reader = new StreamReader(stream, encoding, detectEncodingFromByteOrderMarks: false,
+                bufferSize: GrepChunkChars);
+            var buffer = new char[GrepChunkChars];
+            var line = new StringBuilder();
+            var lineNumber = 1;
+
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var read = reader.Read(buffer, 0, buffer.Length);
+                if (read == 0) break;
+
+                for (var index = 0; index < read; index++)
+                {
+                    var c = buffer[index];
+                    if (c == '\0') return GrepScanStatus.Skipped;
+                    if (c == '\n')
+                    {
+                        if (!MatchLine(regex, line, lineNumber++, hits)) return GrepScanStatus.TimedOut;
+                        line.Clear();
+                    }
+                    else if (line.Length < GrepMaxLineChars)
+                    {
+                        line.Append(c);
+                    }
+                }
+            }
+
+            // 文件不以换行结尾时最后一行也要匹配；以换行结尾时 line 为空，不会多算一行
+            if (line.Length > 0 && !MatchLine(regex, line, lineNumber, hits))
+                return GrepScanStatus.TimedOut;
+            return GrepScanStatus.Text;
+        }
+        catch (OperationCanceledException)
+        {
+            return GrepScanStatus.Cancelled;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
+        {
+            return GrepScanStatus.Skipped;
+        }
+    }
+
+    private static bool MatchLine(Regex regex, StringBuilder line, int lineNumber, List<GrepLine> hits)
+    {
+        var text = line.ToString().TrimEnd('\r');
+        try
+        {
+            if (regex.IsMatch(text)) hits.Add(new GrepLine(lineNumber, text));
+            return true;
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
     }
 
     /// <summary>把完整匹配列表渲染成「文件:」+「行号: 行内容」的分组文本，不截断行内容。</summary>

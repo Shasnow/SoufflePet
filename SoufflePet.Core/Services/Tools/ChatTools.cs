@@ -35,9 +35,6 @@ public sealed partial class ChatTools
     /// <summary>媒体文件（图片/音频）读入内存的最大字节数，超出只回报文件信息、不读内容。</summary>
     private const long ReadFileMaxBytes = 20L * 1024 * 1024;
 
-    /// <summary>内容搜索时单个文件的大小上限：超过则不扫描，避免一次搜索读入过多内容。</summary>
-    private const long SearchFileMaxBytes = 1L * 1024 * 1024;
-
     /// <summary>grep 最多返回的匹配条数；超过时完整匹配列表写入文件。</summary>
     private const int GrepMaxResults = 250;
 

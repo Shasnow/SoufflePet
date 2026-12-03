@@ -261,37 +261,7 @@ public sealed partial class ChatTools
     {
         text = string.Empty;
         error = string.Empty;
-        var offset = 0;
-
-        if (HasPrefix(bytes, [0xEF, 0xBB, 0xBF]))
-        {
-            encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
-            offset = 3;
-        }
-        else if (HasPrefix(bytes, [0xFF, 0xFE, 0x00, 0x00]))
-        {
-            encoding = new UTF32Encoding(bigEndian: false, byteOrderMark: true, throwOnInvalidCharacters: true);
-            offset = 4;
-        }
-        else if (HasPrefix(bytes, [0x00, 0x00, 0xFE, 0xFF]))
-        {
-            encoding = new UTF32Encoding(bigEndian: true, byteOrderMark: true, throwOnInvalidCharacters: true);
-            offset = 4;
-        }
-        else if (HasPrefix(bytes, [0xFF, 0xFE]))
-        {
-            encoding = new UnicodeEncoding(bigEndian: false, byteOrderMark: true, throwOnInvalidBytes: true);
-            offset = 2;
-        }
-        else if (HasPrefix(bytes, [0xFE, 0xFF]))
-        {
-            encoding = new UnicodeEncoding(bigEndian: true, byteOrderMark: true, throwOnInvalidBytes: true);
-            offset = 2;
-        }
-        else
-        {
-            encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
-        }
+        DetectTextEncoding(bytes, out encoding, out var offset);
 
         try
         {
@@ -312,8 +282,40 @@ public sealed partial class ChatTools
         return true;
     }
 
-    private static bool HasPrefix(byte[] bytes, ReadOnlySpan<byte> prefix) =>
-        bytes.AsSpan().StartsWith(prefix);
+    /// <summary>按 BOM 识别文本编码与 BOM 长度；无 BOM 时按严格 UTF-8 处理。</summary>
+    internal static void DetectTextEncoding(ReadOnlySpan<byte> head, out Encoding encoding, out int offset)
+    {
+        if (head.StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF]))
+        {
+            encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
+            offset = 3;
+        }
+        else if (head.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xFE, 0x00, 0x00]))
+        {
+            encoding = new UTF32Encoding(bigEndian: false, byteOrderMark: true, throwOnInvalidCharacters: true);
+            offset = 4;
+        }
+        else if (head.StartsWith((ReadOnlySpan<byte>)[0x00, 0x00, 0xFE, 0xFF]))
+        {
+            encoding = new UTF32Encoding(bigEndian: true, byteOrderMark: true, throwOnInvalidCharacters: true);
+            offset = 4;
+        }
+        else if (head.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xFE]))
+        {
+            encoding = new UnicodeEncoding(bigEndian: false, byteOrderMark: true, throwOnInvalidBytes: true);
+            offset = 2;
+        }
+        else if (head.StartsWith((ReadOnlySpan<byte>)[0xFE, 0xFF]))
+        {
+            encoding = new UnicodeEncoding(bigEndian: true, byteOrderMark: true, throwOnInvalidBytes: true);
+            offset = 2;
+        }
+        else
+        {
+            encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+            offset = 0;
+        }
+    }
 
     private static int CountOccurrences(string text, string value)
     {
