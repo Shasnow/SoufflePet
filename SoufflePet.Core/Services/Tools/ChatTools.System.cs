@@ -6,6 +6,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using Microsoft.Extensions.AI;
+using SkiaSharp;
 
 namespace SoufflePet.Core.Services.Tools;
 
@@ -82,6 +83,19 @@ public sealed partial class ChatTools
                 return [new TextContent($"文件「{info.Name}」大小为 {FormatSize(info.Length)}，超过 {FormatSize(ReadFileMaxBytes)} 的读取上限，未读取。")];
 
             var data = File.ReadAllBytes(info.FullName);
+            // 上游普遍不接受 GIF（含动画表情），取第一帧转成 PNG 再交给模型
+            if (string.Equals(info.Extension, ".gif", StringComparison.OrdinalIgnoreCase))
+            {
+                if (TryConvertGifFirstFrame(data) is not { } png)
+                    return [new TextContent($"「{info.Name}」是 GIF（{FormatSize(info.Length)}），但第一帧无法解码，未发送。")];
+
+                return
+                [
+                    new TextContent($"已读取 GIF「{info.Name}」的第一帧并转为 PNG（原文件 {FormatSize(info.Length)}）。"),
+                    new DataContent(png, "image/png")
+                ];
+            }
+
             return
             [
                 new TextContent($"已读取{DescribeMedia(mediaType)}「{info.Name}」（{FormatSize(info.Length)}）。"),
@@ -150,6 +164,31 @@ public sealed partial class ChatTools
             builder.Append($"\n…（已截断，本次返回第 {offset}–{lastLine} 行；可传 offset={lastLine + 1} 继续读取）");
 
         return [new TextContent($"{header}\n{builder}")];
+    }
+
+    /// <summary>把 GIF 的第一帧转成 PNG：上游接口普遍不接受 GIF，普通静态图片则可以。</summary>
+    internal static byte[]? TryConvertGifFirstFrame(byte[] data)
+    {
+        try
+        {
+            using var stream = new MemoryStream(data);
+            using var codec = SKCodec.Create(stream);
+            if (codec is null || codec.FrameCount <= 0) return null;
+
+            var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
+            using var bitmap = new SKBitmap(info);
+            var result = codec.GetPixels(info, bitmap.GetPixels());
+            if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput)) return null;
+
+            using var image = SKImage.FromBitmap(bitmap);
+            using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+            return encoded?.ToArray();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException)
+        {
+            Logger.Debug(ex, "GIF 首帧转换失败");
+            return null;
+        }
     }
 
     /// <summary>可转成多模态内容直接交给模型的媒体类型（图片、音频）；其他返回 null。</summary>
