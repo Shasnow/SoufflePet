@@ -47,6 +47,8 @@ internal sealed class BrowserWindow : Window
         MinWidth = 480;
         MinHeight = 360;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        // AI 打开网页时窗口在后台弹出：不抢焦点、不激活，用户当前的输入与窗口层级都不被打断
+        ShowActivated = false;
 
         _address = new TextBox
         {
