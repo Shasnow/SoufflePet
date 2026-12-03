@@ -122,7 +122,6 @@ public sealed partial class ChatTools
     private readonly IScheduledTaskService _scheduledTasks;
     private readonly IStatisticsService _statistics;
     private readonly ISubagentService _subagents;
-    private readonly Func<ChatSessionManager> _sessions;
 
     public ChatTools(
         SouffleSettings settings,
@@ -138,8 +137,7 @@ public sealed partial class ChatTools
         ChatFileService files,
         IScheduledTaskService scheduledTasks,
         IStatisticsService statistics,
-        ISubagentService subagents,
-        Func<ChatSessionManager> sessions)
+        ISubagentService subagents)
     {
         _settings = settings;
         _httpClientFactory = httpClientFactory;
@@ -155,7 +153,6 @@ public sealed partial class ChatTools
         _scheduledTasks = scheduledTasks;
         _statistics = statistics;
         _subagents = subagents;
-        _sessions = sessions;
         Tools =
         [
             AIFunctionFactory.Create(
@@ -235,10 +232,6 @@ public sealed partial class ChatTools
                 GetSessionHistory,
                 "get_session_history",
                 "读取指定会话的最近 / 指定日期的对话记录；会话 id 来自 list_sessions"),
-            AIFunctionFactory.Create(
-                SendSessionMessage,
-                "send_session_message",
-                "向另一个本地会话发送一条用户消息，目标会话会像收到用户输入一样开始回复"),
             AIFunctionFactory.Create(
                 GetPlatformMessages,
                 "get_platform_messages",

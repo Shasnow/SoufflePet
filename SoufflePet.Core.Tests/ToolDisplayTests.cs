@@ -111,7 +111,7 @@ public sealed class ToolDisplayTests
         // 只读取工具声明，构造过程不会调用任何服务，因此依赖全部传 null
         var tools = new ChatTools(
             null!, null!, null!, null!, null!, null!, null!,
-            null!, null!, null!, null!, null!, null!, null!, null!);
+            null!, null!, null!, null!, null!, null!, null!);
 
         // 防止列表本身是空的导致断言变成空转
         Assert.True(tools.BuiltInToolNames.Count >= 30);

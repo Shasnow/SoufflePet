@@ -8,14 +8,11 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace SoufflePet.Core.Services.Tools;
 
 /// <summary>
-/// 会话工具：列出本地会话、读取指定会话的历史，以及把用户消息投递到另一个会话。
-/// 目标会话收到消息后会像收到用户输入一样开始自己的回复，当前会话不等待它完成。
+/// 会话工具：列出本地会话，以及读取指定会话的历史记录。
 /// </summary>
 public sealed partial class ChatTools
 {
@@ -108,52 +105,6 @@ public sealed partial class ChatTools
         }
 
         return builder.ToString();
-    }
-
-    private async Task<string> SendSessionMessage(
-        [Description("目标会话 id；先用 list_sessions 获取")]
-        string sessionId,
-        [Description("要发送给目标会话的消息正文")]
-        string message,
-        CancellationToken cancellationToken = default)
-    {
-        var id = (sessionId ?? string.Empty).Trim();
-        if (id.Length == 0)
-            return "请提供目标会话 id；先用 list_sessions 查看会话列表。";
-
-        var text = (message ?? string.Empty).Trim();
-        if (text.Length == 0) return "消息内容不能为空。";
-
-        if (string.Equals(id, CurrentSessionId(), StringComparison.OrdinalIgnoreCase))
-            return "不能给当前会话发消息：你已经在当前会话里，直接回复即可。";
-
-        var manager = _sessions();
-        var record = manager.Sessions.FirstOrDefault(item =>
-            string.Equals(item.Id, id, StringComparison.OrdinalIgnoreCase));
-        if (record is null)
-            return $"没有找到会话「{id}」；可以先用 list_sessions 查看会话列表。";
-
-        if (!string.IsNullOrEmpty(record.ParentSessionId))
-            return "这是子代理会话：请用 send_message 继续给子代理派活，而不是直接发用户消息。";
-
-        try
-        {
-            var session = await manager.ResolveAsync(record.Id, cancellationToken).ConfigureAwait(false);
-            await session.SendAsync(text, null, cancellationToken).ConfigureAwait(false);
-            return $"已把消息发送到会话「{record.Title}」（id={record.Id}），回复会显示在那个会话里。";
-        }
-        catch (ChatSessionException ex) when (ex.Code == "conflict")
-        {
-            return $"会话「{record.Title}」正在生成回复或压缩上下文，请稍后再发。";
-        }
-        catch (ChatSessionException ex)
-        {
-            return $"向会话「{record.Title}」发送失败：{ex.Message}";
-        }
-        catch (Exception ex)
-        {
-            return $"向会话「{record.Title}」发送失败：{ex.Message}";
-        }
     }
 
     /// <summary>读取会话索引；失败时返回可读错误，交给工具原样回传。</summary>
