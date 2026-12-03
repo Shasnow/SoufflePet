@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-import { FolderOpen, RefreshCw, Search } from 'lucide-react'
+import { FolderOpen, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { invoke } from '@/bridge/client'
 import type { SkillDto } from '@/bridge/contracts'
@@ -19,6 +19,8 @@ export function SkillsSettings() {
   const [data, setData] = useState<SkillsListPayload | null>(null)
   const [query, setQuery] = useState('')
   const [detail, setDetail] = useState<SkillDto | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<SkillDto | null>(null)
+  const [removing, setRemoving] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -65,6 +67,23 @@ export function SkillsSettings() {
       await invoke('settings.skills.openFolder', { path })
     } catch (folderError) {
       pushToast({ level: 'error', text: `打开目录失败：${errorMessage(folderError)}` })
+    }
+  }
+
+  const remove = async () => {
+    if (!pendingDelete) return
+    const target = pendingDelete
+    setRemoving(true)
+    try {
+      await invoke('settings.skills.delete', { name: target.name })
+      setPendingDelete(null)
+      if (detail?.name === target.name) setDetail(null)
+      await load()
+      pushToast({ level: 'success', text: `已删除技能「${target.name}」` })
+    } catch (deleteError) {
+      setError(`删除技能失败：${errorMessage(deleteError)}`)
+    } finally {
+      setRemoving(false)
     }
   }
 
@@ -143,6 +162,15 @@ export function SkillsSettings() {
                   onChange={(enabled) => void setEnabled(skill, enabled)}
                   label={skill.enabled ? '已启用' : '已停用'}
                 />
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={`删除技能 ${skill.name}`}
+                  title="删除技能"
+                  onClick={() => setPendingDelete(skill)}
+                >
+                  <Trash2 size={14} />
+                </button>
               </div>
             ))}
           </div>
@@ -171,8 +199,37 @@ export function SkillsSettings() {
           >
             <FolderOpen size={13} /> 打开文件所在目录
           </button>
+          <button
+            type="button"
+            className="btn btn-danger"
+            onClick={() => {
+              if (!detail) return
+              setPendingDelete(detail)
+              setDetail(null)
+            }}
+          >
+            <Trash2 size={13} /> 删除
+          </button>
           <button type="button" className="btn btn-primary" onClick={() => setDetail(null)}>
             关闭
+          </button>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={pendingDelete !== null}
+        onOpenChange={(openDialog) => {
+          if (!openDialog) setPendingDelete(null)
+        }}
+        title="删除技能"
+        description={`「${pendingDelete?.name ?? ''}」的文件或整个技能目录将被永久删除，无法恢复。`}
+      >
+        <div className="dialog-actions">
+          <button type="button" className="btn btn-ghost" disabled={removing} onClick={() => setPendingDelete(null)}>
+            取消
+          </button>
+          <button type="button" className="btn btn-danger" disabled={removing} onClick={() => void remove()}>
+            删除
           </button>
         </div>
       </Dialog>

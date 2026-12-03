@@ -1754,6 +1754,16 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
             response(id, skill ? { ...skill, content: `# ${skill.name}\n\n${skill.description}` } : null)
             return
           }
+          case 'settings.skills.delete': {
+            const index = skills.findIndex((item) => item.name === payload.name)
+            if (index < 0) {
+              fail(id, 'not_found', '技能不存在')
+              return
+            }
+            skills.splice(index, 1)
+            response(id, null)
+            return
+          }
           case 'settings.plugins.list': {
             response(id, {
               plugins,

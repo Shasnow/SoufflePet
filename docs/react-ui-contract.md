@@ -326,6 +326,7 @@ interface AppSnapshotDto {
 | `settings.skills.setEnabled` | `{name,enabled}` | `SkillDto` |
 | `settings.skills.openFolder` | `{path}` | `null` |
 | `settings.skills.detail` | `{name}` | `SkillDto`（含 `content`） |
+| `settings.skills.delete` | `{name}` | `null`（仅允许删除扫描目录内的技能） |
 | `settings.plugins.list` | `{}` | `{plugins:PluginDto[],installDir:string}` |
 | `settings.plugins.setEnabled` | `{id,enabled}` | `PluginDto` |
 | `settings.plugins.getConfigSchema` | `{id}` | `{fields:ConfigFieldDto[],config:object}` |

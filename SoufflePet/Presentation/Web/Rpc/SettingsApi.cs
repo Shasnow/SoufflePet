@@ -67,6 +67,7 @@ public sealed class SettingsApi(
                 "settings.skills.setEnabled" => SkillsSetEnabled(parameters),
                 "settings.skills.openFolder" => SkillsOpenFolder(RequireString(parameters, "path")),
                 "settings.skills.detail" => SkillsDetail(RequireString(parameters, "name")),
+                "settings.skills.delete" => SkillsDelete(RequireString(parameters, "name")),
 
                 "settings.plugins.list" => PluginsList(),
                 "settings.plugins.setEnabled" => await PluginsSetEnabledAsync(parameters, cancellationToken),
@@ -499,6 +500,28 @@ public sealed class SettingsApi(
             string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase))
             ?? throw new BridgeRpcException("not_found", "技能不存在");
         return MapSkill(skill) with { Content = skills.ReadContent(skill) };
+    }
+
+    /// <summary>删除技能：只允许扫描目录内的技能，删除失败时把服务层原因透传给界面。</summary>
+    private object? SkillsDelete(string name)
+    {
+        var skill = skills.Discover().FirstOrDefault(item =>
+            string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase))
+            ?? throw new BridgeRpcException("not_found", "技能不存在");
+
+        var result = skills.Uninstall(skill);
+        if (!result.Success) throw new BridgeRpcException("io_error", result.Message);
+
+        // 技能已不存在，停用列表里的同名记录一并清掉
+        if (settings.DisabledSkills.Any(item => string.Equals(item, skill.Name, StringComparison.OrdinalIgnoreCase)))
+        {
+            settings.DisabledSkills = settings.DisabledSkills
+                .Where(item => !string.Equals(item, skill.Name, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            settings.Save();
+        }
+
+        return null;
     }
 
     private SkillDto MapSkill(SkillInfo skill) => new(
