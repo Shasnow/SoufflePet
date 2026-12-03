@@ -342,6 +342,7 @@ interface AppSnapshotDto {
 | `settings.models.list` | `{}` | `{models:Live2DModelDto[],activeIndex:number}` |
 | `settings.models.importFolder` | `{}`（宿主开目录选择器） | `{models:Live2DModelDto[],message:string}` |
 | `settings.models.importArchive` | `{}`（宿主开文件选择器） | `{models:Live2DModelDto[],message:string}` |
+| `settings.models.update` | `{index,watermarkPartId,gameExpression,musicExpression}` | `{models:Live2DModelDto[],activeIndex:number,message:string}` |
 | `settings.models.remove` | `{index}` | `{models:Live2DModelDto[],activeIndex:number}` |
 | `settings.models.setActive` | `{index}` | `null`（触发桌宠重载） |
 | `settings.models.validate` | `{index}` | `{ok:boolean,message:string}` |

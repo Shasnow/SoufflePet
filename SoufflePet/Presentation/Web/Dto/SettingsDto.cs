@@ -124,5 +124,6 @@ public sealed record Live2DModelDto(
     bool Active,
     string? GameExpression,
     string? MusicExpression,
+    string? WatermarkPartId,
     bool Valid,
     string? Error);

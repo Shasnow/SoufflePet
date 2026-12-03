@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -62,7 +63,7 @@ public sealed class Live2DModelService(SouffleSettings settings) : ILive2DModelS
 
         try
         {
-            using var archive = ZipFile.OpenRead(archivePath);
+            using var archive = OpenArchive(archivePath);
             var entries = archive.Entries
                 .Where(e => !string.IsNullOrEmpty(e.Name) && !IsJunk(e.FullName))
                 .ToList();
@@ -280,6 +281,42 @@ public sealed class Live2DModelService(SouffleSettings settings) : ILive2DModelS
         Path.GetRelativePath(root, file).Replace('\\', '/');
 
     private static string Normalize(string path) => path.Replace('\\', '/');
+
+    /// <summary>旧版 Windows 压缩工具常用 GBK 写文件名且不置 UTF-8 标记，.NET 会按 UTF-8 解出替换字符。</summary>
+    private static readonly Lazy<Encoding> GbkEncoding = new(() =>
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        return Encoding.GetEncoding(936);
+    });
+
+    /// <summary>
+    /// 打开压缩包：先按 UTF-8 读取；文件名出现替换字符说明是旧编码，改用 GBK 重新打开。
+    /// </summary>
+    internal static ZipArchive OpenArchive(string path)
+    {
+        var archive = OpenZip(path, entryNameEncoding: null);
+        if (!archive.Entries.Any(entry => entry.FullName.Contains('\uFFFD'))) return archive;
+
+        archive.Dispose();
+        Logger.Debug("zip entry names are not UTF-8, reopening with GBK: {Archive}", path);
+        return OpenZip(path, GbkEncoding.Value);
+    }
+
+    private static ZipArchive OpenZip(string path, Encoding? entryNameEncoding)
+    {
+        var stream = File.OpenRead(path);
+        try
+        {
+            return new ZipArchive(stream, ZipArchiveMode.Read,
+                leaveOpen: false, entryNameEncoding: entryNameEncoding);
+        }
+        catch
+        {
+            // 构造函数抛异常时 ZipArchive 不会接管流的释放
+            stream.Dispose();
+            throw;
+        }
+    }
 
     /// <summary>压缩包里的系统垃圾（__MACOSX、.DS_Store 等）不参与导入。</summary>
     private static bool IsJunk(string path) =>

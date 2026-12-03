@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-import { CheckCircle2, FileArchive, FolderOpen, RefreshCw, Trash2 } from 'lucide-react'
+import { CheckCircle2, ChevronDown, ChevronRight, FileArchive, FolderOpen, RefreshCw, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { invoke } from '@/bridge/client'
 import type { Live2DModelDto } from '@/bridge/contracts'
@@ -14,11 +14,20 @@ interface ModelsListPayload {
   activeIndex: number
 }
 
+interface ModelDraft {
+  index: number
+  watermarkPartId: string
+  gameExpression: string
+  musicExpression: string
+}
+
 export function ModelsSettings() {
   const pushToast = useToastStore((state) => state.push)
   const [data, setData] = useState<ModelsListPayload | null>(null)
   const [busy, setBusy] = useState(false)
   const [removing, setRemoving] = useState<number | null>(null)
+  const [editing, setEditing] = useState<ModelDraft | null>(null)
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
@@ -41,6 +50,7 @@ export function ModelsSettings() {
         folder ? 'settings.models.importFolder' : 'settings.models.importArchive',
       )
       pushToast({ level: 'success', text: result.message })
+      setEditing(null)
       await load()
     } catch (importError) {
       setError(`导入失败：${errorMessage(importError)}`)
@@ -56,6 +66,8 @@ export function ModelsSettings() {
       const result = await invoke<ModelsListPayload>('settings.models.remove', { index: removing })
       setData(result)
       setRemoving(null)
+      setEditing(null)
+      setError(null)
       pushToast({ level: 'success', text: '已移除模型' })
     } catch (removeError) {
       setError(`移除失败：${errorMessage(removeError)}`)
@@ -80,6 +92,40 @@ export function ModelsSettings() {
       pushToast({ level: result.ok ? 'success' : 'error', text: result.message })
     } catch (validateError) {
       setError(`校验失败：${errorMessage(validateError)}`)
+    }
+  }
+
+  const toggleAdvanced = (index: number, model: Live2DModelDto) => {
+    setEditing((current) =>
+      current?.index === index
+        ? null
+        : {
+            index,
+            watermarkPartId: model.watermarkPartId ?? '',
+            gameExpression: model.gameExpression ?? '',
+            musicExpression: model.musicExpression ?? '',
+          },
+    )
+  }
+
+  const saveAdvanced = async () => {
+    if (!editing) return
+    setSaving(true)
+    try {
+      const result = await invoke<ModelsListPayload & { message: string }>('settings.models.update', {
+        index: editing.index,
+        watermarkPartId: editing.watermarkPartId,
+        gameExpression: editing.gameExpression,
+        musicExpression: editing.musicExpression,
+      })
+      setData({ models: result.models, activeIndex: result.activeIndex })
+      setEditing(null)
+      setError(null)
+      pushToast({ level: 'success', text: result.message })
+    } catch (saveError) {
+      setError(`保存模型参数失败：${errorMessage(saveError)}`)
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -138,10 +184,69 @@ export function ModelsSettings() {
                   <button type="button" className="btn btn-sm btn-ghost" onClick={() => void validate(index)}>
                     校验
                   </button>
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => toggleAdvanced(index, model)}>
+                    {editing?.index === index ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                    高级设置
+                  </button>
                   <button type="button" className="btn btn-sm btn-danger" onClick={() => setRemoving(index)}>
                     <Trash2 size={13} /> 移除
                   </button>
                 </div>
+
+                {editing?.index === index ? (
+                  <div className="settings-model-advanced">
+                    <div className="settings-form">
+                      <div className="field">
+                        <label className="field-label" htmlFor={`model-watermark-${index}`}>水印部件 Id</label>
+                        <input
+                          id={`model-watermark-${index}`}
+                          className="input"
+                          value={editing.watermarkPartId}
+                          placeholder="留空表示不处理水印"
+                          onChange={(event) =>
+                            setEditing({ ...editing, watermarkPartId: event.target.value })
+                          }
+                        />
+                        <span className="field-hint">模型加载时把该部件的透明度压到 0；须与 cdi3.json 里的 Id 一致。</span>
+                      </div>
+                      <div className="settings-grid-2">
+                        <div className="field">
+                          <label className="field-label" htmlFor={`model-game-${index}`}>游戏表情</label>
+                          <input
+                            id={`model-game-${index}`}
+                            className="input"
+                            value={editing.gameExpression}
+                            placeholder="留空表示不切换"
+                            onChange={(event) =>
+                              setEditing({ ...editing, gameExpression: event.target.value })
+                            }
+                          />
+                        </div>
+                        <div className="field">
+                          <label className="field-label" htmlFor={`model-music-${index}`}>音乐表情</label>
+                          <input
+                            id={`model-music-${index}`}
+                            className="input"
+                            value={editing.musicExpression}
+                            placeholder="留空表示不切换"
+                            onChange={(event) =>
+                              setEditing({ ...editing, musicExpression: event.target.value })
+                            }
+                          />
+                        </div>
+                      </div>
+                      <span className="field-hint">表情名须是该模型 model3.json 里已登记的名字，留空表示不切换。</span>
+                    </div>
+                    <div className="settings-card-actions">
+                      <button type="button" className="btn btn-sm btn-ghost" disabled={saving} onClick={() => setEditing(null)}>
+                        取消
+                      </button>
+                      <button type="button" className="btn btn-sm btn-primary" disabled={saving} onClick={() => void saveAdvanced()}>
+                        保存参数
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
               </div>
             ))}
           </div>

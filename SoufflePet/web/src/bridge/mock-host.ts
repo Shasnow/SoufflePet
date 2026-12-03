@@ -465,6 +465,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
       active: true,
       gameExpression: 'game',
       musicExpression: 'music',
+      watermarkPartId: 'PartWatermark',
       valid: true,
     },
     {
@@ -1889,6 +1890,23 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
           }
           case 'settings.models.validate': {
             response(id, { ok: true, message: '模型文件完整' })
+            return
+          }
+          case 'settings.models.update': {
+            const index = Number(payload.index ?? -1)
+            const model = live2dModels[index]
+            if (!model) {
+              fail(id, 'not_found', '模型不存在')
+              return
+            }
+            if (typeof payload.watermarkPartId === 'string') model.watermarkPartId = payload.watermarkPartId
+            if (typeof payload.gameExpression === 'string') model.gameExpression = payload.gameExpression
+            if (typeof payload.musicExpression === 'string') model.musicExpression = payload.musicExpression
+            response(id, {
+              models: live2dModels,
+              activeIndex: live2dModels.findIndex((item) => item.active),
+              message: `已保存「${model.name}」的模型参数`,
+            })
             return
           }
           case 'nav.goto': {

@@ -354,6 +354,7 @@ export interface Live2DModelDto {
   active: boolean
   gameExpression?: string
   musicExpression?: string
+  watermarkPartId?: string
   valid: boolean
   error?: string
 }

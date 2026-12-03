@@ -3740,6 +3740,17 @@ body.is-resizing-sidebar .sidebar {
   font-weight: 650;
 }
 
+.settings-model-advanced {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+
+.settings-model-advanced .settings-form {
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
 .settings-mode-group {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

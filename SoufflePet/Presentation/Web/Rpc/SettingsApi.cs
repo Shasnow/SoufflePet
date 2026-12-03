@@ -89,6 +89,7 @@ public sealed class SettingsApi(
                 "settings.models.remove" => ModelsRemove(GetInt(parameters, "index")),
                 "settings.models.setActive" => ModelsSetActive(GetInt(parameters, "index")),
                 "settings.models.validate" => ModelsValidate(GetInt(parameters, "index")),
+                "settings.models.update" => ModelsUpdate(parameters),
 
                 "settings.appearance.get" => theme.GetTheme(),
                 "settings.appearance.setAccent" => theme.SetAccent(RequireString(parameters, "accent")),
@@ -939,6 +940,35 @@ public sealed class SettingsApi(
         return new { ok = result.Success, message = result.Message };
     }
 
+    /// <summary>编辑模型的高级参数；保存前校验模型仍然有效，失败时回滚内存修改。</summary>
+    private object ModelsUpdate(JsonElement parameters)
+    {
+        var model = ModelAt(GetInt(parameters, "index"));
+        var watermark = GetString(parameters, "watermarkPartId")?.Trim();
+        var game = GetString(parameters, "gameExpression")?.Trim();
+        var music = GetString(parameters, "musicExpression")?.Trim();
+
+        var previous = (model.WatermarkPartId, model.GameExpression, model.MusicExpression);
+        if (watermark is not null) model.WatermarkPartId = watermark;
+        if (game is not null) model.GameExpression = game;
+        if (music is not null) model.MusicExpression = music;
+
+        var result = models.Update(model);
+        if (!result.Success)
+        {
+            (model.WatermarkPartId, model.GameExpression, model.MusicExpression) = previous;
+            throw new BridgeRpcException("invalid_argument", result.Message);
+        }
+
+        settings.Save();
+        return new
+        {
+            models = ModelsListModels(),
+            activeIndex = settings.ActiveLive2DModelIndex,
+            message = $"已保存「{model.Name}」的模型参数",
+        };
+    }
+
     private Live2DModelConfig ModelAt(int index)
     {
         if (index < 0 || index >= settings.Live2DModels.Count)
@@ -958,6 +988,7 @@ public sealed class SettingsApi(
             index == settings.ActiveLive2DModelIndex,
             model.GameExpression,
             model.MusicExpression,
+            model.WatermarkPartId,
             result.Success,
             result.Success ? null : result.Message);
     }
