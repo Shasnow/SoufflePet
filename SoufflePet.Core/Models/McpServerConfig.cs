@@ -19,6 +19,17 @@ public enum McpTransportType
     Http,
 }
 
+/// <summary>HTTP 服务器的认证方式（JSON 中以字符串读写）。</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum McpAuthType
+{
+    /// <summary>不加认证，或只用 <see cref="McpServerConfig.Headers" /> 里的静态请求头（如 Bearer API Token）。</summary>
+    None,
+
+    /// <summary>OAuth 2.1 授权码 + PKCE。首次连接时打开浏览器授权，token 落盘后自动复用与刷新。</summary>
+    OAuth,
+}
+
 /// <summary>
 /// 一个 MCP 服务器的配置。配置单独存放在家目录的 <c>.souffle/mcp.json</c>（见 IMcpConfigStore），
 /// 启用的服务器会在首次对话时连接，其工具以「服务器名__工具名」暴露给模型。
@@ -60,6 +71,18 @@ public partial class McpServerConfig : ObservableObject
     [ObservableProperty]
     [Description("Http：附加请求头，例如 {\"Authorization\": \"Bearer ...\"}")]
     public partial Dictionary<string, string> Headers { get; set; } = [];
+
+    [ObservableProperty]
+    [Description("Http：认证方式。None=静态请求头或无认证；OAuth=授权码 + PKCE，首次连接浏览器授权，token 自动复用刷新")]
+    public partial McpAuthType Auth { get; set; } = McpAuthType.None;
+
+    [ObservableProperty]
+    [Description("Http + OAuth：客户端 id，留空则由服务端动态注册")]
+    public partial string OAuthClientId { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    [Description("Http + OAuth：申请的 scope，空格分隔，例如 user:read account:read；留空则按服务端下发的 scope")]
+    public partial string OAuthScopes { get; set; } = string.Empty;
 
     [ObservableProperty]
     [Description("连接与列出工具的超时时间（秒）")]

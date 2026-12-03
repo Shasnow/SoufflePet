@@ -416,6 +416,11 @@ public sealed class SettingsApi(
         Environment = new Dictionary<string, string>(dto.Environment),
         Url = dto.Url.Trim(),
         Headers = new Dictionary<string, string>(dto.Headers),
+        Auth = string.Equals(dto.Auth, "oauth", StringComparison.OrdinalIgnoreCase)
+            ? McpAuthType.OAuth
+            : McpAuthType.None,
+        OAuthClientId = (dto.OAuthClientId ?? string.Empty).Trim(),
+        OAuthScopes = (dto.OAuthScopes ?? string.Empty).Trim(),
         TimeoutSeconds = dto.TimeoutSeconds,
     };
 
@@ -428,6 +433,8 @@ public sealed class SettingsApi(
             throw new BridgeRpcException("invalid_argument", "Stdio 服务器需要填写启动命令");
         if (server.Transport == McpTransportType.Http && !IsHttpUrl(server.Url))
             throw new BridgeRpcException("invalid_argument", "Http 服务器需要填写合法的 http/https 地址");
+        if (server.Auth == McpAuthType.OAuth && server.Transport != McpTransportType.Http)
+            throw new BridgeRpcException("invalid_argument", "OAuth 认证仅支持 Http 服务器");
     }
 
     private static McpServerDto MapMcp(McpServerConfig server) => new(
@@ -440,7 +447,10 @@ public sealed class SettingsApi(
         new Dictionary<string, string>(server.Environment),
         server.Url,
         new Dictionary<string, string>(server.Headers),
-        server.TimeoutSeconds);
+        server.TimeoutSeconds,
+        server.Auth == McpAuthType.OAuth ? "oauth" : "none",
+        server.OAuthClientId,
+        server.OAuthScopes);
 
     // ===== 技能 =====
 

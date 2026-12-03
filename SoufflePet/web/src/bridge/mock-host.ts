@@ -345,6 +345,9 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
       url: '',
       headers: {},
       timeoutSeconds: 30,
+      auth: 'none',
+      oauthClientId: '',
+      oauthScopes: '',
     },
   ]
 

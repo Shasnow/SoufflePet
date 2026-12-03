@@ -134,13 +134,14 @@
 | 用户插件 | `~/.souffle/plugins/<id>/` | 否（固定家目录） |
 | 技能安装 | `~/.souffle/skills/` | 否（固定家目录） |
 | MCP 配置 | `~/.souffle/mcp.json` | 否（固定家目录） |
+| MCP OAuth token | `~/.souffle/mcp-oauth/<server>.json` | 否（固定家目录） |
 
 所有路径统一由 `SoufflePaths` 提供，禁止在业务代码中再次拼接 `~/.souffle`。
 
 ## 5. 扩展点
 
 - **插件**：`PluginBase` + `plugin.json`；工具、正文后处理、`IMessagePlatform` 三种扩展形态。
-- **MCP**：`~/.souffle/mcp.json` 配置服务器，`McpToolService` 合并工具。
+- **MCP**：`~/.souffle/mcp.json` 配置服务器，`McpToolService` 合并工具；远程服务器支持静态请求头或 OAuth 2.1（授权码 + PKCE），首次连接开浏览器授权，token 落盘到 `~/.souffle/mcp-oauth/` 并自动刷新。
 - **技能**：`skills/<name>/SKILL.md`，按需读取，不常驻系统提示词。
 - **子代理**：`ISubagentService` 创建独立会话，通过 `wait_agent` 回收结果。
 

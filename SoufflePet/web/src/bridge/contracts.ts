@@ -256,6 +256,12 @@ export interface McpServerDto {
   url: string
   headers: Record<string, string>
   timeoutSeconds: number
+  /** 认证方式：none=静态请求头/无认证，oauth=授权码 + PKCE（仅 http）。 */
+  auth: 'none' | 'oauth'
+  /** OAuth 客户端 id，留空则服务端动态注册。 */
+  oauthClientId: string
+  /** OAuth scope，空格分隔，留空按服务端下发。 */
+  oauthScopes: string
   /** 可选：重命名服务器时的旧名称（仅 save 入参）。 */
   previousName?: string
 }

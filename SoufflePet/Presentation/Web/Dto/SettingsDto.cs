@@ -48,6 +48,9 @@ public sealed record McpServerDto(
     string Url,
     Dictionary<string, string> Headers,
     int TimeoutSeconds,
+    string Auth = "none",
+    string OAuthClientId = "",
+    string OAuthScopes = "",
     string? PreviousName = null);
 
 public sealed record McpToolDto(string Name, string Description);

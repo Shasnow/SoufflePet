@@ -153,24 +153,37 @@ public sealed class McpConfigStore : IMcpConfigStore
         }
     }
 
-    private McpServerConfig ToConfig(string name, McpServerEntry entry) => new()
+    private McpServerConfig ToConfig(string name, McpServerEntry entry)
     {
-        Name = name,
-        Enabled = entry.Enabled ?? true,
-        Transport = ResolveTransport(entry),
-        Command = entry.Command?.Trim() ?? string.Empty,
-        Arguments = entry.Args is null ? [] : [.. entry.Args.Where(arg => !string.IsNullOrWhiteSpace(arg))],
-        WorkingDirectory = entry.Cwd?.Trim() ?? string.Empty,
-        Environment = ToMap(name, "env", entry.Env),
-        Url = entry.Url?.Trim() ?? string.Empty,
-        Headers = ToMap(name, "headers", entry.Headers),
-        TimeoutSeconds = entry.Timeout is > 0 and <= 600 ? entry.Timeout.Value : DefaultTimeoutSeconds,
-    };
+        var transport = ResolveTransport(entry);
+        // OAuth 只对 Http 有意义：手工编辑出的 stdio + auth:oauth 按无认证处理，避免 UI 无法修正
+        var oauth = transport == McpTransportType.Http && ResolveAuth(entry.Auth) == McpAuthType.OAuth;
+        return new McpServerConfig
+        {
+            Name = name,
+            Enabled = entry.Enabled ?? true,
+            Transport = transport,
+            Command = entry.Command?.Trim() ?? string.Empty,
+            Arguments = entry.Args is null ? [] : [.. entry.Args.Where(arg => !string.IsNullOrWhiteSpace(arg))],
+            WorkingDirectory = entry.Cwd?.Trim() ?? string.Empty,
+            Environment = ToMap(name, "env", entry.Env),
+            Url = entry.Url?.Trim() ?? string.Empty,
+            Headers = ToMap(name, "headers", entry.Headers),
+            Auth = oauth ? McpAuthType.OAuth : McpAuthType.None,
+            OAuthClientId = oauth ? entry.OAuth?.ClientId?.Trim() ?? string.Empty : string.Empty,
+            OAuthScopes = oauth ? entry.OAuth?.Scopes?.Trim() ?? string.Empty : string.Empty,
+            TimeoutSeconds = entry.Timeout is > 0 and <= 600 ? entry.Timeout.Value : DefaultTimeoutSeconds,
+        };
+    }
 
     private static McpServerEntry ToEntry(
         McpServerConfig server, Dictionary<string, McpServerEntry>? previousEntries)
     {
         var stdio = server.Transport == McpTransportType.Stdio;
+        var oauth = !stdio && server.Auth == McpAuthType.OAuth;
+        var previous = FindPrevious(previousEntries, server.Name);
+        var clientId = server.OAuthClientId.Trim();
+        var scopes = server.OAuthScopes.Trim();
         return new McpServerEntry
         {
             Type = stdio ? "stdio" : "http",
@@ -180,10 +193,20 @@ public sealed class McpConfigStore : IMcpConfigStore
             Env = stdio && server.Environment.Count > 0 ? ToElements(server.Environment) : null,
             Url = stdio ? null : server.Url.Trim(),
             Headers = !stdio && server.Headers.Count > 0 ? ToElements(server.Headers) : null,
+            Auth = oauth ? "oauth" : null,
+            // 只有存在客户端 id / scope / 未知键时才写 oauth 子对象，仅 auth:"oauth" 表示用动态注册
+            OAuth = oauth && (clientId.Length > 0 || scopes.Length > 0 || previous?.OAuth?.Extra is { Count: > 0 })
+                ? new McpOAuthEntry
+                {
+                    ClientId = clientId.Length > 0 ? clientId : null,
+                    Scopes = scopes.Length > 0 ? scopes : null,
+                    Extra = previous?.OAuth?.Extra,
+                }
+                : null,
             // 默认启用：省略 enabled，保持文件干净且与其它客户端的配置一致
             Enabled = server.Enabled ? null : false,
             Timeout = server.TimeoutSeconds == DefaultTimeoutSeconds ? null : server.TimeoutSeconds,
-            Extra = FindPrevious(previousEntries, server.Name)?.Extra,
+            Extra = previous?.Extra,
         };
     }
 
@@ -200,6 +223,14 @@ public sealed class McpConfigStore : IMcpConfigStore
             _ => string.IsNullOrWhiteSpace(entry.Command) && !string.IsNullOrWhiteSpace(entry.Url)
                 ? McpTransportType.Http
                 : McpTransportType.Stdio,
+        };
+
+    /// <summary>auth 缺省或无法识别时按无认证处理，兼容各种写法。</summary>
+    private static McpAuthType ResolveAuth(string? auth) =>
+        auth?.Trim().ToLowerInvariant() switch
+        {
+            "oauth" or "oauth2" or "oauth2.1" => McpAuthType.OAuth,
+            _ => McpAuthType.None,
         };
 
     /// <summary>
@@ -284,11 +315,30 @@ public sealed class McpConfigStore : IMcpConfigStore
         [JsonPropertyName("headers")]
         public Dictionary<string, JsonElement>? Headers { get; set; }
 
+        [JsonPropertyName("auth")]
+        public string? Auth { get; set; }
+
+        [JsonPropertyName("oauth")]
+        public McpOAuthEntry? OAuth { get; set; }
+
         [JsonPropertyName("enabled")]
         public bool? Enabled { get; set; }
 
         [JsonPropertyName("timeout")]
         public int? Timeout { get; set; }
+
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? Extra { get; set; }
+    }
+
+    /// <summary>OAuth 客户端参数（本应用的扩展键，其它客户端不认识时原样保留）。</summary>
+    private sealed class McpOAuthEntry
+    {
+        [JsonPropertyName("clientId")]
+        public string? ClientId { get; set; }
+
+        [JsonPropertyName("scopes")]
+        public string? Scopes { get; set; }
 
         [JsonExtensionData]
         public Dictionary<string, JsonElement>? Extra { get; set; }

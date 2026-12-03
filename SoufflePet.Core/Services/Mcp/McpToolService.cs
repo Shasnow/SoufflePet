@@ -9,6 +9,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.AI;
+using ModelContextProtocol.Authentication;
 using ModelContextProtocol.Client;
 using Serilog;
 
@@ -114,15 +115,24 @@ public sealed class McpToolService(IMcpConfigStore configStore) : IMcpToolServic
             throw new InvalidOperationException("配置不完整，请先填写启动命令或服务地址");
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(Math.Max(1, server.TimeoutSeconds)));
+        timeout.CancelAfter(ConnectTimeout(server));
 
-        await using var client = await McpClient.CreateAsync(
-                CreateTransport(server), cancellationToken: timeout.Token)
-            .ConfigureAwait(false);
-        var tools = await client.ListToolsAsync(cancellationToken: timeout.Token).ConfigureAwait(false);
+        IDisposable? oauthCallback = null;
+        try
+        {
+            await using var client = await McpClient.CreateAsync(
+                    CreateTransport(server, out oauthCallback), cancellationToken: timeout.Token)
+                .ConfigureAwait(false);
+            var tools = await client.ListToolsAsync(cancellationToken: timeout.Token).ConfigureAwait(false);
 
-        Logger.Debug("MCP server {Server} probed tools={Tools}", server.Name, tools.Count);
-        return [.. tools.Select(tool => new McpToolInfo(tool.Name, tool.Description))];
+            Logger.Debug("MCP server {Server} probed tools={Tools}", server.Name, tools.Count);
+            return [.. tools.Select(tool => new McpToolInfo(tool.Name, tool.Description))];
+        }
+        finally
+        {
+            // 连接（含可能的交互授权）已结束，释放回调端口
+            oauthCallback?.Dispose();
+        }
     }
 
     private async Task<IReadOnlyList<AITool>> ConnectAsync(CancellationToken cancellationToken)
@@ -149,12 +159,14 @@ public sealed class McpToolService(IMcpConfigStore configStore) : IMcpToolServic
     {
         McpClient? client = null;
         IClientTransport? transport = null;
+        IDisposable? oauthCallback = null;
+        var connectTimeout = ConnectTimeout(server);
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(Math.Max(1, server.TimeoutSeconds)));
+            timeout.CancelAfter(connectTimeout);
 
-            transport = CreateTransport(server);
+            transport = CreateTransport(server, out oauthCallback);
             client = await McpClient.CreateAsync(transport, cancellationToken: timeout.Token).ConfigureAwait(false);
             var serverTools = await client.ListToolsAsync(cancellationToken: timeout.Token).ConfigureAwait(false);
 
@@ -174,7 +186,8 @@ public sealed class McpToolService(IMcpConfigStore configStore) : IMcpToolServic
         }
         catch (OperationCanceledException ex)
         {
-            Logger.Warning(ex, "MCP server {Server} timed out after {Seconds}s", server.Name, server.TimeoutSeconds);
+            Logger.Warning(ex, "MCP server {Server} timed out after {Seconds}s", server.Name,
+                (int)connectTimeout.TotalSeconds);
         }
         catch (Exception ex)
         {
@@ -182,6 +195,7 @@ public sealed class McpToolService(IMcpConfigStore configStore) : IMcpToolServic
         }
         finally
         {
+            oauthCallback?.Dispose();
             if (client is not null) await DisposeQuietlyAsync(client).ConfigureAwait(false);
             else if (transport is IAsyncDisposable disposable) await DisposeQuietlyAsync(disposable).ConfigureAwait(false);
         }
@@ -194,16 +208,22 @@ public sealed class McpToolService(IMcpConfigStore configStore) : IMcpToolServic
               && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
             : !string.IsNullOrWhiteSpace(server.Command);
 
-    private static IClientTransport CreateTransport(McpServerConfig server) =>
-        server.Transport == McpTransportType.Http
-            ? new HttpClientTransport(new HttpClientTransportOptions
-            {
-                Endpoint = new Uri(server.Url.Trim()),
-                Name = server.Name,
-                TransportMode = HttpTransportMode.AutoDetect,
-                AdditionalHeaders = server.Headers,
-            })
-            : new StdioClientTransport(new StdioClientTransportOptions
+    /// <summary>
+    /// 连接超时：普通服务器用配置值；OAuth 首次连接要等用户在浏览器授权，
+    /// 至少放宽到回调超时 + 余量，避免默认 30 秒把授权流程掐断。
+    /// </summary>
+    private static TimeSpan ConnectTimeout(McpServerConfig server) =>
+        server.Auth == McpAuthType.OAuth
+            ? TimeSpan.FromSeconds(Math.Max(server.TimeoutSeconds,
+                (int)McpOAuthCallback.Timeout.TotalSeconds + 30))
+            : TimeSpan.FromSeconds(Math.Max(1, server.TimeoutSeconds));
+
+    private static IClientTransport CreateTransport(McpServerConfig server, out IDisposable? oauthCallback)
+    {
+        oauthCallback = null;
+        if (server.Transport != McpTransportType.Http)
+        {
+            return new StdioClientTransport(new StdioClientTransportOptions
             {
                 Name = server.Name,
                 Command = server.Command.Trim(),
@@ -217,6 +237,53 @@ public sealed class McpToolService(IMcpConfigStore configStore) : IMcpToolServic
                 EnvironmentVariables = server.Environment.ToDictionary(kv => kv.Key, kv => (string?)kv.Value),
                 StandardErrorLines = line => Logger.Debug("MCP {Server} stderr: {Line}", server.Name, line),
             });
+        }
+
+        var options = new HttpClientTransportOptions
+        {
+            Endpoint = new Uri(server.Url.Trim()),
+            Name = server.Name,
+            TransportMode = HttpTransportMode.AutoDetect,
+            AdditionalHeaders = server.Headers,
+        };
+        if (server.Auth == McpAuthType.OAuth)
+        {
+            // 先把回调端口绑好，SDK 发出的 redirect_uri 与实际监听一致，避免端口探测竞态
+            var callback = McpOAuthCallback.Create();
+            oauthCallback = callback;
+            options.OAuth = CreateOAuthOptions(server, callback);
+        }
+
+        return new HttpClientTransport(options);
+    }
+
+    /// <summary>
+    /// 组装 OAuth 2.1 客户端参数：优先用配置的 client_id，留空则走 RFC 7591 动态注册；
+    /// token 落盘到 <c>~/.souffle/mcp-oauth</c>，授权时开浏览器并用已绑定的回环端口收回调。
+    /// </summary>
+    private static ClientOAuthOptions CreateOAuthOptions(McpServerConfig server, McpOAuthCallback callback)
+    {
+        var options = new ClientOAuthOptions
+        {
+            RedirectUri = callback.RedirectUri,
+            TokenCache = new McpOAuthTokenCache(server.Name),
+            AuthorizationCallbackHandler = callback.RunAsync,
+            DynamicClientRegistration = new DynamicClientRegistrationOptions
+            {
+                ClientName = "SoufflePet",
+                ApplicationType = "native",
+            },
+        };
+
+        if (!string.IsNullOrWhiteSpace(server.OAuthClientId)) options.ClientId = server.OAuthClientId.Trim();
+        if (!string.IsNullOrWhiteSpace(server.OAuthScopes))
+        {
+            options.Scopes = server.OAuthScopes
+                .Split([' ', ',', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        }
+
+        return options;
+    }
 
     /// <summary>工具名加服务器前缀并做 ASCII 净化（含中文/空格等字符的服务器名或工具名会变成下划线）。</summary>
     private static string UniqueToolName(string serverName, string toolName, HashSet<string> usedNames)

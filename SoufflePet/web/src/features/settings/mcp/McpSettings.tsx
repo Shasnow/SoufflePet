@@ -35,6 +35,9 @@ const EMPTY_SERVER: McpServerDto = {
   url: '',
   headers: {},
   timeoutSeconds: 30,
+  auth: 'none',
+  oauthClientId: '',
+  oauthScopes: '',
 }
 
 function cloneServer(server: McpServerDto): McpServerDto {
@@ -274,9 +277,15 @@ export function McpSettings() {
                       id="mcp-transport"
                       className="select"
                       value={draft.transport}
-                      onChange={(event) =>
-                        setDraft({ ...draft, transport: event.target.value === 'http' ? 'http' : 'stdio' })
-                      }
+                      onChange={(event) => {
+                        const transport = event.target.value === 'http' ? 'http' : 'stdio'
+                        setDraft({
+                          ...draft,
+                          transport,
+                          // OAuth 只对 Http 有意义，切回 Stdio 时重置，避免校验报错
+                          ...(transport === 'stdio' ? { auth: 'none' as const } : {}),
+                        })
+                      }}
                     >
                       <option value="stdio">Stdio</option>
                       <option value="http">Http</option>
@@ -344,6 +353,48 @@ export function McpSettings() {
                         onChange={(event) => setDraft({ ...draft, url: event.target.value })}
                       />
                     </div>
+                    <div className="field">
+                      <label className="field-label" htmlFor="mcp-auth">认证方式</label>
+                      <select
+                        id="mcp-auth"
+                        className="select"
+                        value={draft.auth}
+                        onChange={(event) =>
+                          setDraft({ ...draft, auth: event.target.value === 'oauth' ? 'oauth' : 'none' })
+                        }
+                      >
+                        <option value="none">无 / 静态请求头</option>
+                        <option value="oauth">OAuth 授权（浏览器登录）</option>
+                      </select>
+                    </div>
+                    {draft.auth === 'oauth' ? (
+                      <>
+                        <div className="field">
+                          <label className="field-label" htmlFor="mcp-oauth-client">客户端 ID（可选）</label>
+                          <input
+                            id="mcp-oauth-client"
+                            className="input"
+                            placeholder="留空则由服务端动态注册"
+                            value={draft.oauthClientId}
+                            onChange={(event) => setDraft({ ...draft, oauthClientId: event.target.value })}
+                          />
+                        </div>
+                        <div className="field">
+                          <label className="field-label" htmlFor="mcp-oauth-scopes">Scope（可选，空格分隔）</label>
+                          <input
+                            id="mcp-oauth-scopes"
+                            className="input"
+                            placeholder="user:read account:read"
+                            value={draft.oauthScopes}
+                            onChange={(event) => setDraft({ ...draft, oauthScopes: event.target.value })}
+                          />
+                        </div>
+                        <div className="field-hint">
+                          首次连接会打开浏览器登录；token 存在 ~/.souffle/mcp-oauth，过期自动刷新。OAuth
+                          模式下不要再手填 Authorization 请求头。
+                        </div>
+                      </>
+                    ) : null}
                     <div className="field">
                       <label className="field-label" htmlFor="mcp-headers">请求头（每行 KEY=VALUE）</label>
                       <textarea
