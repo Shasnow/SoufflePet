@@ -1,3 +1,4 @@
+# 编辑器与构建相关文件
 .idea
 .trae
 .workbuddy
@@ -6,21 +7,24 @@
 obj
 bin
 tools
+**/node_modules
+
 # Core 的 Services/Tools 目录会被上面的 tools 误伤（Windows 下大小写不敏感），显式放行
 !SoufflePet.Core/Services/Tools/
 **/wwwroot/*
 !**/wwwroot/index.html
 *.DotSettings.user
 *.Vulkan*
-**/*Test
 Plugins/**/artifacts/
 **/Live2DCubismCore.h
-**/node_modules
+
 # 前端测试目录 src/test 会被上面的 **/*Test 误伤（Windows 下大小写不敏感），显式放行
-!SoufflePet/web/src/test/
 SoufflePet/web/dist/
 SoufflePet/web/coverage/
 SoufflePet/web/test-results/
 SoufflePet/web/playwright-report/
 SoufflePet/web/.vite/
 SoufflePet/web/*.tsbuildinfo
+
+# 本地插件目录
+Plugins/SoufflePet.Plugin.ArkImage

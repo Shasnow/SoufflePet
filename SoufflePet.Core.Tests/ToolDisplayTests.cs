@@ -22,7 +22,6 @@ public sealed class ToolDisplayTests
     [InlineData("set_expression", "{\"name\":\"开心\"}", "切换表情 · 开心")]
     [InlineData("set_expression", "{\"name\":\"\"}", "恢复默认表情")]
     [InlineData("ask_user", "{\"questions\":[{\"question\":\"选哪个\"}]}", "提问 · 选哪个")]
-    [InlineData("browser_open", "{\"url\":\"example.com\"}", "打开网页 · example.com")]
     [InlineData("take_screenshot", "{}", "截图 · 当前显示器")]
     [InlineData("write_file", "{\"path\":\"D:\\\\work\\\\a.txt\"}", "写入 · a.txt")]
     [InlineData("edit_file", "{\"path\":\"D:/work/b.cs\"}", "编辑 · b.cs")]

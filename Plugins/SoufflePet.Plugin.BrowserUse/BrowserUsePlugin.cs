@@ -28,42 +28,25 @@ public sealed class BrowserUsePlugin : PluginBase
     {
         // 正文超长时的完整 Markdown 落在插件数据目录 web-fetch 下
         _fetcher ??= new WebFetcher(Path.Combine(Context.DataDirectory, "web-fetch"));
-        tools.Add(AIFunctionFactory.Create(
-            BrowserOpen,
-            "browser_open",
-            "在浏览器窗口里打开网址"));
-        tools.Add(AIFunctionFactory.Create(
-            BrowserSnapshot,
-            "browser_snapshot",
-            "读取浏览器当前网页的标题、可交互元素和正文"));
-        tools.Add(AIFunctionFactory.Create(
-            BrowserClick,
-            "browser_click",
-            "点击浏览器网页上的某个元素"));
-        tools.Add(AIFunctionFactory.Create(
+        tools.Add(CreateTool(BrowserOpen, "browser_open", "在浏览器窗口里打开网址", "打开网页 · {url}"));
+        tools.Add(CreateTool(
+            BrowserSnapshot, "browser_snapshot", "读取浏览器当前网页的标题、可交互元素和正文", "读取网页"));
+        tools.Add(CreateTool(BrowserClick, "browser_click", "点击浏览器网页上的某个元素", "点击 · {reference}"));
+        tools.Add(CreateTool(
             BrowserType,
             "browser_type",
-            "向浏览器网页的输入框写入文本，可选择先清空原有内容、写入后直接提交所在表单"));
-        tools.Add(AIFunctionFactory.Create(
+            "向浏览器网页的输入框写入文本，可选择先清空原有内容、写入后直接提交所在表单",
+            "输入 · {reference}"));
+        tools.Add(CreateTool(
             BrowserPressKey,
             "browser_press_key",
-            "向浏览器网页派发按键事件，作用于当前焦点元素或指定引用"));
-        tools.Add(AIFunctionFactory.Create(
-            BrowserScroll,
-            "browser_scroll",
-            "滚动浏览器网页或其中某个元素"));
-        tools.Add(AIFunctionFactory.Create(
-            BrowserBack,
-            "browser_back",
-            "浏览器返回上一页"));
-        tools.Add(AIFunctionFactory.Create(
-            BrowserClose,
-            "browser_close",
-            "关闭浏览器窗口并释放内存"));
-        tools.Add(AIFunctionFactory.Create(
-            BrowserScreenshot,
-            "browser_screenshot",
-            "截取浏览器窗口画面。"));
+            "向浏览器网页派发按键事件，作用于当前焦点元素或指定引用",
+            "按键 · {key}"));
+        tools.Add(CreateTool(
+            BrowserScroll, "browser_scroll", "滚动浏览器网页或其中某个元素", "滚动 · {reference}"));
+        tools.Add(CreateTool(BrowserBack, "browser_back", "浏览器返回上一页", "返回上一页"));
+        tools.Add(CreateTool(BrowserClose, "browser_close", "关闭浏览器窗口并释放内存", "关闭浏览器"));
+        tools.Add(CreateTool(BrowserScreenshot, "browser_screenshot", "截取浏览器窗口画面。", "截取网页"));
         tools.Add(AIFunctionFactory.Create(
             WebFetch,
             "web_fetch",
@@ -72,6 +55,21 @@ public sealed class BrowserUsePlugin : PluginBase
 
         Context.Logger.LogInformation("已就绪，共 {Count} 个工具", tools.Count);
     }
+
+    /// <summary>
+    /// 创建带展示标题的工具：<c>display</c> 模板由宿主按 <c>{参数名}</c> 展开，
+    /// 对话气泡据此显示「点击 · e3」这类文案，而不是「调用工具：browser_click」。
+    /// </summary>
+    private static AIFunction CreateTool(Delegate method, string name, string description, string display) =>
+        AIFunctionFactory.Create(method, new AIFunctionFactoryOptions
+        {
+            Name = name,
+            Description = description,
+            AdditionalProperties = new Dictionary<string, object?>
+            {
+                ["display"] = display,
+            },
+        });
 
     /// <summary>禁用或退出时关闭浏览器窗口，避免插件卸载后残留 WebView2 进程。</summary>
     public override async Task ShutdownAsync(CancellationToken cancellationToken)

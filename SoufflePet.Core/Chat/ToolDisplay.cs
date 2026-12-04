@@ -99,15 +99,6 @@ public static class ToolDisplay
             "update_scheduled_task" => Compose("修改任务", ReadString(root, "id")),
             "delete_scheduled_task" => Compose("删除任务", ReadString(root, "id")),
             "get_statistics" => Compose("查询统计", ReadString(root, "item")),
-            "browser_open" => Compose("打开网页", ReadString(root, "url")),
-            "browser_snapshot" => "读取网页",
-            "browser_click" => Compose("点击", ReadString(root, "reference")),
-            "browser_type" => Compose("输入", ReadString(root, "reference")),
-            "browser_press_key" => Compose("按键", ReadString(root, "key")),
-            "browser_scroll" => Compose("滚动", Clip(ReadString(root, "reference")) ?? "网页"),
-            "browser_back" => "返回上一页",
-            "browser_close" => "关闭浏览器",
-            "browser_screenshot" => "截取网页",
             _ => null,
         };
     }
