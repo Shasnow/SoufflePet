@@ -29,27 +29,27 @@ internal sealed class NapCatGroupTools
 
         tools.Add(AIFunctionFactory.Create(
             BanMemberAsync,
-            "qqgroup_ban_member",
+            "qq_group_ban_member",
             "在指定 QQ 群里禁言某个成员；durationSeconds 填 0 或负数表示解除禁言。"));
 
         tools.Add(AIFunctionFactory.Create(
             SetWholeBanAsync,
-            "qqgroup_ban_all",
+            "qq_group_ban_all",
             "开启或关闭指定 QQ 群的全员禁言。"));
 
         tools.Add(AIFunctionFactory.Create(
             KickMemberAsync,
-            "qqgroup_kick_member",
+            "qq_group_kick_member",
             "把指定 QQ 群的某个成员移出群。"));
 
         tools.Add(AIFunctionFactory.Create(
             SetCardAsync,
-            "qqgroup_set_card",
+            "qq_group_set_card",
             "修改指定 QQ 群中某个成员的群名片。"));
 
         tools.Add(AIFunctionFactory.Create(
             MemberListAsync,
-            "qqgroup_member_list",
+            "qq_group_member_list",
             "读取指定 QQ 群的成员列表，用于确认要操作的对象。"));
     }
 
