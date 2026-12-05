@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Shasnow
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { CalendarClock, Loader2, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { CalendarClock, Loader2, MessageSquare, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { useRef } from 'react'
 import type { SessionSummaryDto } from '@/bridge/contracts'
 import { useChatStore } from '@/stores/chatStore'
@@ -37,6 +37,11 @@ export function SessionItem({ session, active, onOpen, onRename, onDelete }: Ses
         }
       }}
     >
+      {session.platformInbox ? (
+        <span className="session-platform" role="img" aria-label="平台消息会话" title="平台消息会话">
+          <MessageSquare size={12} />
+        </span>
+      ) : null}
       {session.scheduledTaskId ? (
         <span className="session-task" role="img" aria-label="定时任务会话" title="定时任务会话">
           <CalendarClock size={12} />

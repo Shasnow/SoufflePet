@@ -152,6 +152,15 @@ public sealed partial class ChatSessionManager
         => GetOrCreateDedicatedSessionAsync(PlatformInboxTitle, null, null, cancellationToken);
 
     /// <summary>
+    /// 是否平台消息专用会话：固定标题即身份；定时任务会话与子代理会话即使同名也不算。
+    /// 界面据此在会话列表里显示平台图标。
+    /// </summary>
+    public static bool IsPlatformInbox(SessionRecord record) =>
+        record.ScheduledTaskId is null
+        && record.ParentSessionId is null
+        && DedicatedSessionTitles.IsReserved(record.Title);
+
+    /// <summary>
     /// 按「标题 + 工作区」取后台专用会话：同名会话只保留一个；独立定时任务会话（有任务归属）
     /// 与子代理会话不参与匹配，避免被误当成后台收件箱。
     /// </summary>

@@ -1085,6 +1085,12 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.NotEqual(child.Id, inbox.Id);
         Assert.Equal("平台消息", Assert.Single(manager.Sessions, item => item.Id == inbox.Id).Title);
 
+        // 平台图标只认专用会话：标题同名但带父会话/任务归属的都不算
+        Assert.True(ChatSessionManager.IsPlatformInbox(
+            Assert.Single(manager.Sessions, item => item.Id == inbox.Id)));
+        Assert.False(ChatSessionManager.IsPlatformInbox(
+            Assert.Single(manager.Sessions, item => item.Id == parent.Id)));
+
         // 专用会话的标题是识别依据：既不能给它改名，也不能把普通会话改成这个标题
         await Assert.ThrowsAsync<ChatSessionException>(
             () => manager.RenameAsync(inbox.Id, "通知", CancellationToken.None));

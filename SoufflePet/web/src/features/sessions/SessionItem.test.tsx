@@ -38,4 +38,14 @@ describe('SessionItem', () => {
     renderItem()
     expect(screen.queryByRole('img', { name: '定时任务会话' })).toBeNull()
   })
+
+  it('平台消息会话在标题前显示平台图标', () => {
+    renderItem({ platformInbox: true })
+    expect(screen.getByRole('img', { name: '平台消息会话' })).toBeInTheDocument()
+  })
+
+  it('普通会话不显示平台图标', () => {
+    renderItem()
+    expect(screen.queryByRole('img', { name: '平台消息会话' })).toBeNull()
+  })
 })

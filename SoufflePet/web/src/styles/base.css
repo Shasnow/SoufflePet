@@ -696,15 +696,18 @@ body.is-resizing-sidebar .sidebar {
   font-size: 13px;
 }
 
-/* 定时任务的独立会话：标题左侧的任务图标 */
-.session-task {
+/* 定时任务 / 平台消息的专用会话：标题左侧的类型图标 */
+.session-task,
+.session-platform {
   display: inline-flex;
   flex: none;
   color: var(--text-3);
 }
 
 .session-item:hover .session-task,
-.session-item[data-active='true'] .session-task {
+.session-item[data-active='true'] .session-task,
+.session-item:hover .session-platform,
+.session-item[data-active='true'] .session-platform {
   color: var(--text-2);
 }
 

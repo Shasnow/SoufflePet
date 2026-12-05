@@ -163,6 +163,8 @@ export interface SessionSummaryDto {
   waitingForUser?: boolean
   /** 定时任务 id：非空表示这是某个定时任务的独立会话，侧栏显示任务图标 */
   scheduledTaskId?: string
+  /** 平台消息专用会话（宿主按固定标题识别），侧栏显示平台图标 */
+  platformInbox?: boolean
 }
 
 export type ThemeMode = 'dark' | 'light'

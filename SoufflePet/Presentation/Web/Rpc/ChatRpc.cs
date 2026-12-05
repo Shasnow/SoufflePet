@@ -669,7 +669,8 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         generating,
         record.ParentSessionId,
         waitingForUser,
-        record.ScheduledTaskId);
+        record.ScheduledTaskId,
+        ChatSessionManager.IsPlatformInbox(record));
 
     private IReadOnlyList<SessionSummaryDto> MapSessions(IReadOnlyList<SessionRecord> records)
     {

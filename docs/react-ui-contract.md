@@ -188,6 +188,7 @@ interface SessionSummaryDto {
   generating?: boolean
   parentSessionId?: string   // 非空表示子代理会话：侧栏不列出，从父会话子代理气泡进入
   scheduledTaskId?: string   // 非空表示定时任务的独立会话：侧栏标题前显示任务图标
+  platformInbox?: boolean    // 平台消息专用会话（宿主按固定标题识别）：侧栏标题前显示平台图标
 }
 
 interface ThemeDto {

@@ -691,6 +691,32 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
     })
   }
 
+  function pushPlatformSession(): void {
+    const id = 's-platform'
+    const chat = emptyChat(id)
+    chat.messages = [
+      {
+        id: 'm-platform-1',
+        kind: 'notice',
+        text: 'QQ 机器人 · 群「SoufflePet 测试」有 3 条 @ 你的消息，已收进这个会话。',
+        time: timeLabel(60 * 2),
+      },
+      {
+        id: 'm-platform-2',
+        kind: 'assistant',
+        text: '收到，三条消息分别是：今晚的联调时间、文档链接和一条待办。需要我逐条回复吗？',
+        time: timeLabel(60 * 2 - 3),
+      },
+    ]
+    sessions.push({
+      summary: {
+        ...summary(id, '平台消息', WORKSPACE, chat.messages.length, iso(60 * 2)),
+        platformInbox: true,
+      },
+      chat,
+    })
+  }
+
   function pushLongSession(): void {
     const id = 's-long'
     const chat = emptyChat(id)
@@ -821,6 +847,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
   })
   pushRichSession()
   pushSecondSession()
+  pushPlatformSession()
   if (scenario === 'long') pushLongSession()
   if (scenario === 'subagent') pushSubagentSession()
 
