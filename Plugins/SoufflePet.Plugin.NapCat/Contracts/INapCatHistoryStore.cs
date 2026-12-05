@@ -45,6 +45,12 @@ internal interface INapCatHistoryStore
     /// <summary>写入一条自己发出的消息。</summary>
     void RecordSentMessage(string conversationId, string? messageId, string text, string? senderName, long selfId);
 
+    /// <summary>取会话里自己最近发送的一条消息（带回消息 id）；没有时返回 null。</summary>
+    NapCatStoredMessage? GetLastSentMessage(string conversationId, long selfId);
+
+    /// <summary>删除一条已撤回的消息记录；返回是否找到并删除。</summary>
+    bool RemoveMessage(string conversationId, string messageId);
+
     /// <summary>合并远端拉到的历史（按消息 id 去重）。</summary>
     void MergeHistory(string conversationId, IReadOnlyList<NapCatStoredMessage> messages);
 

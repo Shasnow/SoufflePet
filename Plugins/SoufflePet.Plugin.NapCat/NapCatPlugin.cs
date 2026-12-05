@@ -29,6 +29,7 @@ namespace SoufflePet.Plugins.NapCat;
 /// 插件始终忽略桌宠自己发出的消息，避免自己回复自己。
 /// 支持按会话 id（group:群号 / private:QQ号）读写指定会话的消息。
 /// 同时提供群管理工具（禁言、解除禁言、全员禁言、踢出成员、修改群名片、查询成员），并按配置自动审批加群申请。
+/// 还提供撤回消息工具：自己的消息限 2 分钟内，群管理员可以撤回其他普通成员的消息。
 /// 收到戳一戳时可以转发给桌宠智能回复，或按概率自动回戳，并对同一用户做冷却。
 /// 回复里可以用 [quote:被引用的原句] 引用消息、用 [at:QQ号或昵称] @ 别人，插件会把它们替换成真实消息段。
 /// </summary>
@@ -55,6 +56,7 @@ public sealed class NapCatPlugin : PluginBase, IMessagePlatform
     private NapCatEventDispatcher? _dispatcher;
     private NapCatMessageRouter? _router;
     private NapCatGroupTools? _groupTools;
+    private NapCatRecallTools? _recallTools;
 
     /// <summary>平台 id，供工具的 platform 参数使用。</summary>
     public string Id => "napcat";
@@ -102,6 +104,8 @@ public sealed class NapCatPlugin : PluginBase, IMessagePlatform
         var forwardResolver = new NapCatForwardResolver(Context.Logger, connection, _identity);
         var groupAdmin = new NapCatGroupAdmin(Context.Logger, connection, _config);
         _groupTools = new NapCatGroupTools(groupAdmin, _config);
+        _recallTools = new NapCatRecallTools(
+            new NapCatMessageRecall(Context.Logger, connection, _config, store, _identity));
         var joinApprover = new NapCatGroupJoinApprover(Context.Logger, connection, _config);
 
         var wake = new NapCatWakeService(store, _config, _identity, Id, groupNames, EmitMentioned);
@@ -163,7 +167,10 @@ public sealed class NapCatPlugin : PluginBase, IMessagePlatform
     }
 
     protected override void OnToolsBuilding(ICollection<AIFunction> tools)
-        => _groupTools?.Register(tools);
+    {
+        _groupTools?.Register(tools);
+        _recallTools?.Register(tools);
+    }
 
     /// <summary>向指定会话发送消息；conversationId 形如 group:12345 或 private:777。</summary>
     public async Task SendMessageAsync(string conversationId, string message)

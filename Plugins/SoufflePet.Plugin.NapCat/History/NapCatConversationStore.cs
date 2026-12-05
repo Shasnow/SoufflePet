@@ -216,6 +216,46 @@ internal sealed class NapCatConversationStore : INapCatHistoryStore
     }
 
     /// <summary>
+    /// 取指定会话里自己最近发送的一条消息；没有时返回 null。
+    /// 只认带消息 id 的记录：撤回必须靠消息 id，没有 id 的记录无法撤回。
+    /// </summary>
+    public NapCatStoredMessage? GetLastSentMessage(string conversationId, long selfId)
+    {
+        if (selfId <= 0) return null;
+
+        lock (_sync)
+        {
+            if (!_history.TryGetValue(conversationId.Trim(), out var history)) return null;
+
+            for (var index = history.Count - 1; index >= 0; index--)
+            {
+                var item = history[index];
+                if (item.UserId == selfId && item.MessageId.Length > 0) return item;
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>删除一条已撤回的消息记录；返回是否找到并删除。</summary>
+    public bool RemoveMessage(string conversationId, string messageId)
+    {
+        var id = messageId.Trim();
+        if (id.Length == 0) return false;
+
+        var removed = false;
+        lock (_sync)
+        {
+            if (_history.TryGetValue(conversationId.Trim(), out var history))
+                removed = history.RemoveAll(item => string.Equals(item.MessageId, id, StringComparison.Ordinal)) > 0;
+        }
+
+        // 删除失败（消息不在缓存里）不落盘，避免无意义的写文件
+        if (removed) _cacheDirty = true;
+        return removed;
+    }
+
+    /// <summary>
     /// 把远端拉到的历史合并进来：按消息 id 去重（已有记录保持原样，避免覆盖已经补全的正文），
     /// 再按时间排序并裁剪到上限。
     /// </summary>

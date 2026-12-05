@@ -3,7 +3,7 @@
   "name": "NapCat QQ 消息平台",
   "version": "1.0.0",
   "author": "SoufflePet",
-  "description": "通过 NapCat 的 OneBot 11 正向 WebSocket 接入 QQ：私聊或群聊里被 @ 时主动提醒桌宠，并提供群管理工具（禁言、踢人、群名片等）与入群自动审批",
+  "description": "通过 NapCat 的 OneBot 11 正向 WebSocket 接入 QQ：私聊或群聊里被 @ 时主动提醒桌宠，并提供群管理工具（禁言、踢人、群名片、撤回消息等）与入群自动审批",
   "assembly": "SoufflePet.Plugin.NapCat.dll",
   "entryType": "SoufflePet.Plugins.NapCat.NapCatPlugin",
   "timeoutSeconds": 30,
