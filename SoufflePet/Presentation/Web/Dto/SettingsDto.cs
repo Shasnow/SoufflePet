@@ -126,4 +126,5 @@ public sealed record Live2DModelDto(
     string? MusicExpression,
     string? WatermarkPartId,
     bool Valid,
-    string? Error);
+    string? Error,
+    string? IconUrl);

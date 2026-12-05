@@ -56,6 +56,23 @@ public sealed class Live2DModelService(SouffleSettings settings) : ILive2DModelS
     public static string ResolveModelsRoot(SouffleSettings settings) =>
         Path.Combine(SoufflePaths.Root, settings.ModelsDirectory);
 
+    /// <summary>取模型目录下按文件名排序的第一张 PNG 作为图标；没有时返回 null。</summary>
+    public static string? FindIcon(string modelDirectory)
+    {
+        try
+        {
+            if (!Directory.Exists(modelDirectory)) return null;
+            return Directory.EnumerateFiles(modelDirectory, "*.png", SearchOption.TopDirectoryOnly)
+                .OrderBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Logger.Debug(ex, "enumerate model icon failed: {Directory}", modelDirectory);
+            return null;
+        }
+    }
+
     public Live2DModelResult Import(string archivePath)
     {
         if (string.IsNullOrWhiteSpace(archivePath) || !File.Exists(archivePath))

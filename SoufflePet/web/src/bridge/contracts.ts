@@ -357,6 +357,7 @@ export interface Live2DModelDto {
   watermarkPartId?: string
   valid: boolean
   error?: string
+  iconUrl?: string
 }
 
 export interface WindowStateDto {

@@ -159,6 +159,9 @@ export function ModelsSettings() {
             {data.models.map((model, index) => (
               <div className="settings-model-card" data-active={(index === data.activeIndex).toString()} key={`${model.name}-${index}`}>
                 <div className="settings-model-head">
+                  {model.iconUrl ? (
+                    <img className="settings-model-icon" src={model.iconUrl} alt="" loading="lazy" />
+                  ) : null}
                   <span className="settings-model-name-big">{model.name}</span>
                   {index === data.activeIndex ? (
                     <span className="settings-badge" data-state="enabled">

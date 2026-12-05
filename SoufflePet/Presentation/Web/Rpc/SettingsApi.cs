@@ -12,6 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Serilog;
 using SoufflePet.Core.Chat;
+using SoufflePet.Hosting;
 
 namespace SoufflePet.Presentation.Web.Rpc;
 
@@ -31,6 +32,7 @@ public sealed class SettingsApi(
     IPluginService plugins,
     IScheduledTaskService scheduler,
     ILive2DModelService models,
+    ILocalFileServer files,
     IUiDispatcher ui)
 {
     private static readonly ILogger Logger = Log.ForContext<SettingsApi>();
@@ -943,7 +945,8 @@ public sealed class SettingsApi(
     /// <summary>编辑模型的高级参数；保存前校验模型仍然有效，失败时回滚内存修改。</summary>
     private object ModelsUpdate(JsonElement parameters)
     {
-        var model = ModelAt(GetInt(parameters, "index"));
+        var index = GetInt(parameters, "index");
+        var model = ModelAt(index);
         var watermark = GetString(parameters, "watermarkPartId")?.Trim();
         var game = GetString(parameters, "gameExpression")?.Trim();
         var music = GetString(parameters, "musicExpression")?.Trim();
@@ -961,6 +964,9 @@ public sealed class SettingsApi(
         }
 
         settings.Save();
+        // 当前模型的水印/联动表情变了，复用下标通知让桌宠重载并重新计算表情
+        if (index == settings.ActiveLive2DModelIndex) settings.NotifyActiveLive2DModelIndexChanged();
+
         return new
         {
             models = ModelsListModels(),
@@ -982,6 +988,7 @@ public sealed class SettingsApi(
     private Live2DModelDto MapModel(Live2DModelConfig model, int index)
     {
         var result = models.Update(model);
+        var icon = Live2DModelService.FindIcon(Path.Combine(models.ModelsRoot, model.FolderName));
         return new Live2DModelDto(
             model.Name,
             model.FolderName,
@@ -990,7 +997,8 @@ public sealed class SettingsApi(
             model.MusicExpression,
             model.WatermarkPartId,
             result.Success,
-            result.Success ? null : result.Message);
+            result.Success ? null : result.Message,
+            icon is null ? null : $"/local-file?token={files.RegisterFile(icon)}");
     }
 
     private static string ZipDirectory(string directory)
