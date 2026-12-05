@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Shasnow
 
 import { describe, expect, it } from 'vitest'
-import type { ChatSnapshotDto, SlashCommandDto } from '@/bridge/contracts'
+import type { ChatSnapshotDto, SlashCommandDto, SlashSkillDto } from '@/bridge/contracts'
 import {
   argumentSuggestions,
   commandListView,
@@ -10,11 +10,13 @@ import {
   defaultSuggestionIndex,
   draftAfterPick,
   findCommand,
+  findSkill,
   fuzzyScore,
   handleSlashKey,
   parseSlashInput,
   rankSuggestions,
   resolveSlashView,
+  skillInvocationText,
   startsWithSlashTrigger,
 } from './slashCommands'
 
@@ -45,6 +47,13 @@ const CATALOG: SlashCommandDto[] = [
     argumentKind: 'none',
     aliases: ['?'],
   },
+]
+
+const SKILLS: SlashSkillDto[] = [
+  { name: 'code-review', description: '按清单审查改动，优先看边界与失败路径' },
+  { name: 'table-export', description: '把对话里的表格导出为 Markdown / CSV' },
+  // 与内置命令重名：无法从斜杠入口区分，不应出现在候选里
+  { name: 'model', description: '重名技能' },
 ]
 
 const chat: ChatSnapshotDto = {
@@ -278,5 +287,64 @@ describe('键盘操作', () => {
   it('没有候选或没有面板时交给调用方处理', () => {
     expect(handleSlashKey({ key: 'Enter' }, null, 0)).toBeNull()
     expect(handleSlashKey({ key: 'Enter' }, { ...view, suggestions: [] }, 0)).toBeNull()
+  })
+})
+
+describe('斜杠技能', () => {
+  it('输入单个斜杠列出命令与技能两组，命令在前、技能在后', () => {
+    const view = resolveSlashView(CATALOG, chat, '/', SKILLS)!
+    expect(view.suggestions.map((item) => item.group)).toEqual([
+      'command',
+      'command',
+      'command',
+      'skill',
+      'skill',
+    ])
+    expect(view.suggestions.filter((item) => item.group === 'skill').map((item) => item.value)).toEqual([
+      'code-review',
+      'table-export',
+    ])
+    // 与内置命令重名的技能不出现
+    expect(view.suggestions.some((item) => item.kind === 'skill' && item.value === 'model')).toBe(false)
+  })
+
+  it('按技能名称模糊过滤', () => {
+    const view = resolveSlashView(CATALOG, chat, '/cod', SKILLS)!
+    expect(view.suggestions.map((item) => item.value)).toEqual(['code-review'])
+    expect(view.usage).toContain('/code-review')
+    expect(view.description).toContain('审查')
+  })
+
+  it('按技能描述里的关键词过滤', () => {
+    const view = resolveSlashView(CATALOG, chat, '/表格', SKILLS)!
+    expect(view.suggestions.map((item) => item.value)).toEqual(['table-export'])
+  })
+
+  it('选中技能后进入任务输入阶段，没有参数候选', () => {
+    const view = resolveSlashView(CATALOG, chat, '/code-review ', SKILLS)!
+    expect(view.skill?.name).toBe('code-review')
+    expect(view.command).toBeNull()
+    expect(view.freeText).toBe(true)
+    expect(view.suggestions).toEqual([])
+    // 没有候选时键盘不接管，回车交给发送流程执行技能
+    expect(handleSlashKey({ key: 'Enter' }, view, 0)).toBeNull()
+    expect(handleSlashKey({ key: 'Escape' }, view, 0)).toEqual({ type: 'close' })
+  })
+
+  it('按钮唤起的列表同样包含技能分组', () => {
+    const view = commandListView(CATALOG, SKILLS)
+    expect(view.suggestions.at(-1)?.group).toBe('skill')
+  })
+
+  it('按名称查找技能忽略大小写，命令优先于同名技能', () => {
+    expect(findSkill(SKILLS, 'CODE-REVIEW')?.name).toBe('code-review')
+    expect(findSkill(SKILLS, 'nope')).toBeNull()
+    // 发送流程先查内置命令，再查技能：重名技能不会被当成技能执行
+    expect(findCommand(CATALOG, 'model')?.name).toBe('model')
+  })
+
+  it('把技能选择变成发给模型的指令', () => {
+    expect(skillInvocationText('code-review', '检查这次改动')).toBe('使用技能「code-review」：检查这次改动')
+    expect(skillInvocationText('code-review', '   ')).toBe('使用技能「code-review」。')
   })
 })

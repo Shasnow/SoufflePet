@@ -158,6 +158,9 @@ public sealed record SlashCommandDto(
     string? ArgumentLabel,
     IReadOnlyList<string> Aliases);
 
+/// <summary>斜杠面板里的一条技能候选：只给名称与描述，执行时由模型按需读取技能正文。</summary>
+public sealed record SlashSkillDto(string Name, string Description);
+
 /// <summary>命令的执行结果；<c>Ok</c> 为 false 时 <c>Message</c> 是可直接展示的原因。</summary>
 public sealed record SlashCommandResultDto(bool Ok, string Command, string Message, string? ModelKey = null, bool Skipped = false);
 

@@ -87,6 +87,7 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
     private readonly ILocalFileServer _files;
     private readonly IMcpToolService _mcpTools;
     private readonly IMcpConfigStore _mcpConfig;
+    private readonly ISkillService _skills;
     private readonly SettingsApi _settingsApi;
     private bool _disposed;
 
@@ -105,6 +106,7 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         ILocalFileServer files,
         IMcpToolService mcpTools,
         IMcpConfigStore mcpConfig,
+        ISkillService skills,
         SettingsApi settingsApi)
     {
         _window = window;
@@ -115,6 +117,7 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         _files = files;
         _mcpTools = mcpTools;
         _mcpConfig = mcpConfig;
+        _skills = skills;
         _settingsApi = settingsApi;
 
         _sessions.OpsProduced += OnSessionOps;
@@ -317,6 +320,21 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
                 }
                 case "chat.command.list":
                     return new { commands = MapSlashCommands() };
+                case "chat.skill.list":
+                {
+                    // 技能目录跟着会话工作区走：命令面板按目标会话的 workspace 扫描，
+                    // 不同会话看到的技能互不影响（与对话轮次内的技能目录一致）。
+                    var session = await ResolveSessionAsync(parameters, cancellationToken).ConfigureAwait(false);
+                    var workspace = session.Snapshot.Workspace?.Path;
+                    using var scope = WorkspaceContext.Enter(
+                        string.IsNullOrWhiteSpace(workspace) ? WorkspaceContext.Fallback : workspace);
+                    return new
+                    {
+                        skills = _skills.DiscoverEnabled()
+                            .Select(skill => new SlashSkillDto(skill.Name, skill.Description))
+                            .ToList(),
+                    };
+                }
                 case "chat.command.execute":
                 {
                     var session = await ResolveSessionAsync(parameters, cancellationToken).ConfigureAwait(false);

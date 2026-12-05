@@ -44,6 +44,11 @@ const SLASH_CATALOG: SlashCommandDto[] = [
   },
 ]
 
+const SLASH_SKILLS = [
+  { name: 'code-review', description: '按清单审查改动，优先看边界与失败路径' },
+  { name: 'table-export', description: '把对话里的表格导出为 Markdown / CSV' },
+]
+
 const snapshot: ChatSnapshotDto = {
   sessionId: 's1',
   messages: [],
@@ -267,12 +272,12 @@ describe('Composer', () => {
       await loadSlashCommands()
     })
 
-    it('输入斜杠立即唤起命令面板，并给出用法预览', async () => {
+    it('输入斜杠立即唤起命令与技能面板，并给出用法预览', async () => {
       render(<Harness />)
       const input = screen.getByLabelText('输入消息') as HTMLTextAreaElement
 
       fireEvent.change(input, { target: { value: '/' } })
-      expect(await screen.findByRole('listbox', { name: '命令面板' })).toBeInTheDocument()
+      expect(await screen.findByRole('listbox', { name: '命令与技能面板' })).toBeInTheDocument()
       expect(screen.getByRole('option', { name: /\/help/ })).toBeInTheDocument()
 
       fireEvent.change(input, { target: { value: '/h' } })
@@ -280,6 +285,101 @@ describe('Composer', () => {
         expect(document.querySelector('.slash-usage')?.textContent).toContain('/help')
       })
       expect(document.querySelector('.slash-description')?.textContent).toContain('列出全部命令')
+    })
+
+    it('斜杠面板按「命令」「技能」分组，方向键可跨组选中技能', async () => {
+      vi.mocked(invoke).mockImplementation(async (method: string) => {
+        if (method === 'chat.command.list') return { commands: SLASH_CATALOG }
+        if (method === 'chat.skill.list') return { skills: SLASH_SKILLS }
+        return null
+      })
+
+      render(<Harness />)
+      const input = screen.getByLabelText('输入消息') as HTMLTextAreaElement
+
+      fireEvent.change(input, { target: { value: '/' } })
+      await screen.findByRole('option', { name: /code-review/ })
+      const titles = Array.from(document.querySelectorAll('.slash-group-title')).map((node) => node.textContent)
+      expect(titles).toEqual(['命令', '技能'])
+
+      // 命令 3 项：按 3 次方向键跨过分组标题，落到第一个技能上
+      for (let step = 0; step < 3; step += 1) {
+        fireEvent.keyDown(input, { key: 'ArrowDown', code: 'ArrowDown' })
+      }
+      const active = input.getAttribute('aria-activedescendant')
+      expect(document.getElementById(active!)?.textContent).toContain('code-review')
+
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
+      await waitFor(() => expect(useChatStore.getState().bySession.s1.draft).toBe('/code-review '))
+    })
+
+    it('技能输入阶段回车，把技能指令发给模型而不是宿主命令', async () => {
+      vi.mocked(invoke).mockImplementation(async (method: string) => {
+        if (method === 'chat.command.list') return { commands: SLASH_CATALOG }
+        if (method === 'chat.skill.list') return { skills: SLASH_SKILLS }
+        return null
+      })
+
+      render(<Harness />)
+      const input = screen.getByLabelText('输入消息') as HTMLTextAreaElement
+
+      fireEvent.change(input, { target: { value: '/code-review 检查改动' } })
+      await waitFor(() => expect(document.querySelector('.slash-usage')?.textContent).toContain('/code-review'))
+      expect(document.querySelector('.slash-empty')?.textContent).toContain('按回车执行')
+
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
+      await waitFor(() => {
+        expect(invoke).toHaveBeenCalledWith(
+          'chat.send',
+          expect.objectContaining({ sessionId: 's1', text: '使用技能「code-review」：检查改动' }),
+        )
+      })
+      expect(invoke).not.toHaveBeenCalledWith('chat.command.execute', expect.anything(), expect.anything())
+    })
+
+    it('技能面板 Esc 关闭后草稿保留，回车仍按技能执行', async () => {
+      vi.mocked(invoke).mockImplementation(async (method: string) => {
+        if (method === 'chat.command.list') return { commands: SLASH_CATALOG }
+        if (method === 'chat.skill.list') return { skills: SLASH_SKILLS }
+        return null
+      })
+
+      render(<Harness />)
+      const input = screen.getByLabelText('输入消息') as HTMLTextAreaElement
+
+      fireEvent.change(input, { target: { value: '/code-review 检查改动' } })
+      await screen.findByRole('listbox', { name: '命令与技能面板' })
+      fireEvent.keyDown(input, { key: 'Escape', code: 'Escape' })
+      expect(screen.queryByRole('listbox', { name: '命令与技能面板' })).toBeNull()
+      // 取消只关面板，不改草稿
+      expect(useChatStore.getState().bySession.s1.draft).toBe('/code-review 检查改动')
+
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
+      await waitFor(() => {
+        expect(invoke).toHaveBeenCalledWith(
+          'chat.send',
+          expect.objectContaining({ sessionId: 's1', text: '使用技能「code-review」：检查改动' }),
+        )
+      })
+    })
+
+    it('技能搜索按描述关键词过滤', async () => {
+      vi.mocked(invoke).mockImplementation(async (method: string) => {
+        if (method === 'chat.command.list') return { commands: SLASH_CATALOG }
+        if (method === 'chat.skill.list') return { skills: SLASH_SKILLS }
+        return null
+      })
+
+      render(<Harness />)
+      const input = screen.getByLabelText('输入消息') as HTMLTextAreaElement
+      fireEvent.change(input, { target: { value: '/表格' } })
+
+      const option = await screen.findByRole('option', { name: /table-export/ })
+      expect(option).toBeInTheDocument()
+      expect(screen.queryByRole('option', { name: /code-review/ })).toBeNull()
+      // 只剩技能分组，命令分组标题不再渲染
+      const titles = Array.from(document.querySelectorAll('.slash-group-title')).map((node) => node.textContent)
+      expect(titles).toEqual(['技能'])
     })
 
     it('输入「/model 」后列出模型，回车选中即执行切换', async () => {
@@ -360,9 +460,9 @@ describe('Composer', () => {
       const input = screen.getByLabelText('输入消息') as HTMLTextAreaElement
 
       fireEvent.change(input, { target: { value: '/model' } })
-      await screen.findByRole('listbox', { name: '命令面板' })
+      await screen.findByRole('listbox', { name: '命令与技能面板' })
       fireEvent.keyDown(input, { key: 'Escape', code: 'Escape' })
-      expect(screen.queryByRole('listbox', { name: '命令面板' })).toBeNull()
+      expect(screen.queryByRole('listbox', { name: '命令与技能面板' })).toBeNull()
 
       fireEvent.change(input, { target: { value: '/api/v1 是什么' } })
       fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
@@ -379,7 +479,7 @@ describe('Composer', () => {
       const input = screen.getByLabelText('输入消息') as HTMLTextAreaElement
 
       fireEvent.change(input, { target: { value: '你好' } })
-      expect(screen.queryByRole('listbox', { name: '命令面板' })).toBeNull()
+      expect(screen.queryByRole('listbox', { name: '命令与技能面板' })).toBeNull()
 
       fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
       await waitFor(() => {
@@ -395,7 +495,7 @@ describe('Composer', () => {
       const input = screen.getByLabelText('输入消息') as HTMLTextAreaElement
 
       fireEvent.change(input, { target: { value: '/model ' } })
-      await screen.findByRole('listbox', { name: '命令面板' })
+      await screen.findByRole('listbox', { name: '命令与技能面板' })
 
       // fireEvent 返回 false 表示有处理器调用了 preventDefault；Shift+Enter 必须放行
       const notPrevented = fireEvent.keyDown(input, {
@@ -413,7 +513,7 @@ describe('Composer', () => {
       const input = screen.getByLabelText('输入消息') as HTMLTextAreaElement
 
       fireEvent.change(input, { target: { value: '/model ' } })
-      await screen.findByRole('listbox', { name: '命令面板' })
+      await screen.findByRole('listbox', { name: '命令与技能面板' })
 
       const notPrevented = fireEvent.keyDown(input, {
         key: 'Tab',
@@ -443,7 +543,7 @@ describe('Composer', () => {
       fireEvent.change(input, { target: { value: '写了一半的草稿' } })
 
       act(() => useSlashPaletteStore.getState().requestPalette('s1'))
-      await screen.findByRole('listbox', { name: '命令面板' })
+      await screen.findByRole('listbox', { name: '命令与技能面板' })
       expect(document.querySelector('.slash-popover')?.getAttribute('data-detached')).toBe('true')
 
       fireEvent.mouseDown(await screen.findByRole('option', { name: /\/model/ }))
@@ -456,6 +556,29 @@ describe('Composer', () => {
         }, 0)
       })
       expect(useChatStore.getState().bySession.s1.draft).toBe('写了一半的草稿')
+    })
+
+    it('消息操作菜单选技能时不覆盖草稿，原内容作为技能任务', async () => {
+      vi.mocked(invoke).mockImplementation(async (method: string) => {
+        if (method === 'chat.command.list') return { commands: SLASH_CATALOG }
+        if (method === 'chat.skill.list') return { skills: SLASH_SKILLS }
+        return null
+      })
+
+      render(<Harness />)
+      const input = screen.getByLabelText('输入消息') as HTMLTextAreaElement
+      fireEvent.change(input, { target: { value: '整理一下这份表格' } })
+
+      act(() => useSlashPaletteStore.getState().requestPalette('s1'))
+      await screen.findByRole('listbox', { name: '命令与技能面板' })
+      expect(document.querySelector('.slash-popover')?.getAttribute('data-detached')).toBe('true')
+
+      fireEvent.mouseDown(await screen.findByRole('option', { name: /table-export/ }))
+
+      // 草稿不被清空，而是变成「/技能名 原草稿」
+      await waitFor(() =>
+        expect(useChatStore.getState().bySession.s1.draft).toBe('/table-export 整理一下这份表格'),
+      )
     })
 
     it('参数阶段回车只重新确认当前模型，不会静默切到列表第一项', async () => {
@@ -479,6 +602,8 @@ describe('Composer', () => {
 
       fireEvent.change(input, { target: { value: '/model ' } })
       await screen.findByRole('option', { name: /^m2/ })
+      // 参数候选不是命令，不应渲染分组标题
+      expect(document.querySelectorAll('.slash-group-title')).toHaveLength(0)
       fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
 
       await waitFor(() => {
@@ -527,9 +652,9 @@ describe('Composer', () => {
       render(<Harness />)
 
       fireEvent.click(screen.getByLabelText('命令'))
-      expect(await screen.findByRole('listbox', { name: '命令面板' })).toBeInTheDocument()
+      expect(await screen.findByRole('listbox', { name: '命令与技能面板' })).toBeInTheDocument()
       fireEvent.click(screen.getByLabelText('命令'))
-      expect(screen.queryByRole('listbox', { name: '命令面板' })).toBeNull()
+      expect(screen.queryByRole('listbox', { name: '命令与技能面板' })).toBeNull()
     })
 
     it('输入框是 combobox，并用 aria-activedescendant 标记当前候选', async () => {
@@ -541,7 +666,7 @@ describe('Composer', () => {
       expect(input.getAttribute('aria-activedescendant')).toBeNull()
 
       fireEvent.change(input, { target: { value: '/' } })
-      const listbox = await screen.findByRole('listbox', { name: '命令面板' })
+      const listbox = await screen.findByRole('listbox', { name: '命令与技能面板' })
 
       // 展开状态、控制的列表、当前候选三者都挂在输入框上
       await waitFor(() => expect(input.getAttribute('aria-expanded')).toBe('true'))
@@ -573,17 +698,17 @@ describe('Composer', () => {
       expect(document.activeElement).toBe(trigger)
 
       fireEvent.click(trigger)
-      const listbox = await screen.findByRole('listbox', { name: '命令面板' })
+      const listbox = await screen.findByRole('listbox', { name: '命令与技能面板' })
       // 打开后焦点进面板，方向键/回车才可用
       await waitFor(() => expect(document.activeElement).toBe(listbox))
 
       fireEvent.keyDown(listbox, { key: 'Escape', code: 'Escape' })
-      expect(screen.queryByRole('listbox', { name: '命令面板' })).toBeNull()
+      expect(screen.queryByRole('listbox', { name: '命令与技能面板' })).toBeNull()
       // 关闭后把焦点还给唤起者，而不是丢到 body
       await waitFor(() => expect(document.activeElement).toBe(trigger))
     })
 
-    it('斜杠草稿带 @ 时只显示命令面板，@ 面板不重叠、键盘作用于命令面板', async () => {
+    it('斜杠草稿带 @ 时只显示命令与技能面板，@ 面板不重叠、键盘作用于命令与技能面板', async () => {
       vi.mocked(invoke).mockImplementation(async (method: string) => {
         if (method === 'chat.command.list') return { commands: SLASH_CATALOG }
         if (method === 'chat.mention.search') {
@@ -600,17 +725,17 @@ describe('Composer', () => {
 
       // /model @src 同时满足两种触发条件
       fireEvent.change(input, { target: { value: '/model @src' } })
-      await screen.findByRole('listbox', { name: '命令面板' })
+      await screen.findByRole('listbox', { name: '命令与技能面板' })
 
-      // 命令面板可见，@ 面板绝不渲染（两个面板几何完全重叠）
+      // 命令与技能面板可见，@ 面板绝不渲染（两个面板几何完全重叠）
       expect(document.querySelector('.mention-popover')).toBeNull()
       // 也不该为被挡住的 @ 面板白跑一次搜索
       expect(invoke).not.toHaveBeenCalledWith('chat.mention.search', expect.anything())
 
-      // 键盘作用于当前可见的命令面板，而不是被挡住的 @ 面板：
+      // 键盘作用于当前可见的命令与技能面板，而不是被挡住的 @ 面板：
       // 若 @ 面板抢了键盘，Enter 会走 pickMention 把 @src 补成 @src/ 而不执行命令；
       // 现在候选为空，Enter 落到 send() 的斜杠分支 → 执行 /model @src 这条命令文本。
-      // 出现 chat.command.execute 恰好证明命令面板拿到了键盘所有权。
+      // 出现 chat.command.execute 恰好证明命令与技能面板拿到了键盘所有权。
       fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
       await waitFor(() => {
         expect(invoke).toHaveBeenCalledWith(
@@ -623,7 +748,7 @@ describe('Composer', () => {
       expect(invoke).not.toHaveBeenCalledWith('chat.send', expect.objectContaining({ text: expect.stringContaining('@src/') }))
     })
 
-    it('命令面板关闭后不会残留或弹出 @ 面板', async () => {
+    it('命令与技能面板关闭后不会残留或弹出 @ 面板', async () => {
       vi.mocked(invoke).mockImplementation(async (method: string) => {
         if (method === 'chat.command.list') return { commands: SLASH_CATALOG }
         if (method === 'chat.mention.search') {
@@ -636,11 +761,11 @@ describe('Composer', () => {
       const input = screen.getByLabelText('输入消息') as HTMLTextAreaElement
 
       fireEvent.change(input, { target: { value: '/model @src' } })
-      await screen.findByRole('listbox', { name: '命令面板' })
+      await screen.findByRole('listbox', { name: '命令与技能面板' })
 
-      // Esc 关掉命令面板（草稿仍是 /model @src，@ 状态当初没被点亮）
+      // Esc 关掉命令与技能面板（草稿仍是 /model @src，@ 状态当初没被点亮）
       fireEvent.keyDown(input, { key: 'Escape', code: 'Escape' })
-      expect(screen.queryByRole('listbox', { name: '命令面板' })).toBeNull()
+      expect(screen.queryByRole('listbox', { name: '命令与技能面板' })).toBeNull()
       expect(document.querySelector('.mention-popover')).toBeNull()
     })
 

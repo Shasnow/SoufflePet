@@ -382,6 +382,12 @@ export interface SlashCommandDto {
   aliases: string[]
 }
 
+/** 斜杠面板里的一条技能候选（由 chat.skill.list 提供，只含名称与描述）。 */
+export interface SlashSkillDto {
+  name: string
+  description: string
+}
+
 /** 命令的执行结果；ok 为 false 时 message 是可直接展示的原因。 */
 export interface SlashCommandResultDto {
   ok: boolean

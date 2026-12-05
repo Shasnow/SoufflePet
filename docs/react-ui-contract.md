@@ -266,6 +266,7 @@ interface AppSnapshotDto {
 | `chat.attach.remove` | `{sessionId?,id}` | `{attachments:AttachmentDto[]}` |
 | `chat.model.select` | `{sessionId?,key}` | `null` |
 | `chat.command.list` | `{}` | `{commands:SlashCommandDto[]}`；命令目录（`{name,usage,summary,description,argumentKind:'none'\|'model'\|'approval',argumentLabel?,aliases:string[]}`），命令定义由 Core 的 `SlashCommandCatalog` 提供 |
+| `chat.skill.list` | `{sessionId?}` | `{skills:SlashSkillDto[]}`；目标会话工作区里**已启用**的技能（`{name,description}`），按 `WorkspaceContext` 扫描，供斜杠面板的「技能」分组使用 |
 | `chat.command.execute` | `{sessionId?,text}` | `SlashCommandResultDto`：`{ok,command,message,modelKey?,skipped?}`；`ok` 为 false 时 `message` 是可展示的原因；`skipped` 表示命令没做任何改动但也不是错误（列出模型、无需压缩、用户取消），界面按提示呈现而不是报错。命令结果会写进会话的通知气泡。**调用一律不设超时**（`/compact` 可能要跑几分钟）。**宿主不碰草稿**：界面在**提交命令的那一刻**就把输入框清空并同步 `chat.draft`（面板选中的候选与输入框草稿并不相等，例如草稿 `/hel` → 执行 `/help`，必须两端一致清空）；命令失败时界面若发现输入框还是空的就把命令文本填回去，方便改一下重试。长命令期间宿主不再清空草稿，用户输入的新内容不会被冲掉；从消息操作菜单 / 工具栏按钮执行（草稿是别的文字）时界面不清输入框 |
 | `chat.approval.mode` | `{sessionId?,mode:'manual'|'full'}` | `null` |
 | `chat.approval.decide` | `{sessionId?,messageId,approve:boolean}` | `null` |
@@ -281,8 +282,10 @@ interface AppSnapshotDto {
 
 #### 命令
 
-- 触发：输入框内容以 `/` 开头即弹出命令面板（`/` 本身列出全部命令，`/model ` 列出该会话可用的模型）；输入框工具栏的「命令」按钮与消息气泡上的命令按钮（含平台消息通知气泡）可以**不经过输入框**直接唤起面板，执行时默认作用于该消息所属会话。
+- 触发：输入框内容以 `/` 开头即弹出命令面板（`/` 本身列出全部命令与技能，`/model ` 列出该会话可用的模型）；输入框工具栏的「命令」按钮与消息气泡上的命令按钮（含平台消息通知气泡）可以**不经过输入框**直接唤起面板，执行时默认作用于该消息所属会话。
+- 分组：面板顶部是内置命令，下面是技能；两组各自有「命令」「技能」标题与分隔线。技能来自 `chat.skill.list`（跟随会话工作区），按名称与描述模糊匹配；与内置命令/别名重名的技能不参与候选，避免斜杠入口无法区分。
 - 匹配：命令名按「精确 > 前缀 > 包含 > 子序列」评分（`SlashCommandFuzzy`），参数按同样规则过滤，`↑↓` 移动、`Tab`/`Enter` 确认、`Esc` 关闭；面板顶部固定显示当前命令的用法与说明预览。命令名与参数的分界按 **Unicode 空白**（`char.IsWhiteSpace` 的字符集，含全角空格 U+3000 与 NBSP U+00A0）判定，宿主 `SlashCommandParser` 与界面 `parseSlashInput` 逐字同规则；参数阶段的初始高亮落在「当前值」（当前模型 / 当前审批模式）上，直接回车只会重新确认它。
+- 技能：选中技能写入 `/技能名 ` 进入任务输入阶段（无参数候选，面板提示输入任务后回车）。回车时界面把「/技能名 任务」转成 `使用技能「技能名」：任务` 经 `chat.send` 发给模型，由模型按系统提示词调用 `read_skill` 读取正文后执行；技能正文不进入面板预览、也不由宿主提前注入。
 - 执行：已知命令走 `chat.command.execute`（不进模型上下文，结果以通知气泡 + toast 呈现）。通知气泡只进会话内存、**不落盘**：页面刷新后仍在，会话关闭 / 空闲卸载或应用重启后不再出现。未知的 `/xxx` 仍然作为普通文本经 `chat.send` 发给模型。
 - 副作用：`/model` 在切换当前会话模型的同时把 `ChatModelKey` 记为默认模型（新会话沿用）；`/approval` 写入全局 `ToolApproval`（不是会话局部状态），切换后当前及之后新开的会话都生效。
 - 平台入口：插件上报的 `PlatformIncomingMessage.Content` 是**纯正文**（不含「[会话 id] 发送者：」这类前缀，也不含「@你」「引用消息」这类装饰——「@ 了你」与「引用」分别用 `MentionsSelf` / `Quote` 表达，宿主拼进 `<platform_message>` 的属性与通知气泡的展示行），所以正文以 `/` 开头的已知命令会走平台命令分支，不再转给模型。是否允许该发送者执行由平台插件决定（`IMessagePlatform.AllowsPlatformCommands(senderId)`，接口默认返回 false），管理员名单属于**插件自己的配置**，不在 `SoufflePet.json` 里；`/approval` 属于整机安全策略，平台侧一律拒绝；执行结果通过 `send_platform_message` 同款通道回执到原会话，被拒绝时也会在「平台消息」会话里留下通知气泡。

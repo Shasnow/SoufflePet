@@ -1330,6 +1330,13 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
           case 'chat.command.list':
             response(id, { commands: SLASH_COMMANDS })
             return
+          case 'chat.skill.list':
+            response(id, {
+              skills: skills
+                .filter((skill) => skill.enabled)
+                .map((skill) => ({ name: skill.name, description: skill.description })),
+            })
+            return
           case 'chat.command.execute': {
             const sessionId = targetSessionId(payload)
             const chat = sessionId ? getSessionChat(sessionId) : undefined

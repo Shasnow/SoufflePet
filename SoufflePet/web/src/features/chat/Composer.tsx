@@ -21,11 +21,15 @@ import {
   defaultSuggestionIndex,
   draftAfterPick,
   findCommand,
+  findSkill,
   handleSlashKey,
   parseSlashInput,
   resolveSlashView,
+  skillInvocationText,
+  SLASH_TRIGGER,
   startsWithSlashTrigger,
   useSlashCommands,
+  useSlashSkills,
   type SlashSuggestion,
   type SlashView,
 } from './slashCommands'
@@ -96,6 +100,7 @@ export function Composer({ chat, hero = false }: ComposerProps) {
   // 等待同步给宿主的草稿：卸载（切换会话）时补发一次，避免最后 100ms 的输入丢失
   const pendingDraft = useRef<string | null>(null)
   const sessionId = chat.sessionId
+  const skills = useSlashSkills(sessionId, chat.workspace?.path)
   const [mention, setMention] = useState<MentionToken | null>(null)
   const [mentionEntries, setMentionEntries] = useState<MentionEntry[]>([])
   const [mentionIndex, setMentionIndex] = useState(0)
@@ -167,11 +172,11 @@ export function Composer({ chat, hero = false }: ComposerProps) {
     if (detached) {
       return detached.command
         ? argumentView(commands, detached.command, chat)
-        : commandListView(commands)
+        : commandListView(commands, skills)
     }
     if (slashDismissed) return null
-    return resolveSlashView(commands, chat, chat.draft)
-  }, [detached, slashDismissed, commands, chat])
+    return resolveSlashView(commands, chat, chat.draft, skills)
+  }, [detached, slashDismissed, commands, skills, chat])
 
   /**
    * @ 面板与命令面板浮在同一位置（.composer 的 left/right/bottom 完全一致），
@@ -314,6 +319,21 @@ export function Composer({ chat, hero = false }: ComposerProps) {
     // 面板由按钮 / 消息菜单唤起时不碰输入框里的草稿
     const fromInput = detached === null
 
+    // 技能不是内置命令：写回「/技能名 」进入任务输入阶段，回车时再交给模型执行。
+    // 从 detached 面板（工具栏 / 消息菜单）选择时不能覆盖用户已写的草稿，把原内容当作技能任务。
+    if (suggestion.kind === 'skill') {
+      setDetached(null)
+      const task = fromInput ? '' : chat.draft.trim()
+      syncDraft(
+        task.length > 0
+          ? `${SLASH_TRIGGER}${suggestion.value} ${task}`
+          : `${SLASH_TRIGGER}${suggestion.value} `,
+      )
+      // 从 detached 面板选技能时焦点原先在面板里，收起后交给输入框继续补任务
+      textareaRef.current?.focus()
+      return
+    }
+
     if (suggestion.kind === 'command') {
       const target = suggestion.command ?? null
       if (!target || target.argumentKind === 'none') {
@@ -358,11 +378,16 @@ export function Composer({ chat, hero = false }: ComposerProps) {
       return
     }
 
+    // 「/技能名 任务」不是宿主命令：转成一句明确的技能指令发给模型，
+    // 由模型按系统提示词调用 read_skill 读取正文后执行。
+    const skill = parsed ? findSkill(skills, parsed.name) : null
+    const outgoing = skill ? skillInvocationText(skill.name, parsed?.argument ?? '') : text
+
     setMention(null)
     try {
       await invoke('chat.send', {
         sessionId,
-        text,
+        text: outgoing,
         attachmentIds: chat.attachments.map((attachment) => attachment.id),
       })
       // 宿主没有 draft 增量 op：发送成功后在页面侧立即清空，避免旧草稿留在输入框
@@ -509,7 +534,7 @@ export function Composer({ chat, hero = false }: ComposerProps) {
           className="composer-input"
           value={chat.draft}
           autoFocus={hero}
-          placeholder={`和${petName}说点什么…（输入 / 唤起命令）`}
+          placeholder={`和${petName}说点什么…（输入 / 唤起命令与技能）`}
           aria-label="输入消息"
           // combobox 模式：候选面板是 listbox，焦点始终留在输入框，用 aria-activedescendant 标记当前项
           role="combobox"

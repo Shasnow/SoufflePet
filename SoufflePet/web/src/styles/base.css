@@ -4098,6 +4098,21 @@ body.is-resizing-sidebar .sidebar {
   display: none;
 }
 
+/* 命令与技能分组：组标题只作视觉分隔，不参与键盘高亮 */
+.slash-group-title {
+  padding: 6px 9px 3px;
+  color: var(--text-3);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  user-select: none;
+}
+
+.slash-group-title:not(:first-child) {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
 .slash-item {
   display: flex;
   align-items: center;

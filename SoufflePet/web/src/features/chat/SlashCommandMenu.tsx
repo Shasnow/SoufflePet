@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-import { Check, Terminal } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { Check, Sparkles, Terminal } from 'lucide-react'
+import { Fragment, useEffect, useRef } from 'react'
 import { handleSlashKey, type SlashSuggestion, type SlashView } from './slashCommands'
 
 /** 候选 id 的统一约定：输入框的 aria-activedescendant 与选项自身共用同一个生成规则。 */
@@ -86,7 +86,7 @@ export function SlashCommandMenu({
     >
       <div className="slash-preview">
         <div className="slash-preview-head">
-          <Terminal size={12} aria-hidden="true" />
+          {view.skill ? <Sparkles size={12} aria-hidden="true" /> : <Terminal size={12} aria-hidden="true" />}
           <code className="slash-usage">{view.usage}</code>
           {view.command?.argumentLabel ? (
             <span className="slash-preview-arg">参数：{view.command.argumentLabel}</span>
@@ -101,7 +101,7 @@ export function SlashCommandMenu({
         className="slash-list"
         id={listboxId}
         role="listbox"
-        aria-label="命令面板"
+        aria-label="命令与技能面板"
         aria-describedby={descriptionId}
         aria-activedescendant={activeDescendant}
         ref={listRef}
@@ -123,44 +123,71 @@ export function SlashCommandMenu({
             : undefined
         }
       >
-        {view.suggestions.map((suggestion, index) => (
-          <div
-            key={`${suggestion.kind}-${suggestion.value}-${index}`}
-            id={slashOptionId(listboxId, index)}
-            role="option"
-            data-index={index}
-            aria-selected={index === activeIndex}
-            aria-label={suggestion.detail ? `${suggestion.label} · ${suggestion.detail}` : suggestion.label}
-            className={`slash-item${index === activeIndex ? ' is-active' : ''}`}
-            onMouseEnter={() => onHover(index)}
-            // 用 mousedown 并阻止默认行为：否则输入框先失焦，面板会被关掉
-            onMouseDown={(event) => {
-              event.preventDefault()
-              onPick(suggestion)
-            }}
-            // 键盘 / 脚本触发的合成点击（detail 为 0）没有 mousedown，在这里兜底
-            onClick={(event) => {
-              if (event.detail > 0) return
-              onPick(suggestion)
-            }}
-          >
-            <span className="slash-item-label">{suggestion.label}</span>
-            {suggestion.detail ? <span className="slash-item-detail">{suggestion.detail}</span> : null}
-            {suggestion.selected ? <Check size={13} className="menu-check" aria-hidden="true" /> : null}
-          </div>
-        ))}
+        {view.suggestions.map((suggestion, index) => {
+          // 分组标题只是视觉分隔，不参与候选编号：键盘上下与 aria-activedescendant 仍按 index 走
+          // 参数候选（kind:'argument'）没有 group，不能给它们渲染「命令」标题
+          const previous = view.suggestions[index - 1]
+          const showGroupTitle =
+            suggestion.group !== undefined && (index === 0 || suggestion.group !== previous.group)
+          return (
+            <Fragment key={`${suggestion.kind}-${suggestion.value}-${index}`}>
+              {showGroupTitle ? (
+                <div className="slash-group-title" role="presentation">
+                  {suggestion.group === 'skill' ? '技能' : '命令'}
+                </div>
+              ) : null}
+              <div
+                id={slashOptionId(listboxId, index)}
+                role="option"
+                data-index={index}
+                aria-selected={index === activeIndex}
+                aria-label={suggestion.detail ? `${suggestion.label} · ${suggestion.detail}` : suggestion.label}
+                className={`slash-item${index === activeIndex ? ' is-active' : ''}`}
+                onMouseEnter={() => onHover(index)}
+                // 用 mousedown 并阻止默认行为：否则输入框先失焦，面板会被关掉
+                onMouseDown={(event) => {
+                  event.preventDefault()
+                  onPick(suggestion)
+                }}
+                // 键盘 / 脚本触发的合成点击（detail 为 0）没有 mousedown，在这里兜底
+                onClick={(event) => {
+                  if (event.detail > 0) return
+                  onPick(suggestion)
+                }}
+              >
+                <span className="slash-item-label">{suggestion.label}</span>
+                {suggestion.detail ? <span className="slash-item-detail">{suggestion.detail}</span> : null}
+                {suggestion.selected ? <Check size={13} className="menu-check" aria-hidden="true" /> : null}
+              </div>
+            </Fragment>
+          )
+        })}
       </div>
 
       {/* 空态放在 listbox 外面：listbox 只允许 option 子节点，这里用 status 让读屏能播报 */}
       {empty ? (
         <div className="slash-empty" role="status">
-          {view.command ? `没有匹配「${view.query}」的参数` : '没有匹配的命令'}
-          <span className="slash-empty-hint">按回车按当前内容执行或发送</span>
+          {view.freeText
+            ? view.query.trim().length > 0
+              ? `按回车执行「${view.skill?.name ?? ''}」`
+              : `输入任务描述后按回车执行「${view.skill?.name ?? ''}」`
+            : view.command
+              ? `没有匹配「${view.query}」的参数`
+              : '没有匹配的命令或技能'}
+          <span className="slash-empty-hint">
+            {view.freeText ? 'Esc 关闭面板' : '按回车按当前内容执行或发送'}
+          </span>
         </div>
       ) : null}
 
       <div className="slash-foot">
-        <span>{view.command ? '选择参数后立即执行' : '选择命令后继续补全参数'}</span>
+        <span>
+          {view.freeText
+            ? '输入任务后按回车执行技能'
+            : view.command
+              ? '选择参数后立即执行'
+              : '选择命令或技能后继续补全'}
+        </span>
         <span className="spacer" />
         <span>↑↓ 选择 · Tab/Enter 确认 · Esc 关闭</span>
       </div>

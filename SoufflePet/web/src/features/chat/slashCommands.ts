@@ -3,14 +3,14 @@
 
 import { useEffect, useState } from 'react'
 import { invoke } from '@/bridge/client'
-import type { ChatSnapshotDto, SlashCommandDto } from '@/bridge/contracts'
+import type { ChatSnapshotDto, SlashCommandDto, SlashSkillDto } from '@/bridge/contracts'
 
 /** 命令的触发字符：输入以它开头即进入命令模式。 */
 export const SLASH_TRIGGER = '/'
 
-/** 一条补全候选：命令名，或命令的参数值。 */
+/** 一条补全候选：命令名、命令的参数值，或一条技能。 */
 export interface SlashSuggestion {
-  kind: 'command' | 'argument'
+  kind: 'command' | 'argument' | 'skill'
   /** 选中后写进输入框（或直接交给宿主执行）的值。 */
   value: string
   label: string
@@ -19,17 +19,25 @@ export interface SlashSuggestion {
   selected?: boolean
   /** 命令阶段的候选带上定义，供预览区显示用法与说明。 */
   command?: SlashCommandDto
+  /** 技能候选带上定义，选择后写入「/技能名 」继续补充任务。 */
+  skill?: SlashSkillDto
+  /** 候选分组：内置命令与技能分开展示，分组之间加标题与分隔线。 */
+  group?: 'command' | 'skill'
 }
 
 /** 命令面板的完整视图：command 为空表示在选命令，否则表示已进入该命令的参数阶段。 */
 export interface SlashView {
   command: SlashCommandDto | null
+  /** 已进入某个技能的自由输入阶段：列出技能说明，输入任务后回车执行。 */
+  skill?: SlashSkillDto | null
   query: string
   suggestions: SlashSuggestion[]
   /** 预览区标题（命令用法）。 */
   usage: string
   /** 预览区说明。 */
   description: string
+  /** 技能阶段没有参数候选：直接输入任务描述，回车交给模型执行。 */
+  freeText?: boolean
 }
 
 /** 解析后的斜杠输入：命令名 + 参数，以及命令名与参数之间是否有分隔空格。 */
@@ -93,6 +101,14 @@ export function findCommand(commands: SlashCommandDto[], name: string): SlashCom
     commands.find((command) => command.aliases.some((alias) => alias.toLowerCase() === lowered)) ??
     null
   )
+}
+
+/** 按技能名查找（忽略大小写）；技能名就是斜杠后面的命令名。 */
+export function findSkill(skills: SlashSkillDto[], name: string): SlashSkillDto | null {
+  const key = name.trim().replace(/^\//, '')
+  if (!key) return null
+  const lowered = key.toLowerCase()
+  return skills.find((skill) => skill.name.toLowerCase() === lowered) ?? null
 }
 
 /**
@@ -186,28 +202,61 @@ export function defaultSuggestionIndex(view: SlashView | null): number {
   return index >= 0 ? index : 0
 }
 
-function commandSuggestions(commands: SlashCommandDto[], query: string): SlashSuggestion[] {
-  return rankSuggestions(commands, query, (command) => [
+/** 技能名必须是单个斜杠命令名：含空白或斜杠的名字无法从输入框触发，直接不列。 */
+const SKILL_NAME_PATTERN = /^[^\s/]+$/
+
+/** 与内置命令/别名重名的技能无法从斜杠入口区分（执行时也会先命中内置命令），不作为候选。 */
+function usableSkills(commands: SlashCommandDto[], skills: SlashSkillDto[]): SlashSkillDto[] {
+  const reserved = new Set(
+    commands.flatMap((command) => [command.name, ...command.aliases]).map((name) => name.toLowerCase()),
+  )
+  return skills.filter((skill) => SKILL_NAME_PATTERN.test(skill.name) && !reserved.has(skill.name.toLowerCase()))
+}
+
+/** 技能候选：按名称与描述模糊匹配。 */
+function skillSuggestions(commands: SlashCommandDto[], skills: SlashSkillDto[], query: string): SlashSuggestion[] {
+  return rankSuggestions(usableSkills(commands, skills), query, (skill) => [skill.name, skill.description]).map(
+    (skill) => ({
+      kind: 'skill' as const,
+      group: 'skill' as const,
+      value: skill.name,
+      label: `${SLASH_TRIGGER}${skill.name}`,
+      detail: skill.description,
+      skill,
+    }),
+  )
+}
+
+/** 命令阶段的候选：内置命令在前、技能在后，各自按匹配度排序；菜单按 group 加分组标题。 */
+function commandSuggestions(
+  commands: SlashCommandDto[],
+  skills: SlashSkillDto[],
+  query: string,
+): SlashSuggestion[] {
+  const commandItems = rankSuggestions(commands, query, (command) => [
     command.name,
     ...command.aliases,
     command.summary,
   ]).map((command) => ({
     kind: 'command' as const,
+    group: 'command' as const,
     value: command.name,
     label: command.usage,
     detail: command.summary,
     command,
   }))
+
+  return [...commandItems, ...skillSuggestions(commands, skills, query)]
 }
 
 /** 命令列表视图（按钮 / 消息操作菜单直接唤起时用，没有输入框也成立）。 */
-export function commandListView(commands: SlashCommandDto[]): SlashView {
+export function commandListView(commands: SlashCommandDto[], skills: SlashSkillDto[] = []): SlashView {
   return {
     command: null,
     query: '',
-    suggestions: commandSuggestions(commands, ''),
-    usage: '命令',
-    description: '选择一条命令；带参数的命令会继续列出可用参数。',
+    suggestions: commandSuggestions(commands, skills, ''),
+    usage: '命令与技能',
+    description: '选择一条命令或技能；带参数的命令会继续列出可用参数，技能则输入任务后按回车执行。',
   }
 }
 
@@ -225,52 +274,69 @@ export function argumentView(commands: SlashCommandDto[], command: SlashCommandD
 }
 
 /**
- * 根据输入框内容给出面板视图：`/mo` → 命令候选，`/model ` → 该会话的模型候选。
- * 输入不是命令时返回 null（界面据此关闭面板）。
+ * 根据输入框内容给出面板视图：`/mo` → 命令与技能候选，`/model ` → 该会话的模型候选，
+ * `/技能名 ` → 该技能的任务输入阶段。输入不是命令/技能时返回 null（界面据此关闭面板）。
  */
 export function resolveSlashView(
   commands: SlashCommandDto[],
   chat: ChatSnapshotDto,
   input: string,
+  skills: SlashSkillDto[] = [],
 ): SlashView | null {
   const parsed = parseSlashInput(input)
   if (!parsed) {
-    // 只输入了触发字符：还没到命令名，先把全部命令列出来
-    if (!/[\r\n]/.test(input) && BARE_TRIGGER.test(input)) return commandListView(commands)
+    // 只输入了触发字符：还没到命令名，先把全部命令与技能列出来
+    if (!/[\r\n]/.test(input) && BARE_TRIGGER.test(input)) return commandListView(commands, skills)
     return null
   }
 
-  // 还没输入空格：仍在选命令
+  // 还没输入空格：仍在选命令或技能
   if (!parsed.hasArgumentSeparator) {
-    const suggestions = commandSuggestions(commands, parsed.name)
-    const highlighted = suggestions[0]?.command
+    const suggestions = commandSuggestions(commands, skills, parsed.name)
+    const highlighted = suggestions[0]
     return {
       command: null,
       query: parsed.name,
       suggestions,
-      usage: highlighted?.usage ?? '命令',
-      description: highlighted?.description ?? '没有匹配的命令，按回车把当前内容发给模型。',
+      usage: highlighted?.kind === 'skill'
+        ? `${SLASH_TRIGGER}${highlighted.value} [任务描述]`
+        : highlighted?.command?.usage ?? '命令与技能',
+      description: highlighted?.detail ?? '没有匹配的命令或技能，按回车把当前内容发给模型。',
     }
   }
 
   const command = findCommand(commands, parsed.name)
-  if (!command) {
+  if (command) {
+    const args = argumentSuggestions(command, chat)
     return {
-      command: null,
-      query: parsed.name,
-      suggestions: [],
-      usage: `/${parsed.name}`,
-      description: '没有这条命令；按回车会把当前内容作为普通消息发送。',
+      command,
+      query: parsed.argument,
+      suggestions: rankSuggestions(args, parsed.argument, (arg) => [arg.label, arg.value, arg.detail]),
+      usage: command.usage,
+      description: command.description,
     }
   }
 
-  const args = argumentSuggestions(command, chat)
+  // 已选中技能：没有参数候选，直接输入任务描述，回车交给模型执行
+  const skill = findSkill(usableSkills(commands, skills), parsed.name)
+  if (skill) {
+    return {
+      command: null,
+      skill,
+      query: parsed.argument,
+      suggestions: [],
+      usage: `${SLASH_TRIGGER}${skill.name} [任务描述]`,
+      description: skill.description || `技能「${skill.name}」：输入任务后按回车执行。`,
+      freeText: true,
+    }
+  }
+
   return {
-    command,
-    query: parsed.argument,
-    suggestions: rankSuggestions(args, parsed.argument, (arg) => [arg.label, arg.value, arg.detail]),
-    usage: command.usage,
-    description: command.description,
+    command: null,
+    query: parsed.name,
+    suggestions: [],
+    usage: `/${parsed.name}`,
+    description: '没有这条命令或技能；按回车会把当前内容作为普通消息发送。',
   }
 }
 
@@ -287,6 +353,16 @@ export function draftAfterPick(command: SlashCommandDto | null, suggestion: Slas
 export function commandText(command: SlashCommandDto | null, suggestion: SlashSuggestion): string {
   if (suggestion.kind === 'command') return `${SLASH_TRIGGER}${suggestion.value}`
   return `${SLASH_TRIGGER}${command?.name ?? ''} ${suggestion.value}`.trimEnd()
+}
+
+/**
+ * 把一次技能选择变成发给模型的消息。只提技能名、不嵌入正文：
+ * 系统提示词要求模型在用户提到技能时先调用 read_skill 读取完整说明，
+ * 这样技能正文由模型按需加载，不会把大段说明重复塞进对话历史。
+ */
+export function skillInvocationText(name: string, argument: string): string {
+  const task = argument.trim()
+  return task.length > 0 ? `使用技能「${name}」：${task}` : `使用技能「${name}」。`
 }
 
 /** 面板里的键盘操作结果：移动高亮、确认候选、关闭面板，或交给输入框处理。 */
@@ -370,4 +446,31 @@ export function useSlashCommands(): SlashCommandDto[] {
   }, [])
 
   return commands
+}
+
+/** 读取目标会话工作区里已启用的技能；宿主不可用或没有技能时返回空列表。 */
+export function loadSlashSkills(sessionId: string): Promise<SlashSkillDto[]> {
+  return invoke<{ skills: SlashSkillDto[] }>('chat.skill.list', { sessionId })
+    .then((result) => result?.skills ?? [])
+    .catch(() => [])
+}
+
+/**
+ * 组件用的技能目录：技能随会话工作区变化，切换会话或工作区后重新扫描。
+ * 首帧为空，面板先只显示内置命令，扫描结果到达后补上「技能」分组。
+ */
+export function useSlashSkills(sessionId: string, workspacePath?: string | null): SlashSkillDto[] {
+  const [skills, setSkills] = useState<SlashSkillDto[]>([])
+
+  useEffect(() => {
+    let alive = true
+    void loadSlashSkills(sessionId).then((list) => {
+      if (alive) setSkills(list)
+    })
+    return () => {
+      alive = false
+    }
+  }, [sessionId, workspacePath])
+
+  return skills
 }
