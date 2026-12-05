@@ -83,17 +83,17 @@ public sealed partial class ChatTools
                 return [new TextContent($"文件「{info.Name}」大小为 {FormatSize(info.Length)}，超过 {FormatSize(ReadFileMaxBytes)} 的读取上限，未读取。")];
 
             var data = File.ReadAllBytes(info.FullName);
-            // 上游普遍不接受 GIF（含动画表情），取第一帧转成 PNG 再交给模型
-            if (string.Equals(info.Extension, ".gif", StringComparison.OrdinalIgnoreCase))
+            if (mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
             {
-                if (TryConvertGifFirstFrame(data) is not { } png)
-                    return [new TextContent($"「{info.Name}」是 GIF（{FormatSize(info.Length)}），但第一帧无法解码，未发送。")];
+                // 按内容而不是后缀判断：有些下载源把动图存成 .jpg，直接按后缀声明 image/jpeg
+                // 会让上游拿到动态内容或格式不符的字节，请求直接失败。
+                if (NormalizeImage(data) is not { } image)
+                    return [new TextContent($"「{info.Name}」看起来是图片，但内容无法解码，未发送。")];
 
-                return
-                [
-                    new TextContent($"已读取 GIF「{info.Name}」的第一帧并转为 PNG（原文件 {FormatSize(info.Length)}）。"),
-                    new DataContent(png, "image/png")
-                ];
+                var note = image.Converted
+                    ? $"已读取图片「{info.Name}」（{FormatSize(info.Length)}；动态图或非 PNG/JPEG 内容已取第一帧转为 PNG）。"
+                    : $"已读取{DescribeMedia(image.MediaType)}「{info.Name}」（{FormatSize(info.Length)}）。";
+                return [new TextContent(note), new DataContent(image.Data, image.MediaType)];
             }
 
             return
@@ -166,29 +166,52 @@ public sealed partial class ChatTools
         return [new TextContent($"{header}\n{builder}")];
     }
 
-    /// <summary>把 GIF 的第一帧转成 PNG：上游接口普遍不接受 GIF，普通静态图片则可以。</summary>
-    internal static byte[]? TryConvertGifFirstFrame(byte[] data)
+    /// <summary>图片归一化结果：<see cref="Data" /> 是要发送的字节，<see cref="Converted" /> 表示已取帧重编码为 PNG。</summary>
+    internal readonly record struct ImageNormalization(byte[] Data, string MediaType, bool Converted);
+
+    /// <summary>
+    /// 按字节内容识别真实图片格式（不信任后缀）：动图（GIF / APNG / 动态 WebP 等）
+    /// 和 PNG/JPEG 以外的静态图都取第一帧转成 PNG，避免上游拿到动态内容或与后缀不符的字节后拒绝请求；
+    /// 静态 PNG/JPEG 原样发送，MIME 仍按真实内容纠正。内容无法识别时返回 null。
+    /// </summary>
+    internal static ImageNormalization? NormalizeImage(byte[] data)
     {
         try
         {
             using var stream = new MemoryStream(data);
             using var codec = SKCodec.Create(stream);
-            if (codec is null || codec.FrameCount <= 0) return null;
+            if (codec is null) return null;
 
-            var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
-            using var bitmap = new SKBitmap(info);
-            var result = codec.GetPixels(info, bitmap.GetPixels());
-            if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput)) return null;
+            var format = codec.EncodedFormat;
+            // GIF 即使只有一帧也转 PNG：上游普遍不接受 image/gif
+            var animated = codec.FrameCount > 1 || format == SKEncodedImageFormat.Gif;
+            if (!animated && format is SKEncodedImageFormat.Png or SKEncodedImageFormat.Jpeg)
+            {
+                var mediaType = format == SKEncodedImageFormat.Png ? "image/png" : "image/jpeg";
+                return new ImageNormalization(data, mediaType, false);
+            }
 
-            using var image = SKImage.FromBitmap(bitmap);
-            using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
-            return encoded?.ToArray();
+            if (DecodeFirstFrameToPng(codec) is not { } png) return null;
+            return new ImageNormalization(png, "image/png", true);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException)
         {
-            Logger.Debug(ex, "GIF 首帧转换失败");
+            Logger.Debug(ex, "图片内容识别失败");
             return null;
         }
+    }
+
+    /// <summary>把编码器的第一帧解码并重编码为 PNG；解码失败返回 null。</summary>
+    private static byte[]? DecodeFirstFrameToPng(SKCodec codec)
+    {
+        var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using var bitmap = new SKBitmap(info);
+        var result = codec.GetPixels(info, bitmap.GetPixels());
+        if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput)) return null;
+
+        using var image = SKImage.FromBitmap(bitmap);
+        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+        return encoded?.ToArray();
     }
 
     /// <summary>可转成多模态内容直接交给模型的媒体类型（图片、音频）；其他返回 null。</summary>
