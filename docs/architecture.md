@@ -1,6 +1,6 @@
 # SoufflePet 架构说明
 
-本文是仓库的模块索引与分层约定。插件开发细节见 [plugin-architecture.md](plugin-architecture.md)，React 桥契约见 [react-ui-contract.md](react-ui-contract.md)。
+本文是仓库的模块索引与分层约定。插件开发细节见 [plugin-architecture.md](plugin-architecture.md)，React 桥契约见 [soufflepet-ui-contract](../.agents/skills/soufflepet-ui-contract/SKILL.md)。
 
 ## 1. 分层与依赖方向
 

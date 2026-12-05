@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Shasnow
 
 /**
- * 前端独立开发用的 mock 宿主：实现 docs/react-ui-contract.md 的 v1 方法与事件。
+ * 前端独立开发用的 mock 宿主：实现 .agents/skills/soufflepet-ui-contract 的 v1 方法与事件。
  * 只在页面里运行，不写入任何宿主持久化数据；生产包体积很小，只有无宿主时才启用。
  */
 

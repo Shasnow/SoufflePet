@@ -118,7 +118,7 @@ SoufflePet.sln
 | React SPA 源码 | [web/src](SoufflePet/web/src)、[App.tsx](SoufflePet/web/src/app/App.tsx) |
 | React 宿主窗口 / 桥 | [AppWebWindow.cs](SoufflePet/Presentation/Windows/Web/AppWebWindow.cs)、[WebBridgeServer.cs](SoufflePet/Presentation/Web/Bridge/WebBridgeServer.cs)、[ChatRpc.cs](SoufflePet/Presentation/Web/Rpc/ChatRpc.cs) |
 | 设置 API / 设置页 | [SettingsApi.cs](SoufflePet/Presentation/Web/Rpc/SettingsApi.cs)、[SettingsDto.cs](SoufflePet/Presentation/Web/Dto/SettingsDto.cs)、[features/settings](SoufflePet/web/src/features/settings) |
-| 桥接契约 / mock 宿主 | [react-ui-contract.md](docs/react-ui-contract.md)、[client.ts](SoufflePet/web/src/bridge/client.ts)、[mock-host.ts](SoufflePet/web/src/bridge/mock-host.ts) |
+| 桥接契约 / mock 宿主 | [SKILL.md](.agents/skills/soufflepet-ui-contract/SKILL.md)、[client.ts](SoufflePet/web/src/bridge/client.ts)、[mock-host.ts](SoufflePet/web/src/bridge/mock-host.ts) |
 | OKLCH 主题 | [tokens.css](SoufflePet/web/src/styles/tokens.css)、[oklch.ts](SoufflePet/web/src/theme/oklch.ts)、[ThemeService.cs](SoufflePet/Presentation/Web/Theme/ThemeService.cs) |
 | Core 领域层 / 组合根 | [SoufflePet.Core](SoufflePet.Core)、[CoreServiceCollectionExtensions.cs](SoufflePet.Core/Services/CoreServiceCollectionExtensions.cs) |
 | 架构总览 / 插件规范 | [architecture.md](docs/architecture.md)、[plugin-architecture.md](docs/plugin-architecture.md) |

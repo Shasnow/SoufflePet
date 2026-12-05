@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 
 namespace SoufflePet.Core.Chat;
 
-/// <summary>消息种类常量：与 docs/react-ui-contract.md 的 <c>ChatMessageKind</c> 一一对应。</summary>
+/// <summary>消息种类常量：与 .agents/skills/soufflepet-ui-contract 的 <c>ChatMessageKind</c> 一一对应。</summary>
 public static class ChatMessageKinds
 {
     public const string User = "user";

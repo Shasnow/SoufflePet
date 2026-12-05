@@ -9,7 +9,7 @@ using System.Text.Json.Serialization;
 namespace SoufflePet.Presentation.Web.Dto;
 
 /// <summary>
-/// React UI 的 v1 DTO（与 docs/react-ui-contract.md 及 web/src/bridge/contracts.ts 对齐）。
+/// React UI 的 v1 DTO（与 .agents/skills/soufflepet-ui-contract 及 web/src/bridge/contracts.ts 对齐）。
 /// 记录类型只用于桥接投影，不参与业务状态；字段名统一走 camelCase。
 /// </summary>
 public sealed record PetDto(string Name, string Initial);

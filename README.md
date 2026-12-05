@@ -238,7 +238,7 @@ pnpm --dir SoufflePet/web test         # Vitest
 pnpm --dir SoufflePet/web screenshots  # 五档宽度截图 → .verifybuild/ui
 ```
 
-> React 单页应用与宿主桥（`AppWebWindow` / JSON-RPC）按 [docs/react-ui-contract.md](docs/react-ui-contract.md) 实现并已冻结 v1 契约。
+> React 单页应用与宿主桥（`AppWebWindow` / JSON-RPC）按 [`.agents/skills/soufflepet-ui-contract`](.agents/skills/soufflepet-ui-contract/SKILL.md) 实现并已冻结 v1 契约。
 
 启动开关：
 

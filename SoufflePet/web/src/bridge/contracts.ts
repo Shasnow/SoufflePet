@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Shasnow
 
 /**
- * React SPA 与宿主之间的 v1 契约。字段定义以 docs/react-ui-contract.md 为准。
+ * React SPA 与宿主之间的 v1 契约。字段定义以 .agents/skills/soufflepet-ui-contract/SKILL.md 为准。
  * 任何新增都必须是可选字段/新方法；语义变更必须升 protocolVersion。
  */
 

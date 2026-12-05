@@ -4,7 +4,7 @@
 /*
  * 颜色字面量检查：除 tokens.css 外，源码里不允许出现 #hex / rgb( / hsl( / oklch(。
  *
- * 迁移期规则（docs/react-ui-contract.md §6）：
+ * 迁移期规则（.agents/skills/soufflepet-ui-contract/references/05-theme-storage-security.md §6）：
  * - tokens.css 是唯一色值来源；
  * - 组件必须用 var(--…) / Tailwind 语义色；
  * - 测试文件可构造色值用于断言；

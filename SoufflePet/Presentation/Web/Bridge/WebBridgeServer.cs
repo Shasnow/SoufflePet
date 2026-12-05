@@ -42,7 +42,7 @@ public sealed class BridgeRpcException(string code, string message) : Exception(
 }
 
 /// <summary>
-/// 宿主 → 页面 / 页面 → 宿主的 JSON-RPC 桥（docs/react-ui-contract.md v1）。
+/// 宿主 → 页面 / 页面 → 宿主的 JSON-RPC 桥（.agents/skills/soufflepet-ui-contract v1）。
 /// 页面侧通过 NativeWebView 注入的 invokeCSharpAction 发请求；本类通过 InvokeScript 调
 /// window.__bridge.receive。超过 256 KB 的快照/事件改走 LocalFileServer 的 /state token。
 /// </summary>
