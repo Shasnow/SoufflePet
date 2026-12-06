@@ -150,6 +150,9 @@ public class NativePetWindow : Window, IPetWindow
             _control.PlayHeadPatReaction();
             appWindow.WakeByHeadPat(this);
         };
+        // 重置模型 = 把模型大小与窗口内位置恢复默认（与托盘菜单的「重置模型」同一入口）
+        var resetItem = new MenuItem { Header = "重置模型" };
+        resetItem.Click += (_, _) => ResetModel();
         // 「切换模型」子项每次弹出前按设置重建：导入/移除模型后不用重启即可看到新列表，
         // 当前模型的勾选也随之下标同步；点选只改下标，重载由 App 的设置变更订阅统一触发
         _modelMenu = new MenuItem { Header = "切换模型" };
@@ -162,7 +165,7 @@ public class NativePetWindow : Window, IPetWindow
         RebuildMotionMenu();
         _petMenu = new MenuFlyout
         {
-            Items = { pokeItem, patItem, _modelMenu, _expressionMenu, _motionMenu }
+            Items = { pokeItem, patItem, resetItem, _modelMenu, _expressionMenu, _motionMenu }
         };
         _petMenu.Opening += (_, _) =>
         {
@@ -174,7 +177,7 @@ public class NativePetWindow : Window, IPetWindow
         // 交互：
         // - 左键按住拖动（位移 > 6px）→ 系统级拖拽窗口
         // - 左键单击 → 呼出 / 收起 LLM 对话窗口
-        // - 右键 → 在光标处弹出交互菜单（戳一戳 / 摸摸头）
+        // - 右键 → 在光标处弹出交互菜单（戳一戳 / 摸摸头 / 重置模型 / 切换模型 / 表情 / 动作）
         // - 滚轮 → 缩放模型
         // - 中键按住拖动 → 移动模型在窗口内的位置（不移动窗口）
         Point? pressPoint = null;

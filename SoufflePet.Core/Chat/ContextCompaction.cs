@@ -15,7 +15,7 @@ namespace SoufflePet.Core.Chat;
 public static class ContextCompaction
 {
     /// <summary>占用达到窗口的这个比例即触发压缩。</summary>
-    public const double TriggerRatio = 0.9;
+    public const double TriggerRatio = 0.8;
 
     /// <summary>为模型输出预留的 token：避免请求本身把窗口顶满、拿不到回复。</summary>
     public const int ReservedOutputTokens = 4096;
