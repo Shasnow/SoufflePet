@@ -18,7 +18,7 @@ import { DiffCard } from '@/features/chat/DiffCard'
 import { useSlashPaletteStore } from '@/stores/slashPaletteStore'
 import { RenderMarkdown } from '@/ui/Markdown'
 import { UsageCapsule } from '@/ui/Usage'
-import { firstLine, formatClock, latestLine } from '@/ui/format'
+import { firstLine, formatMessageTime, latestLine } from '@/ui/format'
 
 interface MessageItemProps {
   sessionId: string
@@ -91,7 +91,7 @@ function MessageItemInner({ sessionId, message, streaming }: MessageItemProps) {
 
   const meta = showMeta ? (
     <div className="bubble-meta">
-      <span className="bubble-time">{formatClock(message.time)}</span>
+      <span className="bubble-time">{formatMessageTime(message.time)}</span>
       {message.usage ? <UsageCapsule usage={message.usage} /> : null}
       <div className="bubble-actions">
         <button type="button" className="icon-btn" aria-label="复制消息" title="复制" onClick={() => void copy()}>

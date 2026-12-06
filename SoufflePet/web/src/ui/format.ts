@@ -25,6 +25,23 @@ export function formatDateTime(iso: string): string {
   }).format(date)
 }
 
+/** 气泡时间：当天只显示时刻，跨天补日期，跨年再补年份。 */
+export function formatMessageTime(iso: string, now = new Date()): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  const clock = formatClock(iso)
+  if (
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate()
+  ) {
+    return clock
+  }
+  const day = `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  const prefix = date.getFullYear() === now.getFullYear() ? '' : `${date.getFullYear()}-`
+  return `${prefix}${day} ${clock}`
+}
+
 /** 侧栏用的相对时间：刚刚 / 5 分钟前 / 昨天 / 3 天前 / 具体日期。 */
 export function formatRelative(iso: string, now = Date.now()): string {
   const date = new Date(iso)
