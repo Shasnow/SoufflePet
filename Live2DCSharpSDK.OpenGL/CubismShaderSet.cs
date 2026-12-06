@@ -35,6 +35,10 @@ internal record CubismShaderSet
     /// </summary>
     internal int SamplerTexture1Location;
     /// <summary>
+    /// シェーダプログラムに渡す変数のアドレス(ブレンド用テクスチャ)
+    /// </summary>
+    internal int SamplerBlendTextureLocation;
+    /// <summary>
     /// シェーダプログラムに渡す変数のアドレス(BaseColor)
     /// </summary>
     internal int UniformBaseColorLocation;

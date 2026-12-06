@@ -46,6 +46,10 @@ public unsafe abstract class CubismClippingContext(CubismClippingManager manager
     /// </summary>
     public List<int> ClippedDrawableIndexList = [];
     /// <summary>
+    /// このマスクにクリップされるオフスクリーンのリスト
+    /// </summary>
+    public List<int> ClippedOffscreenIndexList = [];
+    /// <summary>
     /// このマスクが割り当てられるレンダーテクスチャ（フレームバッファ）やカラーバッファのインデックス
     /// </summary>
     public int BufferIndex;
@@ -59,5 +63,14 @@ public unsafe abstract class CubismClippingContext(CubismClippingManager manager
     public void AddClippedDrawable(int drawableIndex)
     {
         ClippedDrawableIndexList.Add(drawableIndex);
+    }
+
+    /// <summary>
+    /// このマスクにクリップされるオフスクリーンを追加する
+    /// </summary>
+    /// <param name="offscreenIndex">クリッピング対象に追加するオフスクリーンのインデックス</param>
+    public void AddClippedOffscreen(int offscreenIndex)
+    {
+        ClippedOffscreenIndexList.Add(offscreenIndex);
     }
 }

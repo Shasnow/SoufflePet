@@ -81,6 +81,23 @@ public class CubismMoc : IDisposable
     }
 
     /// <summary>
+    /// Mocファイルのフォーマットバージョンを取得する。
+    /// </summary>
+    /// <param name="mocBytes">Mocファイルのバッファ</param>
+    /// <returns>csmMocVersion</returns>
+    public static uint GetMocVersionFromBuffer(byte[] mocBytes)
+    {
+        IntPtr alignedBuffer = CubismFramework.AllocateAligned(mocBytes.Length, CsmEnum.csmAlignofMoc);
+        Marshal.Copy(mocBytes, 0, alignedBuffer, mocBytes.Length);
+
+        uint version = CubismCore.GetMocVersion(alignedBuffer, mocBytes.Length);
+
+        CubismFramework.DeallocateAligned(alignedBuffer);
+
+        return version;
+    }
+
+    /// <summary>
     /// Checks consistency of a moc.
     /// </summary>
     /// <param name="address">Address of unrevived moc. The address must be aligned to 'csmAlignofMoc'.</param>

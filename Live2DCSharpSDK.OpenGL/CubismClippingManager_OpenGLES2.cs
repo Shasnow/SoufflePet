@@ -25,7 +25,9 @@ public class CubismClippingManager_OpenGLES2(OpenGLApi gl) : CubismClippingManag
     /// <param name="renderer">レンダラのインスタンス</param>
     /// <param name="lastFBO">フレームバッファ</param>
     /// <param name="lastViewport">ビューポート</param>
-    internal unsafe void SetupClippingContext(CubismModel model, CubismRenderer_OpenGLES2 renderer, int lastFBO, int[] lastViewport)
+    /// <param name="drawableObjectType">描画オブジェクトの種別</param>
+    internal unsafe void SetupClippingContext(CubismModel model, CubismRenderer_OpenGLES2 renderer,
+        int lastFBO, int[] lastViewport, CubismRenderer.DrawableObjectType drawableObjectType)
     {
         // 全てのクリッピングを用意する
         // 同じクリップ（複数の場合はまとめて１つのクリップ）を使う場合は１度だけ設定する
@@ -36,7 +38,7 @@ public class CubismClippingManager_OpenGLES2(OpenGLApi gl) : CubismClippingManag
             var cc = ClippingContextListForMask[clipIndex];
 
             // このクリップを利用する描画オブジェクト群全体を囲む矩形を計算
-            CalcClippedDrawTotalBounds(model, cc!);
+            CalcClippedDrawTotalBounds(model, cc!, drawableObjectType);
 
             if (cc!.IsUsing)
             {
@@ -54,10 +56,10 @@ public class CubismClippingManager_OpenGLES2(OpenGLApi gl) : CubismClippingManag
         gl.Viewport(0, 0, (int)ClippingMaskBufferSize.X, (int)ClippingMaskBufferSize.Y);
 
         // 後の計算のためにインデックスの最初をセット
-        CurrentMaskBuffer = renderer.GetMaskBuffer(0);
-        var buffer = (CurrentMaskBuffer as CubismOffscreenSurface_OpenGLES2)!;
+        var currentMaskBuffer = GetMaskBuffer(renderer, 0, drawableObjectType);
+
         // ----- マスク描画処理 -----
-        buffer.BeginDraw(lastFBO);
+        currentMaskBuffer.BeginDraw(lastFBO);
 
         renderer.PreDraw(); // バッファをクリアする
 
@@ -84,26 +86,23 @@ public class CubismClippingManager_OpenGLES2(OpenGLApi gl) : CubismClippingManag
         }
 
         // 実際にマスクを生成する
-        // 全てのマスクをどの様にレイアウトして描くかを決定し、ClipContext , ClippedDrawContext に記憶する
         for (int clipIndex = 0; clipIndex < ClippingContextListForMask.Count; clipIndex++)
         {
             // --- 実際に１つのマスクを描く ---
             var clipContext = ClippingContextListForMask[clipIndex];
-            RectF allClippedDrawRect = clipContext!.AllClippedDrawRect; //このマスクを使う、全ての描画オブジェクトの論理座標上の囲み矩形
-            RectF layoutBoundsOnTex01 = clipContext.LayoutBounds; //この中にマスクを収める
+            RectF allClippedDrawRect = clipContext!.AllClippedDrawRect;
+            RectF layoutBoundsOnTex01 = clipContext.LayoutBounds;
             float MARGIN = 0.05f;
 
-            // clipContextに設定したオフスクリーンサーフェイスをインデックスで取得
-            var clipContextOffscreenSurface = renderer.GetMaskBuffer(clipContext.BufferIndex);
+            // clipContextに設定したレンダーテクスチャをインデックスで取得
+            var clipContextMaskBuffer = GetMaskBuffer(renderer, clipContext.BufferIndex, drawableObjectType);
 
-            // 現在のオフスクリーンサーフェイスがclipContextのものと異なる場合
-            if (CurrentMaskBuffer != clipContextOffscreenSurface)
+            // 現在のレンダーターゲットがclipContextのものと異なる場合
+            if (currentMaskBuffer != clipContextMaskBuffer)
             {
-                buffer.EndDraw();
-                CurrentMaskBuffer = clipContextOffscreenSurface;
-                buffer = (CurrentMaskBuffer as CubismOffscreenSurface_OpenGLES2)!;
-                // マスク用RenderTextureをactiveにセット
-                buffer.BeginDraw(lastFBO);
+                currentMaskBuffer.EndDraw();
+                currentMaskBuffer = clipContextMaskBuffer;
+                currentMaskBuffer.BeginDraw(lastFBO);
 
                 // バッファをクリアする。
                 renderer.PreDraw();
@@ -112,9 +111,6 @@ public class CubismClippingManager_OpenGLES2(OpenGLApi gl) : CubismClippingManag
             // モデル座標上の矩形を、適宜マージンを付けて使う
             TmpBoundsOnModel.SetRect(allClippedDrawRect);
             TmpBoundsOnModel.Expand(allClippedDrawRect.Width * MARGIN, allClippedDrawRect.Height * MARGIN);
-            //########## 本来は割り当てられた領域の全体を使わず必要最低限のサイズがよい
-            // シェーダ用の計算式を求める。回転を考慮しない場合は以下のとおり
-            // movePeriod' = movePeriod * scaleX + offX     [[ movePeriod' = (movePeriod - tmpBoundsOnModel.movePeriod)*scale + layoutBoundsOnTex01.movePeriod ]]
             float scaleX = layoutBoundsOnTex01.Width / TmpBoundsOnModel.Width;
             float scaleY = layoutBoundsOnTex01.Height / TmpBoundsOnModel.Height;
 
@@ -124,41 +120,59 @@ public class CubismClippingManager_OpenGLES2(OpenGLApi gl) : CubismClippingManag
             clipContext.MatrixForMask.SetMatrix(TmpMatrixForMask.Tr);
             clipContext.MatrixForDraw.SetMatrix(TmpMatrixForDraw.Tr);
 
-            // 実際の描画を行う
+            if (drawableObjectType == CubismRenderer.DrawableObjectType.Offscreen)
+            {
+                // clipContext * mvp^-1
+                var invertMvp = renderer.GetMvpMatrix().GetInvert();
+                clipContext.MatrixForDraw.MultiplyByMatrix(invertMvp);
+            }
+
+            // マスクがクリアされていないなら処理する
+            if (!ClearedMaskBufferFlags[clipContext.BufferIndex])
+            {
+                // マスクをクリアする
+                // 1が無効（描かれない）領域、0が有効（描かれる）領域。
+                gl.ClearColor(1.0f, 1.0f, 1.0f, 1.0f);
+                gl.Clear(gl.GL_COLOR_BUFFER_BIT);
+                ClearedMaskBufferFlags[clipContext.BufferIndex] = true;
+            }
+
+            // 実際の描画を行う（マスク形状は Drawable のインデックスリスト）
             int clipDrawCount = clipContext.ClippingIdCount;
             for (int i = 0; i < clipDrawCount; i++)
             {
-                int clipDrawIndex = clipContext.ClippingIdList[i];
-
-                // 頂点情報が更新されておらず、信頼性がない場合は描画をパスする
-                if (!model.GetDrawableDynamicFlagVertexPositionsDidChange(clipDrawIndex))
-                {
-                    continue;
-                }
-
-                renderer.IsCulling = model.GetDrawableCulling(clipDrawIndex);
-
-                // マスクがクリアされていないなら処理する
-                if (!ClearedMaskBufferFlags[clipContext.BufferIndex])
-                {
-                    // マスクをクリアする
-                    // 1が無効（描かれない）領域、0が有効（描かれる）領域。（シェーダーCd*Csで0に近い値をかけてマスクを作る。1をかけると何も起こらない）
-                    gl.ClearColor(1.0f, 1.0f, 1.0f, 1.0f);
-                    gl.Clear(gl.GL_COLOR_BUFFER_BIT);
-                    ClearedMaskBufferFlags[clipContext.BufferIndex] = true;
-                }
-
-                // 今回専用の変換を適用して描く
-                // チャンネルも切り替える必要がある(A,R,G,B)
-                renderer.ClippingContextBufferForMask = clipContext;
-
-                renderer.DrawMeshOpenGL(model, clipDrawIndex);
+                DrawClipDrawable(model, renderer, clipContext, clipContext.ClippingIdList[i]);
             }
         }
 
         // --- 後処理 ---
-        buffer.EndDraw();
+        currentMaskBuffer.EndDraw();
         renderer.ClippingContextBufferForMask = null;
         gl.Viewport(lastViewport[0], lastViewport[1], lastViewport[2], lastViewport[3]);
+    }
+
+    private static void DrawClipDrawable(CubismModel model, CubismRenderer_OpenGLES2 renderer,
+        CubismClippingContext clipContext, int clipDrawIndex)
+    {
+        // 頂点情報が更新されておらず、信頼性がない場合は描画をパスする
+        if (!model.GetDrawableDynamicFlagVertexPositionsDidChange(clipDrawIndex))
+        {
+            return;
+        }
+
+        renderer.IsCulling = model.GetDrawableCulling(clipDrawIndex);
+
+        // 今回専用の変換を適用して描く
+        renderer.ClippingContextBufferForMask = clipContext;
+
+        renderer.DrawMeshOpenGL(model, clipDrawIndex);
+    }
+
+    private static CubismRenderTarget_OpenGLES2 GetMaskBuffer(CubismRenderer_OpenGLES2 renderer, int index,
+        CubismRenderer.DrawableObjectType drawableObjectType)
+    {
+        return drawableObjectType == CubismRenderer.DrawableObjectType.Offscreen
+            ? renderer.GetOffscreenMaskBuffer(index)
+            : renderer.GetDrawableMaskBuffer(index);
     }
 }

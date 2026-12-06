@@ -49,6 +49,10 @@ public abstract class CubismClippingManager
     /// </summary>
     public List<CubismClippingContext?> ClippingContextListForDraw { get; init; } = [];
     /// <summary>
+    /// オフスクリーン用クリッピングコンテキストのリスト
+    /// </summary>
+    public List<CubismClippingContext?> ClippingContextListForOffscreen { get; init; } = [];
+    /// <summary>
     /// クリッピングマスクのバッファサイズ（初期値:256）
     /// </summary>
     public Vector2 ClippingMaskBufferSize { get; private set; }
@@ -93,6 +97,7 @@ public abstract class CubismClippingManager
     public void Dispose()
     {
         ClippingContextListForDraw.Clear();
+        ClippingContextListForOffscreen.Clear();
         ClippingContextListForMask.Clear();
         ChannelColors.Clear();
         ClearedMaskBufferFlags.Clear();
@@ -104,7 +109,8 @@ public abstract class CubismClippingManager
     /// </summary>
     /// <param name="model">モデルのインスタンス</param>
     /// <param name="maskBufferCount">バッファの生成数</param>
-    public unsafe void Initialize(CubismModel model, int maskBufferCount)
+    /// <param name="drawableObjectType">描画オブジェクトの種別</param>
+    public unsafe void Initialize(CubismModel model, int maskBufferCount, CubismRenderer.DrawableObjectType drawableObjectType = CubismRenderer.DrawableObjectType.Drawable)
     {
         RenderTextureCount = maskBufferCount;
 
@@ -119,29 +125,56 @@ public abstract class CubismClippingManager
             ClearedMaskBufferFlags.Add(false);
         }
 
+        int objectCount;
+        int* objectMaskCounts;
+        int** objectMasks;
+        List<CubismClippingContext?> objectClippingContextList;
+
+        if (drawableObjectType == CubismRenderer.DrawableObjectType.Offscreen)
+        {
+            objectCount = model.GetOffscreenCount();
+            objectMaskCounts = model.GetOffscreenMaskCounts();
+            objectMasks = model.GetOffscreenMasks();
+            objectClippingContextList = ClippingContextListForOffscreen;
+        }
+        else
+        {
+            objectCount = model.GetDrawableCount();
+            objectMaskCounts = model.GetDrawableMaskCounts();
+            objectMasks = model.GetDrawableMasks();
+            objectClippingContextList = ClippingContextListForDraw;
+        }
+
         //クリッピングマスクを使う描画オブジェクトを全て登録する
         //クリッピングマスクは、通常数個程度に限定して使うものとする
-        for (int i = 0; i < model.GetDrawableCount(); i++)
+        for (int i = 0; i < objectCount; i++)
         {
-            if (model.GetDrawableMaskCounts()[i] <= 0)
+            if (objectMaskCounts[i] <= 0)
             {
                 //クリッピングマスクが使用されていないアートメッシュ（多くの場合使用しない）
-                ClippingContextListForDraw.Add(null);
+                objectClippingContextList.Add(null);
                 continue;
             }
 
             // 既にあるClipContextと同じかチェックする
-            var cc = FindSameClip(model.GetDrawableMasks()[i], model.GetDrawableMaskCounts()[i]);
+            var cc = FindSameClip(objectMasks[i], objectMaskCounts[i]);
             if (cc == null)
             {
                 // 同一のマスクが存在していない場合は生成する
-                cc = CreateClippingContext(this, model, model.GetDrawableMasks()[i], model.GetDrawableMaskCounts()[i]);
+                cc = CreateClippingContext(this, model, objectMasks[i], objectMaskCounts[i]);
                 ClippingContextListForMask.Add(cc);
             }
 
-            cc.AddClippedDrawable(i);
+            if (drawableObjectType == CubismRenderer.DrawableObjectType.Offscreen)
+            {
+                cc.AddClippedOffscreen(i);
+            }
+            else
+            {
+                cc.AddClippedDrawable(i);
+            }
 
-            ClippingContextListForDraw.Add(cc);
+            objectClippingContextList.Add(cc);
         }
     }
 
@@ -189,7 +222,9 @@ public abstract class CubismClippingManager
     /// </summary>
     /// <param name="model">モデルのインスタンス</param>
     /// <param name="isRightHanded">処理が右手系であるか</param>
-    public void SetupMatrixForHighPrecision(CubismModel model, bool isRightHanded)
+    public void SetupMatrixForHighPrecision(CubismModel model, bool isRightHanded,
+        CubismRenderer.DrawableObjectType drawableObjectType = CubismRenderer.DrawableObjectType.Drawable,
+        CubismMatrix44? mvp = null)
     {
         // 全てのクリッピングを用意する
         // 同じクリップ（複数の場合はまとめて１つのクリップ）を使う場合は１度だけ設定する
@@ -200,7 +235,7 @@ public abstract class CubismClippingManager
             var cc = ClippingContextListForMask[clipIndex];
 
             // このクリップを利用する描画オブジェクト群全体を囲む矩形を計算
-            CalcClippedDrawTotalBounds(model, cc);
+            CalcClippedDrawTotalBounds(model, cc, drawableObjectType);
 
             if (cc.IsUsing)
             {
@@ -213,7 +248,7 @@ public abstract class CubismClippingManager
             return;
         }
         // マスク行列作成処理
-        SetupLayoutBounds(0);
+        SetupLayoutBounds(usingClipCount);
 
         // サイズがレンダーテクスチャの枚数と合わない場合は合わせる
         if (ClearedMaskBufferFlags.Count != RenderTextureCount)
@@ -278,6 +313,13 @@ public abstract class CubismClippingManager
 
             clipContext.MatrixForMask.SetMatrix(TmpMatrixForMask.Tr);
             clipContext.MatrixForDraw.SetMatrix(TmpMatrixForDraw.Tr);
+
+            if (drawableObjectType == CubismRenderer.DrawableObjectType.Offscreen && mvp != null)
+            {
+                // clipContext * mvp^-1
+                var invertMvp = mvp.GetInvert();
+                clipContext.MatrixForDraw.MultiplyByMatrix(invertMvp);
+            }
         }
     }
 
@@ -471,11 +513,27 @@ public abstract class CubismClippingManager
     /// </summary>
     /// <param name="model">モデルのインスタンス</param>
     /// <param name="clippingContext">クリッピングマスクのコンテキスト</param>
-    protected unsafe void CalcClippedDrawTotalBounds(CubismModel model, CubismClippingContext clippingContext)
+    protected unsafe void CalcClippedDrawTotalBounds(CubismModel model, CubismClippingContext clippingContext,
+        CubismRenderer.DrawableObjectType drawableObjectType = CubismRenderer.DrawableObjectType.Drawable)
     {
         // 被クリッピングマスク（マスクされる描画オブジェクト）の全体の矩形
         float clippedDrawTotalMinX = float.MaxValue, clippedDrawTotalMinY = float.MaxValue;
         float clippedDrawTotalMaxX = float.MinValue, clippedDrawTotalMaxY = float.MinValue;
+
+        // マスクされる描画オブジェクトのインデックスリストを取得
+        List<int> clippedList;
+        if (drawableObjectType == CubismRenderer.DrawableObjectType.Offscreen)
+        {
+            clippedList = [];
+            for (int i = 0; i < clippingContext.ClippedOffscreenIndexList.Count; ++i)
+            {
+                CollectOffscreenChildDrawableIndexList(model, clippingContext.ClippedOffscreenIndexList[i], clippedList);
+            }
+        }
+        else
+        {
+            clippedList = clippingContext.ClippedDrawableIndexList;
+        }
 
         // このマスクが実際に必要か判定する
         // このクリッピングを利用する「描画オブジェクト」がひとつでも使用可能であればマスクを生成する必要がある
@@ -486,7 +544,6 @@ public abstract class CubismClippingManager
         int* vertexCounts = _drawableVertexCounts;
         Vector2** vertexPositions = _drawableVertexPositions;
 
-        var clippedList = clippingContext.ClippedDrawableIndexList;
         int clippedDrawCount = clippedList.Count;
         for (int clippedDrawableIndex = 0; clippedDrawableIndex < clippedDrawCount; clippedDrawableIndex++)
         {
@@ -588,6 +645,34 @@ public abstract class CubismClippingManager
             clippingContext.AllClippedDrawRect.Y = clippedDrawTotalMinY;
             clippingContext.AllClippedDrawRect.Width = w;
             clippingContext.AllClippedDrawRect.Height = h;
+        }
+    }
+
+    /// <summary>
+    /// オフスクリーン配下の描画オブジェクトを収集する。
+    /// オフスクリーンのオーナーパーツに属する（子パーツ含む）Drawable を列挙する。
+    /// </summary>
+    protected unsafe void CollectOffscreenChildDrawableIndexList(CubismModel model, int offscreenIndex, List<int> childDrawableIndexList)
+    {
+        int ownerIndex = model.GetOffscreenOwnerIndices()[offscreenIndex];
+        if (ownerIndex == CubismModel.CubismNoIndex_Parent)
+        {
+            return;
+        }
+
+        int drawableCount = model.GetDrawableCount();
+        for (int drawableIndex = 0; drawableIndex < drawableCount; ++drawableIndex)
+        {
+            int partIndex = model.GetDrawableParentPartIndex(drawableIndex);
+            while (partIndex != CubismModel.CubismNoIndex_Parent)
+            {
+                if (partIndex == ownerIndex)
+                {
+                    childDrawableIndexList.Add(drawableIndex);
+                    break;
+                }
+                partIndex = model.GetPartParentPartIndex(partIndex);
+            }
         }
     }
 

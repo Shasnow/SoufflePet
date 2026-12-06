@@ -14,6 +14,21 @@ namespace Live2DCSharpSDK.Framework.Rendering;
 public abstract class CubismRenderer
 {
     /// <summary>
+    /// 描画オブジェクトの種別
+    /// </summary>
+    public enum DrawableObjectType
+    {
+        /// <summary>
+        /// Drawable
+        /// </summary>
+        Drawable = 0,
+        /// <summary>
+        /// Offscreen
+        /// </summary>
+        Offscreen = 1
+    }
+
+    /// <summary>
     /// テクスチャの異方性フィルタリングのパラメータ
     /// </summary>
     public float Anisotropy { get; set; }

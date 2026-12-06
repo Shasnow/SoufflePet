@@ -35,6 +35,15 @@ public abstract class ACubismMotion
     public FinishedMotionCallback? OnFinishedMotion { get; set; }
 
     /// <summary>
+    /// ループ再生するか
+    /// </summary>
+    public bool IsLoop { get; set; }
+    /// <summary>
+    /// ループ時にフェードインを有効にするか
+    /// </summary>
+    public bool IsLoopFadeIn { get; set; }
+
+    /// <summary>
     /// コンストラクタ。
     /// </summary>
     public ACubismMotion()
@@ -42,6 +51,40 @@ public abstract class ACubismMotion
         FadeInSeconds = -1.0f;
         FadeOutSeconds = -1.0f;
         Weight = 1.0f;
+        IsLoop = false;
+        IsLoopFadeIn = true;
+    }
+
+    /// <summary>
+    /// ループ再生を設定する。
+    /// </summary>
+    public void SetLoop(bool loop)
+    {
+        IsLoop = loop;
+    }
+
+    /// <summary>
+    /// ループ再生するかを取得する。
+    /// </summary>
+    public bool GetLoop()
+    {
+        return IsLoop;
+    }
+
+    /// <summary>
+    /// ループ時のフェードインを設定する。
+    /// </summary>
+    public void SetLoopFadeIn(bool loopFadeIn)
+    {
+        IsLoopFadeIn = loopFadeIn;
+    }
+
+    /// <summary>
+    /// ループ時のフェードインが有効かを取得する。
+    /// </summary>
+    public bool GetLoopFadeIn()
+    {
+        return IsLoopFadeIn;
     }
 
     /// <summary>

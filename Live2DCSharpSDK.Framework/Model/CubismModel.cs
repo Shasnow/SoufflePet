@@ -4,6 +4,7 @@
 
 using System.Numerics;
 using Live2DCSharpSDK.Framework.Core;
+using Live2DCSharpSDK.Framework.Math;
 using Live2DCSharpSDK.Framework.Rendering;
 
 namespace Live2DCSharpSDK.Framework.Model;
@@ -97,6 +98,32 @@ public class CubismModel : IDisposable
     /// </summary>
     private bool _isOverwrittenCullings;
 
+    /// <summary>
+    /// Drawable のブレンドモード（Cubism 5）
+    /// </summary>
+    private readonly List<CsmBlendMode> _drawableBlendModes = [];
+    /// <summary>
+    /// Offscreen のブレンドモード（Cubism 5）
+    /// </summary>
+    private readonly List<CsmBlendMode> _offscreenBlendModes = [];
+    /// <summary>
+    /// ブレンドモード / オフスクリーン描画が必要か？
+    /// </summary>
+    private readonly bool _isBlendModeEnabled;
+
+    private readonly unsafe int* _parameterRepeats;
+    private readonly unsafe int* _partParentPartIndices;
+    private readonly unsafe int* _partOffscreenIndices;
+    private readonly int _offscreenCount;
+    private readonly unsafe int* _offscreenMaskCounts;
+    private readonly unsafe int** _offscreenMasks;
+    private readonly unsafe int* _offscreenOwnerIndices;
+    private readonly unsafe float* _offscreenOpacities;
+    private readonly unsafe Vector4* _offscreenMultiplyColors;
+    private readonly unsafe Vector4* _offscreenScreenColors;
+    private readonly unsafe int* _offscreenBlendModeValues;
+    private readonly unsafe byte* _offscreenConstantFlags;
+
     public unsafe CubismModel(IntPtr model)
     {
         Model = model;
@@ -183,7 +210,66 @@ public class CubismModel : IDisposable
                 _partChildDrawables[parentIndex].Add(i);
             }
         }
+
+        // Cubism 5: パラメータリピート・パーツ親子・オフスクリーン情報を初期化
+        _parameterRepeats = CubismCore.GetParameterRepeats(Model);
+        _partParentPartIndices = CubismCore.GetPartParentPartIndices(Model);
+        _partOffscreenIndices = CubismCore.GetPartOffscreenIndices(Model);
+
+        var drawableBlendModes = CubismCore.GetDrawableBlendModes(Model);
+        for (int i = 0; i < drawableCount; ++i)
+        {
+            _drawableBlendModes.Add(new CsmBlendMode(drawableBlendModes[i]));
+        }
+
+        _offscreenCount = CubismCore.GetOffscreenCount(Model);
+        if (_offscreenCount > 0)
+        {
+            _offscreenMaskCounts = CubismCore.GetOffscreenMaskCounts(Model);
+            _offscreenMasks = CubismCore.GetOffscreenMasks(Model);
+            _offscreenOwnerIndices = CubismCore.GetOffscreenOwnerIndices(Model);
+            _offscreenOpacities = CubismCore.GetOffscreenOpacities(Model);
+            _offscreenMultiplyColors = CubismCore.GetOffscreenMultiplyColors(Model);
+            _offscreenScreenColors = CubismCore.GetOffscreenScreenColors(Model);
+            _offscreenBlendModeValues = CubismCore.GetOffscreenBlendModes(Model);
+            _offscreenConstantFlags = CubismCore.GetOffscreenConstantFlags(Model);
+
+            for (int i = 0; i < _offscreenCount; ++i)
+            {
+                _offscreenBlendModes.Add(new CsmBlendMode(_offscreenBlendModeValues[i]));
+            }
+        }
+
+        // オフスクリーンがある、または 5.3 以降のブレンドモードを使う場合はブレンドモード有効
+        if (_offscreenCount > 0)
+        {
+            _isBlendModeEnabled = true;
+        }
+        else
+        {
+            for (int i = 0; i < drawableCount; ++i)
+            {
+                var blendMode = _drawableBlendModes[i];
+                if (!(blendMode.ColorBlendType == CsmEnum.CsmColorBlendType_Normal
+                        && blendMode.AlphaBlendType == CsmEnum.CsmAlphaBlendType_Over)
+                    && blendMode.ColorBlendType != CsmEnum.CsmColorBlendType_AddCompatible
+                    && blendMode.ColorBlendType != CsmEnum.CsmColorBlendType_MultiplyCompatible)
+                {
+                    _isBlendModeEnabled = true;
+                    break;
+                }
+            }
+        }
     }
+
+    /// <summary>
+    /// 親パーツが存在しない場合のインデックス値
+    /// </summary>
+    public const int CubismNoIndex_Parent = -1;
+    /// <summary>
+    /// 参照するオフスクリーンが存在しない場合のインデックス値
+    /// </summary>
+    public const int CubismNoIndex_Offscreen = -1;
 
     public void Dispose()
     {
@@ -595,13 +681,23 @@ public class CubismModel : IDisposable
             throw new ArgumentException($"parameterIndex out of range");
         }
 
-        if (CubismCore.GetParameterMaximumValues(Model)[parameterIndex] < value)
+        if (IsRepeat(parameterIndex))
         {
-            value = CubismCore.GetParameterMaximumValues(Model)[parameterIndex];
+            // リピート対象のパラメータは範囲外を折り返す
+            value = GetParameterRepeatValue(parameterIndex, value);
         }
-        if (CubismCore.GetParameterMinimumValues(Model)[parameterIndex] > value)
+        else
         {
-            value = CubismCore.GetParameterMinimumValues(Model)[parameterIndex];
+            float max = _parameterMaximumValues[parameterIndex];
+            float min = _parameterMinimumValues[parameterIndex];
+            if (max < value)
+            {
+                value = max;
+            }
+            if (min > value)
+            {
+                value = min;
+            }
         }
 
         _parameterValues[parameterIndex] = (weight == 1)
@@ -697,6 +793,15 @@ public class CubismModel : IDisposable
     /// </summary>
     /// <returns>Drawableの描画順リスト</returns>
     public unsafe int* GetDrawableRenderOrders()
+    {
+        return CubismCore.GetDrawableRenderOrders(Model);
+    }
+
+    /// <summary>
+    /// Drawable と Offscreen を含む描画順リストを取得する。
+    /// インデックス 0..DrawableCount-1 が Drawable、以降が Offscreen。
+    /// </summary>
+    public unsafe int* GetRenderOrders()
     {
         return CubismCore.GetDrawableRenderOrders(Model);
     }
@@ -828,14 +933,9 @@ public class CubismModel : IDisposable
     /// </summary>
     /// <param name="drawableIndex">Drawableのインデックス</param>
     /// <returns>Drawableのブレンドモード</returns>
-    public unsafe CubismBlendMode GetDrawableBlendMode(int drawableIndex)
+    public CsmBlendMode GetDrawableBlendModeType(int drawableIndex)
     {
-        var constantFlags = CubismCore.GetDrawableConstantFlags(Model)[drawableIndex];
-        return IsBitSet(constantFlags, CsmEnum.CsmBlendAdditive)
-                   ? CubismBlendMode.Additive
-                   : IsBitSet(constantFlags, CsmEnum.CsmBlendMultiplicative)
-                   ? CubismBlendMode.Multiplicative
-                   : CubismBlendMode.Normal;
+        return _drawableBlendModes[drawableIndex];
     }
 
     /// <summary>
@@ -1309,6 +1409,179 @@ public class CubismModel : IDisposable
     public void SetModelOpacity(float value)
     {
         _modelOpacity = value;
+    }
+
+    // ------------------------------------------------------------------
+    // Cubism 5: パラメータリピート
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// パラメータがリピート可能かを取得する。
+    /// </summary>
+    public unsafe bool GetParameterRepeats(int parameterIndex)
+    {
+        return _parameterRepeats != null && _parameterRepeats[parameterIndex] != 0;
+    }
+
+    /// <summary>
+    /// パラメータの値が範囲外の場合にリピートさせる。
+    /// </summary>
+    public unsafe float GetParameterRepeatValue(int parameterIndex, float value)
+    {
+        if (!GetParameterRepeats(parameterIndex))
+        {
+            return value;
+        }
+
+        float min = _parameterMinimumValues[parameterIndex];
+        float max = _parameterMaximumValues[parameterIndex];
+        float valueSize = max - min;
+
+        // 上限を超えた場合は min 側へ折り返す（value == max はそのまま）
+        if (max < value)
+        {
+            float overValue = CubismMath.ModF(value - max, valueSize);
+            value = float.IsNaN(overValue) ? max : min + overValue;
+        }
+        // 下限を下回った場合は max 側へ折り返す
+        if (value < min)
+        {
+            float overValue = CubismMath.ModF(min - value, valueSize);
+            value = float.IsNaN(overValue) ? min : max - overValue;
+        }
+
+        return value;
+    }
+
+    /// <summary>
+    /// パラメータがリピート可能かを取得する。
+    /// </summary>
+    public bool IsRepeat(int parameterIndex)
+    {
+        return GetParameterRepeats(parameterIndex);
+    }
+
+    // ------------------------------------------------------------------
+    // Cubism 5: パーツ / オフスクリーン
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// パーツの親パーツのインデックスを取得する。
+    /// </summary>
+    public unsafe int GetPartParentPartIndex(int partIndex)
+    {
+        return _partParentPartIndices[partIndex];
+    }
+
+    /// <summary>
+    /// パーツが参照するオフスクリーンのインデックスを取得する。
+    /// </summary>
+    public unsafe int GetPartOffscreenIndex(int partIndex)
+    {
+        return _partOffscreenIndices[partIndex];
+    }
+
+    /// <summary>
+    /// オフスクリーンの数を取得する。
+    /// </summary>
+    public int GetOffscreenCount()
+    {
+        return _offscreenCount;
+    }
+
+    /// <summary>
+    /// オフスクリーンのマスク数を取得する。
+    /// </summary>
+    public unsafe int* GetOffscreenMaskCounts()
+    {
+        return _offscreenMaskCounts;
+    }
+
+    /// <summary>
+    /// オフスクリーンのマスクインデックスを取得する。
+    /// </summary>
+    public unsafe int** GetOffscreenMasks()
+    {
+        return _offscreenMasks;
+    }
+
+    /// <summary>
+    /// オフスクリーンのオーナーパーツインデックスを取得する。
+    /// </summary>
+    public unsafe int* GetOffscreenOwnerIndices()
+    {
+        return _offscreenOwnerIndices;
+    }
+
+    /// <summary>
+    /// オフスクリーンのブレンドモードを取得する。
+    /// </summary>
+    public CsmBlendMode GetOffscreenBlendModeType(int offscreenIndex)
+    {
+        return _offscreenBlendModes[offscreenIndex];
+    }
+
+    /// <summary>
+    /// オフスクリーンの不透明度を取得する。
+    /// </summary>
+    public unsafe float GetOffscreenOpacity(int offscreenIndex)
+    {
+        return _offscreenOpacities[offscreenIndex];
+    }
+
+    /// <summary>
+    /// オフスクリーンの乗算色を取得する。
+    /// </summary>
+    public unsafe Vector4 GetOffscreenMultiplyColor(int offscreenIndex)
+    {
+        return _offscreenMultiplyColors[offscreenIndex];
+    }
+
+    /// <summary>
+    /// オフスクリーンのスクリーン色を取得する。
+    /// </summary>
+    public unsafe Vector4 GetOffscreenScreenColor(int offscreenIndex)
+    {
+        return _offscreenScreenColors[offscreenIndex];
+    }
+
+    /// <summary>
+    /// オフスクリーンのマスク反転設定を取得する。
+    /// </summary>
+    public unsafe bool GetOffscreenInvertedMask(int offscreenIndex)
+    {
+        return IsBitSet(_offscreenConstantFlags[offscreenIndex], CsmEnum.CsmIsInvertedMask);
+    }
+
+    /// <summary>
+    /// オフスクリーンのカリング情報を取得する。
+    /// </summary>
+    public unsafe bool GetOffscreenCulling(int offscreenIndex)
+    {
+        return !IsBitSet(_offscreenConstantFlags[offscreenIndex], CsmEnum.CsmIsDoubleSided);
+    }
+
+    /// <summary>
+    /// オフスクリーンでマスキングを使用しているか。
+    /// </summary>
+    public unsafe bool IsUsingMaskingForOffscreen()
+    {
+        for (int i = 0; i < _offscreenCount; ++i)
+        {
+            if (_offscreenMaskCounts[i] > 0)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// ブレンドモード / オフスクリーン描画が有効か。
+    /// </summary>
+    public bool IsBlendModeEnabled()
+    {
+        return _isBlendModeEnabled;
     }
 
     private static bool IsBitSet(byte data, byte mask)

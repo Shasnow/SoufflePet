@@ -33,6 +33,7 @@ public abstract class OpenGLApi
     public readonly int GL_UNSIGNED_SHORT = 0x1403;
     public readonly int GL_FLOAT = 0x1406;
     public readonly int GL_RGBA = 0x1908;
+    public readonly int GL_NEAREST = 0x2600;
     public readonly int GL_LINEAR = 0x2601;
     public readonly int GL_LINEAR_MIPMAP_LINEAR = 0x2703;
     public readonly int GL_TEXTURE_MAG_FILTER = 0x2800;
@@ -48,6 +49,7 @@ public abstract class OpenGLApi
     public readonly int GL_CLAMP_TO_EDGE = 0x812F;
     public readonly int GL_TEXTURE0 = 0x84C0;
     public readonly int GL_TEXTURE1 = 0x84C1;
+    public readonly int GL_TEXTURE2 = 0x84C2;
     public readonly int GL_ACTIVE_TEXTURE = 0x84E0;
     public readonly int GL_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FE;
     public readonly int GL_VERTEX_ATTRIB_ARRAY_ENABLED = 0x8622;

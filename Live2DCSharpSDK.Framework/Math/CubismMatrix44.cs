@@ -73,6 +73,71 @@ public record CubismMatrix44
     }
 
     /// <summary>
+    /// 逆行列を取得する。
+    /// </summary>
+    /// <returns>逆行列</returns>
+    public CubismMatrix44 GetInvert()
+    {
+        float r00 = _tr[0];
+        float r10 = _tr[1];
+        float r20 = _tr[2];
+        float r01 = _tr[4];
+        float r11 = _tr[5];
+        float r21 = _tr[6];
+        float r02 = _tr[8];
+        float r12 = _tr[9];
+        float r22 = _tr[10];
+
+        float tx = _tr[12];
+        float ty = _tr[13];
+        float tz = _tr[14];
+
+        float det = r00 * (r11 * r22 - r12 * r21) -
+                    r01 * (r10 * r22 - r12 * r20) +
+                    r02 * (r10 * r21 - r11 * r20);
+
+        CubismMatrix44 dst = new();
+
+        if (MathF.Abs(det) < CubismMath.Epsilon)
+        {
+            dst.LoadIdentity();
+            return dst;
+        }
+
+        float invDet = 1.0f / det;
+
+        float inv00 = (r11 * r22 - r12 * r21) * invDet;
+        float inv01 = -(r01 * r22 - r02 * r21) * invDet;
+        float inv02 = (r01 * r12 - r02 * r11) * invDet;
+        float inv10 = -(r10 * r22 - r12 * r20) * invDet;
+        float inv11 = (r00 * r22 - r02 * r20) * invDet;
+        float inv12 = -(r00 * r12 - r02 * r10) * invDet;
+        float inv20 = (r10 * r21 - r11 * r20) * invDet;
+        float inv21 = -(r00 * r21 - r01 * r20) * invDet;
+        float inv22 = (r00 * r11 - r01 * r10) * invDet;
+
+        dst._tr[0] = inv00;
+        dst._tr[1] = inv10;
+        dst._tr[2] = inv20;
+        dst._tr[3] = 0.0f;
+        dst._tr[4] = inv01;
+        dst._tr[5] = inv11;
+        dst._tr[6] = inv21;
+        dst._tr[7] = 0.0f;
+        dst._tr[8] = inv02;
+        dst._tr[9] = inv12;
+        dst._tr[10] = inv22;
+        dst._tr[11] = 0.0f;
+
+        dst._tr[12] = -(inv00 * tx + inv01 * ty + inv02 * tz);
+        dst._tr[13] = -(inv10 * tx + inv11 * ty + inv12 * tz);
+        dst._tr[14] = -(inv20 * tx + inv21 * ty + inv22 * tz);
+        dst._tr[15] = 1.0f;
+
+        return dst;
+    }
+
+    /// <summary>
     /// X軸の拡大率を取得する。
     /// </summary>
     /// <returns>X軸の拡大率</returns>

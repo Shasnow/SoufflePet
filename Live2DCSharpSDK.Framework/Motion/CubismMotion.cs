@@ -31,13 +31,9 @@ public class CubismMotion : ACubismMotion
     /// </summary>
     private readonly float _loopDurationSeconds;
     /// <summary>
-    /// ループするか?
+    /// 前回のループ状態
     /// </summary>
-    public bool IsLoop { get; set; }
-    /// <summary>
-    /// ループ時にフェードインが有効かどうかのフラグ。初期値では有効。
-    /// </summary>
-    public bool IsLoopFadeIn { get; set; }
+    private bool _previousLoopState;
     /// <summary>
     /// 最後に設定された重み
     /// </summary>
@@ -281,7 +277,9 @@ public class CubismMotion : ACubismMotion
     {
         _sourceFrameRate = 30.0f;
         _loopDurationSeconds = -1.0f;
+        IsLoop = false;
         IsLoopFadeIn = true;       // ループ時にフェードインが有効かどうかのフラグ
+        _previousLoopState = IsLoop;
         _modelOpacity = 1.0f;
 
         using var stream = File.Open(buffer, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
@@ -495,6 +493,14 @@ public class CubismMotion : ACubismMotion
 
         _modelCurveIdOpacity ??= CubismFramework.CubismIdManager.GetId(IdNameOpacity);
 
+        // ループ状態が変更された場合は終了時間を再計算する
+        if (_previousLoopState != IsLoop)
+        {
+            float duration = GetDuration();
+            motionQueueEntry.EndTime = duration <= 0.0f ? -1.0f : motionQueueEntry.StartTime + duration;
+            _previousLoopState = IsLoop;
+        }
+
         float timeOffsetSeconds = userTimeSeconds - motionQueueEntry.StartTime;
 
         if (timeOffsetSeconds < 0.0f)
@@ -611,6 +617,12 @@ public class CubismMotion : ACubismMotion
                 }
             }
 
+            // 互換性のためリピートのみ処理する
+            if (model.IsRepeat(parameterIndex))
+            {
+                value = model.GetParameterRepeatValue(parameterIndex, value);
+            }
+
             float v;
             // パラメータごとのフェード
             if (curves[c].FadeInTime < 0.0f && curves[c].FadeOutTime < 0.0f)
@@ -709,11 +721,12 @@ public class CubismMotion : ACubismMotion
         {
             if (IsLoop)
             {
-                motionQueueEntry.StartTime = userTimeSeconds; //最初の状態へ
+                // 現在のループ開始時刻へ戻す（シームレスループ対応）
+                motionQueueEntry.StartTime = userTimeSeconds - time;
                 if (IsLoopFadeIn)
                 {
                     //ループ中でループ用フェードインが有効のときは、フェードイン設定し直し
-                    motionQueueEntry.FadeInStartTime = userTimeSeconds;
+                    motionQueueEntry.FadeInStartTime = userTimeSeconds - time;
                 }
             }
             else

@@ -2,9 +2,9 @@
 // Copyright (c) 2024 Coloryr
 // Copyright (c) 2026 Shasnow
 
-using System.Runtime.InteropServices;
 using Live2DCSharpSDK.App;
 using Live2DCSharpSDK.Framework;
+using Live2DCSharpSDK.Framework.Math;
 using Live2DCSharpSDK.Framework.Model;
 using Live2DCSharpSDK.Framework.Rendering;
 
@@ -25,48 +25,84 @@ public class CubismRenderer_OpenGLES2 : CubismRenderer
     /// <summary>
     /// 描画オブジェクトのインデックスを描画順に並べたリスト
     /// </summary>
-    private readonly int[] _sortedDrawableIndexList;
+    private readonly int[] _sortedObjectsIndexList;
+    /// <summary>
+    /// 描画オブジェクトの種別を描画順に並べたリスト
+    /// </summary>
+    private readonly DrawableObjectType[] _sortedObjectsTypeList;
     /// <summary>
     /// OpenGLのステートを保持するオブジェクト
     /// </summary>
     private readonly CubismRendererProfile_OpenGLES2 _rendererProfile;
+
     /// <summary>
-    /// クリッピングマスク管理オブジェクト
+    /// Drawable 用クリッピングマスク管理オブジェクト
     /// </summary>
-    private CubismClippingManager_OpenGLES2? _clippingManager;
+    private CubismClippingManager_OpenGLES2? _drawableClippingManager;
+    /// <summary>
+    /// Offscreen 用クリッピングマスク管理オブジェクト
+    /// </summary>
+    private CubismClippingManager_OpenGLES2? _offscreenClippingManager;
+
     /// <summary>
     /// マスクテクスチャに描画するためのクリッピングコンテキスト
     /// </summary>
     internal CubismClippingContext? ClippingContextBufferForMask { get; set; }
     /// <summary>
-    /// 画面上描画するためのクリッピングコンテキスト
+    /// Drawable 描画用のクリッピングコンテキスト
     /// </summary>
-    internal CubismClippingContext? ClippingContextBufferForDraw { get; set; }
+    internal CubismClippingContext? ClippingContextBufferForDrawable { get; set; }
+    /// <summary>
+    /// Offscreen 描画用のクリッピングコンテキスト
+    /// </summary>
+    internal CubismClippingContext? ClippingContextBufferForOffscreen { get; set; }
 
     internal CubismShader_OpenGLES2 Shader;
 
     /// <summary>
-    /// マスク描画用のフレームバッファ
+    /// Drawable 用マスクバッファ
     /// </summary>
-    private readonly List<CubismOffscreenSurface_OpenGLES2> _offscreenFrameBuffers = [];
+    private readonly List<CubismRenderTarget_OpenGLES2> _drawableMasks = [];
+    /// <summary>
+    /// Offscreen 用マスクバッファ
+    /// </summary>
+    private readonly List<CubismRenderTarget_OpenGLES2> _offscreenMasks = [];
+    /// <summary>
+    /// モデル描画用レンダーターゲット（TextureBarrier 非対応環境では2枚）
+    /// </summary>
+    private readonly List<CubismRenderTarget_OpenGLES2> _modelRenderTargets = [];
+    /// <summary>
+    /// オフスクリーンレンダーターゲット
+    /// </summary>
+    private readonly List<CubismOffscreenRenderTarget_OpenGLES2> _offscreenList = [];
+
+    private CubismOffscreenRenderTarget_OpenGLES2? _currentOffscreen;
+    private int _currentFBO;
+    private int _modelRootFBO;
+    private readonly int _modelRenderTargetWidth;
+    private readonly int _modelRenderTargetHeight;
+
+    internal CubismOffscreenRenderTarget_OpenGLES2? CurrentOffscreen => _currentOffscreen;
 
     internal int VertexArray { get; private set; }
 
     // 每个 drawable 一组独立网格缓冲。
     // 索引与 UV 是静态数据（加载后永不变形），只在首次绘制时上传一次；
     // 顶点位置每帧随动作形变，用独立动态缓冲按固定容量原地更新。
-    // 原实现整个渲染器共用一对 VBO/IBO 交错存放 位置+UV 的 AoS 数据，
-    // 每次绘制都要逐顶点搬运 + 重传 UV/索引，是性能分析中 DrawMesh/BufferSubData 热点的来源。
     private int[] _posBuffers = [];
     private int[] _uvBuffers = [];
     private int[] _indexBuffers = [];
     private bool[] _meshPrepared = [];
 
+    // 全画面クアッド用バッファ（コピー / オフスクリーン合成）
+    private int _quadPositionBuffer;
+    private int _quadUvBuffer;
+    private int _quadReverseUvBuffer;
+    private int _quadIndexBuffer;
+
     /// <summary>
     /// Tegraプロセッサ対応。拡張方式による描画の有効・無効
     /// </summary>
-    /// <param name="extMode">trueなら拡張方式で描画する</param>
-    /// <param name="extPAMode">trueなら拡張方式のPA設定を有効にする</param>
     public void SetExtShaderMode(bool extMode, bool extPAMode = false)
     {
         Shader.SetExtShaderMode(extMode, extPAMode);
@@ -99,29 +135,141 @@ public class CubismRenderer_OpenGLES2 : CubismRenderer
             CubismLog.Warning("[Live2D OpenGL]The number of render textures must be an integer greater than or equal to 1. Set the number of render textures to 1.");
         }
 
-        if (model.IsUsingMasking())
-        {
-            _clippingManager = new CubismClippingManager_OpenGLES2(GL);  //クリッピングマスク・バッファ前処理方式を初期化
-            _clippingManager.Initialize(model, maskBufferCount);
+        _modelRenderTargetWidth = (int)model.GetCanvasWidthPixel();
+        _modelRenderTargetHeight = (int)model.GetCanvasHeightPixel();
+        if (_modelRenderTargetWidth <= 0) _modelRenderTargetWidth = 512;
+        if (_modelRenderTargetHeight <= 0) _modelRenderTargetHeight = 512;
 
-            _offscreenFrameBuffers.Clear();
-            for (int i = 0; i < maskBufferCount; ++i)
+        CreateQuadBuffers();
+
+        // モデルバッファ（ブレンドモード有効時）
+        if (model.IsBlendModeEnabled())
+        {
+            for (int i = 0; i < 2; ++i)
             {
-                var offscreenSurface = new CubismOffscreenSurface_OpenGLES2(GL);
-                offscreenSurface.CreateOffscreenSurface((int)_clippingManager.ClippingMaskBufferSize.X, (int)_clippingManager.ClippingMaskBufferSize.Y);
-                _offscreenFrameBuffers.Add(offscreenSurface);
+                var renderTarget = new CubismRenderTarget_OpenGLES2(GL);
+                renderTarget.CreateRenderTarget(_modelRenderTargetWidth, _modelRenderTargetHeight);
+                _modelRenderTargets.Add(renderTarget);
             }
         }
 
-        _sortedDrawableIndexList = new int[model.GetDrawableCount()];
+        // Drawable クリッピングマスク
+        if (model.IsUsingMasking())
+        {
+            _drawableClippingManager = new CubismClippingManager_OpenGLES2(GL);
+            _drawableClippingManager.Initialize(model, maskBufferCount, DrawableObjectType.Drawable);
+
+            for (int i = 0; i < maskBufferCount; ++i)
+            {
+                var mask = new CubismRenderTarget_OpenGLES2(GL);
+                mask.CreateRenderTarget((int)_drawableClippingManager.ClippingMaskBufferSize.X, (int)_drawableClippingManager.ClippingMaskBufferSize.Y, 0, true);
+                _drawableMasks.Add(mask);
+            }
+        }
+
+        // Offscreen クリッピングマスク
+        if (model.IsUsingMaskingForOffscreen())
+        {
+            _offscreenClippingManager = new CubismClippingManager_OpenGLES2(GL);
+            _offscreenClippingManager.Initialize(model, maskBufferCount, DrawableObjectType.Offscreen);
+
+            for (int i = 0; i < maskBufferCount; ++i)
+            {
+                var mask = new CubismRenderTarget_OpenGLES2(GL);
+                mask.CreateRenderTarget((int)_offscreenClippingManager.ClippingMaskBufferSize.X, (int)_offscreenClippingManager.ClippingMaskBufferSize.Y, 0, true);
+                _offscreenMasks.Add(mask);
+            }
+        }
+
+        // オフスクリーン
+        int offscreenCount = model.GetOffscreenCount();
+        if (offscreenCount > 0)
+        {
+            for (int i = 0; i < offscreenCount; ++i)
+            {
+                var renderTarget = new CubismOffscreenRenderTarget_OpenGLES2(GL);
+                renderTarget.SetOffscreenIndex(i);
+                _offscreenList.Add(renderTarget);
+            }
+            SetupParentOffscreens(model, offscreenCount);
+        }
+
+        _sortedObjectsIndexList = new int[drawableCount + offscreenCount];
+        _sortedObjectsTypeList = new DrawableObjectType[drawableCount + offscreenCount];
+    }
+
+    /// <summary>
+    /// 全画面クアッド用のバッファを生成する
+    /// </summary>
+    private unsafe void CreateQuadBuffers()
+    {
+        ReadOnlySpan<float> positions = [-1.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f, 1.0f, 1.0f];
+        ReadOnlySpan<float> uvs = [0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f];
+        ReadOnlySpan<float> reverseUvs = [0.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f];
+        ReadOnlySpan<ushort> indices = [0, 1, 2, 2, 1, 3];
+
+        fixed (float* posPtr = positions)
+        fixed (float* uvPtr = uvs)
+        fixed (float* revPtr = reverseUvs)
+        fixed (ushort* idxPtr = indices)
+        {
+            _quadPositionBuffer = GL.GenBuffer();
+            GL.BindBuffer(GL.GL_ARRAY_BUFFER, _quadPositionBuffer);
+            GL.BufferData(GL.GL_ARRAY_BUFFER, positions.Length * sizeof(float), (nint)posPtr, GL.GL_STATIC_DRAW);
+
+            _quadUvBuffer = GL.GenBuffer();
+            GL.BindBuffer(GL.GL_ARRAY_BUFFER, _quadUvBuffer);
+            GL.BufferData(GL.GL_ARRAY_BUFFER, uvs.Length * sizeof(float), (nint)uvPtr, GL.GL_STATIC_DRAW);
+
+            _quadReverseUvBuffer = GL.GenBuffer();
+            GL.BindBuffer(GL.GL_ARRAY_BUFFER, _quadReverseUvBuffer);
+            GL.BufferData(GL.GL_ARRAY_BUFFER, reverseUvs.Length * sizeof(float), (nint)revPtr, GL.GL_STATIC_DRAW);
+
+            _quadIndexBuffer = GL.GenBuffer();
+            GL.BindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, _quadIndexBuffer);
+            GL.BufferData(GL.GL_ELEMENT_ARRAY_BUFFER, indices.Length * sizeof(ushort), (nint)idxPtr, GL.GL_STATIC_DRAW);
+        }
+    }
+
+    /// <summary>
+    /// 親オフスクリーンを設定する
+    /// </summary>
+    private unsafe void SetupParentOffscreens(CubismModel model, int offscreenCount)
+    {
+        for (int offscreenIndex = 0; offscreenIndex < offscreenCount; ++offscreenIndex)
+        {
+            CubismOffscreenRenderTarget_OpenGLES2? parentOffscreen = null;
+            int ownerIndex = model.GetOffscreenOwnerIndices()[offscreenIndex];
+            int parentIndex = model.GetPartParentPartIndex(ownerIndex);
+
+            while (parentIndex != CubismModel.CubismNoIndex_Parent)
+            {
+                for (int i = 0; i < offscreenCount; ++i)
+                {
+                    if (model.GetOffscreenOwnerIndices()[_offscreenList[i].OffscreenIndex] != parentIndex)
+                    {
+                        continue;
+                    }
+                    parentOffscreen = _offscreenList[i];
+                    break;
+                }
+
+                if (parentOffscreen != null)
+                {
+                    break;
+                }
+
+                parentIndex = model.GetPartParentPartIndex(parentIndex);
+            }
+
+            _offscreenList[offscreenIndex].SetParentPartOffscreen(parentOffscreen);
+        }
     }
 
     /// <summary>
     /// OpenGLテクスチャのバインド処理
     /// CubismRendererにテクスチャを設定し、CubismRenderer中でその画像を参照するためのIndex値を戻り値とする
     /// </summary>
-    /// <param name="modelTextureNo">セットするモデルテクスチャの番号</param>
-    /// <param name="glTextureNo">OpenGLテクスチャの番号</param>
     public void BindTexture(int modelTextureNo, int glTextureNo)
     {
         _textures[modelTextureNo] = glTextureNo;
@@ -130,7 +278,6 @@ public class CubismRenderer_OpenGLES2 : CubismRenderer
     /// <summary>
     /// OpenGLにバインドされたテクスチャのリストを取得する
     /// </summary>
-    /// <returns>テクスチャのアドレスのリスト</returns>
     public Dictionary<int, int> GetBindedTextures()
     {
         return _textures;
@@ -140,32 +287,34 @@ public class CubismRenderer_OpenGLES2 : CubismRenderer
     /// クリッピングマスクバッファのサイズを設定する
     /// マスク用のFrameBufferを破棄・再作成するため処理コストは高い。
     /// </summary>
-    /// <param name="width">クリッピングマスクバッファのサイズ</param>
-    /// <param name="height">クリッピングマスクバッファのサイズ</param>
     public unsafe void SetClippingMaskBufferSize(float width, float height)
     {
-        if (_clippingManager == null)
+        if (_drawableClippingManager == null)
         {
             return;
         }
 
-        // インスタンス破棄前にレンダーテクスチャの数を保存
-        int renderTextureCount = _clippingManager.RenderTextureCount;
+        int renderTextureCount = _drawableClippingManager.RenderTextureCount;
 
-        _clippingManager = new CubismClippingManager_OpenGLES2(GL);
-
-        _clippingManager.SetClippingMaskBufferSize(width, height);
-
-        _clippingManager.Initialize(Model, renderTextureCount);
+        _drawableClippingManager = new CubismClippingManager_OpenGLES2(GL);
+        _drawableClippingManager.SetClippingMaskBufferSize(width, height);
+        _drawableClippingManager.Initialize(Model, renderTextureCount, DrawableObjectType.Drawable);
     }
 
     /// <summary>
-    /// クリッピングマスクのバッファを取得する
+    /// Drawable 用クリッピングマスクのバッファを取得する
     /// </summary>
-    /// <returns>クリッピングマスクのバッファへのポインタ</returns>
-    public CubismOffscreenSurface_OpenGLES2 GetMaskBuffer(int index)
+    public CubismRenderTarget_OpenGLES2 GetDrawableMaskBuffer(int index)
     {
-        return _offscreenFrameBuffers[index];
+        return _drawableMasks[index];
+    }
+
+    /// <summary>
+    /// Offscreen 用クリッピングマスクのバッファを取得する
+    /// </summary>
+    public CubismRenderTarget_OpenGLES2 GetOffscreenMaskBuffer(int index)
+    {
+        return _offscreenMasks[index];
     }
 
     public bool IsGeneratingMask()
@@ -174,21 +323,8 @@ public class CubismRenderer_OpenGLES2 : CubismRenderer
     }
 
     /// <summary>
-    /// [オーバーライド]
-    /// 描画オブジェクト（アートメッシュ）を描画する。
-    /// ポリゴンメッシュとテクスチャ番号をセットで渡す。
+    /// Drawable を描画する。
     /// </summary>
-    /// <param name="textureNo">描画するテクスチャ番号</param>
-    /// <param name="indexCount">描画オブジェクトのインデックス値</param>
-    /// <param name="vertexCount">ポリゴンメッシュの頂点数</param>
-    /// <param name="indexArray">ポリゴンメッシュのインデックス配列</param>
-    /// <param name="vertexArray">ポリゴンメッシュの頂点配列</param>
-    /// <param name="uvArray">uv配列</param>
-    /// <param name="multiplyColor">乗算色</param>
-    /// <param name="screenColor">スクリーン色</param>
-    /// <param name="opacity">不透明度</param>
-    /// <param name="colorBlendMode">カラー合成タイプ</param>
-    /// <param name="invertedMask">マスク使用時のマスクの反転使用</param>
     internal unsafe void DrawMeshOpenGL(CubismModel model, int index)
     {
         if (_textures[model.GetDrawableTextureIndex(index)] == 0) return;    // モデルが参照するテクスチャがバインドされていない場合は描画をスキップする
@@ -211,18 +347,12 @@ public class CubismRenderer_OpenGLES2 : CubismRenderer
         int indexCount = model.GetDrawableVertexIndexCount(index);
         ushort* indexArray = model.GetDrawableVertexIndices(index);
 
-        // 首次绘制该 drawable 时创建并上传网格缓冲（索引/UV 是静态数据，只上传这一次）
         EnsureMeshBuffers(index, vertexCount, indexCount, uvArray, indexArray);
 
         GL.BindVertexArray(VertexArray);
 
-        // 顶点位置每帧形变：模型数据本就是 SoA 布局，直接从指针原地写入位置缓冲，
-        // 无需再逐顶点搬运成交错的 AoS 结构体
         GL.BindBuffer(GL.GL_ARRAY_BUFFER, _posBuffers[index]);
         GL.BufferSubData(GL.GL_ARRAY_BUFFER, 0, (nint)(vertexCount * 2 * sizeof(float)), vertexArray);
-
-        // 索引缓冲绑定属于 VAO 状态：每个 drawable 的 IBO 不同，绘制前绑定对应的
-        GL.BindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, _indexBuffers[index]);
 
         if (IsGeneratingMask())  // マスク生成時
         {
@@ -230,25 +360,20 @@ public class CubismRenderer_OpenGLES2 : CubismRenderer
         }
         else
         {
-            Shader.SetupShaderProgramForDraw(this, model, index);
+            Shader.SetupShaderProgramForDrawable(this, model, index);
         }
 
-        // ポリゴンメッシュを描画する
+        // ブレンドモードのコピー処理で要素バッファが切り替わる場合があるため、
+        // シェーダ設定後に必ずこの Drawable のインデックスバッファを再バインドする
+        GL.BindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, _indexBuffers[index]);
         GL.DrawElements(GL.GL_TRIANGLES, indexCount, GL.GL_UNSIGNED_SHORT, 0);
 
-        // 后处理：不再逐个 drawable 解绑 GL 状态。
-        // 原 SDK 这里会执行 UseProgram(0) + BindBuffer(0) + BindVertexArray(0)，
-        // 下一个 drawable 又要把 program / 缓冲 / VAO / 纹理全部重新绑定，
-        // 每帧数百次无意义的状态翻转；去掉后由下一次绘制自行绑定所需状态即可。
-        ClippingContextBufferForDraw = null;
+        ClippingContextBufferForDrawable = null;
         ClippingContextBufferForMask = null;
     }
 
     /// <summary>
-    /// 确保 drawable 的网格缓冲就绪（每个 drawable 只执行一次）。
-    /// 索引与 UV 为静态数据，按 STATIC_DRAW 一次性上传；
-    /// 顶点位置缓冲按该 drawable 固定的顶点数分配存储（DYNAMIC_DRAW），
-    /// 供每帧 BufferSubData 原地更新，扩容/容量缓存逻辑由此彻底消失。
+    /// drawable の网格缓冲就绪（每个 drawable 只执行一次）。
     /// </summary>
     private unsafe void EnsureMeshBuffers(int index, int vertexCount, int indexCount, float* uvArray, ushort* indexArray)
     {
@@ -268,15 +393,72 @@ public class CubismRenderer_OpenGLES2 : CubismRenderer
         GL.BufferData(GL.GL_ELEMENT_ARRAY_BUFFER, indexCount * sizeof(ushort), (nint)indexArray, GL.GL_STATIC_DRAW);
     }
 
-    /// <summary>drawable 的顶点位置缓冲（每帧原地更新）。</summary>
+    /// <summary>drawable の頂点位置バッファ。</summary>
     internal int GetPositionBuffer(int index) => _posBuffers[index];
-
-    /// <summary>drawable 的 UV 缓冲（静态，仅首次上传）。</summary>
+    /// <summary>drawable の UV バッファ。</summary>
     internal int GetUvBuffer(int index) => _uvBuffers[index];
 
     /// <summary>
+    /// 全画面クアッドの頂点属性を設定する
+    /// </summary>
+    internal void BindQuadAttributes(CubismShaderSet shaderSet, bool reverseUv)
+    {
+        GL.BindVertexArray(VertexArray);
+
+        GL.EnableVertexAttribArray(shaderSet.AttributePositionLocation);
+        GL.BindBuffer(GL.GL_ARRAY_BUFFER, _quadPositionBuffer);
+        GL.VertexAttribPointer(shaderSet.AttributePositionLocation, 2, GL.GL_FLOAT, false, 2 * sizeof(float), 0);
+
+        GL.EnableVertexAttribArray(shaderSet.AttributeTexCoordLocation);
+        GL.BindBuffer(GL.GL_ARRAY_BUFFER, reverseUv ? _quadReverseUvBuffer : _quadUvBuffer);
+        GL.VertexAttribPointer(shaderSet.AttributeTexCoordLocation, 2, GL.GL_FLOAT, false, 2 * sizeof(float), 0);
+
+        GL.BindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, _quadIndexBuffer);
+    }
+
+    /// <summary>
+    /// 全画面クアッドを描画する
+    /// </summary>
+    internal void DrawQuad()
+    {
+        GL.DrawElements(GL.GL_TRIANGLES, 6, GL.GL_UNSIGNED_SHORT, 0);
+    }
+
+    /// <summary>
+    /// 任意のレンダーターゲットをコピーする
+    /// </summary>
+    internal CubismRenderTarget_OpenGLES2 CopyRenderTarget(CubismRenderTarget_OpenGLES2 srcBuffer)
+    {
+        // モデルバッファが無い場合はコピーできない
+        if (_modelRenderTargets.Count < 2)
+        {
+            return srcBuffer;
+        }
+
+        var dst = _modelRenderTargets[1];
+        dst.BeginDraw();
+        GL.Viewport(0, 0, _modelRenderTargetWidth, _modelRenderTargetHeight);
+        dst.Clear(0.0f, 0.0f, 0.0f, 0.0f);
+
+        BindQuadAttributes(Shader.CopyShader, reverseUv: false);
+        Shader.CopyTexture(srcBuffer.ColorBuffer, GL.GL_ONE, GL.GL_ONE_MINUS_SRC_ALPHA,
+            GL.GL_ONE, GL.GL_ONE_MINUS_SRC_ALPHA, new CubismTextureColor(1.0f, 1.0f, 1.0f, 1.0f));
+        DrawQuad();
+
+        dst.EndDraw();
+        return dst;
+    }
+
+    /// <summary>
+    /// モデルバッファをコピーする
+    /// </summary>
+    internal CubismRenderTarget_OpenGLES2 CopyOffscreenRenderTarget()
+    {
+        return CopyRenderTarget(_modelRenderTargets[0]);
+    }
+
+    /// <summary>
     /// 描画開始時の追加処理。
-    /// モデルを描画する前にクリッピングマスクに必要な処理を実装している。
     /// </summary>
     internal void PreDraw()
     {
@@ -293,9 +475,8 @@ public class CubismRenderer_OpenGLES2 : CubismRenderer
         }
 
         GL.BindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, 0);
-        GL.BindBuffer(GL.GL_ARRAY_BUFFER, 0); //前にバッファがバインドされていたら破棄する必要がある
+        GL.BindBuffer(GL.GL_ARRAY_BUFFER, 0);
 
-        //異方性フィルタリング。プラットフォームのOpenGLによっては未対応の場合があるので、未設定のときは設定しない
         if (Anisotropy > 0.0f)
         {
             for (int i = 0; i < _textures.Count; i++)
@@ -306,17 +487,11 @@ public class CubismRenderer_OpenGLES2 : CubismRenderer
         }
     }
 
-    /// <summary>
-    /// モデル描画直前のOpenGLES2のステートを保持する
-    /// </summary>
     protected override void SaveProfile()
     {
         _rendererProfile.Save();
     }
 
-    /// <summary>
-    /// モデル描画直前のOpenGLES2のステートを保持する
-    /// </summary>
     protected override void RestoreProfile()
     {
         _rendererProfile.Restore();
@@ -324,44 +499,71 @@ public class CubismRenderer_OpenGLES2 : CubismRenderer
 
     protected override unsafe void DoDrawModel()
     {
-        //------------ クリッピングマスク・バッファ前処理方式の場合 ------------
-        if (_clippingManager != null)
+        Shader.GenerateShaders();
+
+        BeforeDrawModelRenderTarget();
+
+        int lastFBO;
+        GL.GetIntegerv(GL.GL_FRAMEBUFFER_BINDING, out lastFBO);
+        int[] lastViewport = new int[4];
+        GL.GetIntegerv(GL.GL_VIEWPORT, lastViewport);
+
+        //------------ Drawable クリッピングマスク ------------
+        if (_drawableClippingManager != null)
         {
             PreDraw();
 
-            // サイズが違う場合はここで作成しなおし
-            for (int i = 0; i < _clippingManager.RenderTextureCount; ++i)
+            for (int i = 0; i < _drawableClippingManager.RenderTextureCount; ++i)
             {
-                if (_offscreenFrameBuffers[i].BufferWidth != (uint)_clippingManager.ClippingMaskBufferSize.X ||
-                    _offscreenFrameBuffers[i].BufferHeight != (uint)_clippingManager.ClippingMaskBufferSize.Y)
+                if (_drawableMasks[i].BufferWidth != (int)_drawableClippingManager.ClippingMaskBufferSize.X ||
+                    _drawableMasks[i].BufferHeight != (int)_drawableClippingManager.ClippingMaskBufferSize.Y)
                 {
-                    _offscreenFrameBuffers[i].CreateOffscreenSurface(
-                        (int)_clippingManager.ClippingMaskBufferSize.X, (int)_clippingManager.ClippingMaskBufferSize.Y);
+                    _drawableMasks[i].CreateRenderTarget(
+                        (int)_drawableClippingManager.ClippingMaskBufferSize.X,
+                        (int)_drawableClippingManager.ClippingMaskBufferSize.Y,
+                        0, true);
                 }
             }
 
             if (UseHighPrecisionMask)
             {
-                _clippingManager.SetupMatrixForHighPrecision(Model, false);
+                _drawableClippingManager.SetupMatrixForHighPrecision(Model, false, DrawableObjectType.Drawable);
             }
             else
             {
-                _clippingManager.SetupClippingContext(Model, this, _rendererProfile.LastFBO, _rendererProfile.LastViewport);
+                _drawableClippingManager.SetupClippingContext(Model, this, lastFBO, lastViewport, DrawableObjectType.Drawable);
+            }
+        }
+
+        //------------ Offscreen クリッピングマスク ------------
+        if (_offscreenClippingManager != null)
+        {
+            PreDraw();
+
+            for (int i = 0; i < _offscreenClippingManager.RenderTextureCount; ++i)
+            {
+                if (_offscreenMasks[i].BufferWidth != (int)_offscreenClippingManager.ClippingMaskBufferSize.X ||
+                    _offscreenMasks[i].BufferHeight != (int)_offscreenClippingManager.ClippingMaskBufferSize.Y)
+                {
+                    _offscreenMasks[i].CreateRenderTarget(
+                        (int)_offscreenClippingManager.ClippingMaskBufferSize.X,
+                        (int)_offscreenClippingManager.ClippingMaskBufferSize.Y,
+                        0, true);
+                }
+            }
+
+            if (UseHighPrecisionMask)
+            {
+                _offscreenClippingManager.SetupMatrixForHighPrecision(Model, false, DrawableObjectType.Offscreen, GetMvpMatrix());
+            }
+            else
+            {
+                _offscreenClippingManager.SetupClippingContext(Model, this, lastFBO, lastViewport, DrawableObjectType.Offscreen);
             }
         }
 
         // 上記クリッピング処理内でも一度PreDrawを呼ぶので注意!!
         PreDraw();
-
-        var drawableCount = Model.GetDrawableCount();
-        var renderOrder = Model.GetDrawableRenderOrders();
-
-        // インデックスを描画順でソート
-        for (int i = 0; i < drawableCount; ++i)
-        {
-            var order = renderOrder[i];
-            _sortedDrawableIndexList[order] = i;
-        }
 
         if (GL.AlwaysClear)
         {
@@ -370,90 +572,327 @@ public class CubismRenderer_OpenGLES2 : CubismRenderer
             GL.Clear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT);
         }
 
-        // 描画
-        for (int i = 0; i < drawableCount; ++i)
+        DrawObjectLoop(lastFBO, lastViewport);
+
+        AfterDrawModelRenderTarget();
+    }
+
+    private unsafe void DrawObjectLoop(int lastFBO, int[] lastViewport)
+    {
+        int drawableCount = Model.GetDrawableCount();
+        int offscreenCount = Model.GetOffscreenCount();
+        int totalCount = drawableCount + offscreenCount;
+        int* renderOrder = Model.GetRenderOrders();
+
+        _currentOffscreen = null;
+        _currentFBO = lastFBO;
+        _modelRootFBO = lastFBO;
+
+        for (int i = 0; i < totalCount; ++i)
         {
-            var drawableIndex = _sortedDrawableIndexList[i];
+            int order = renderOrder[i];
 
-            // Drawableが表示状態でなければ処理をパスする
-            if (!Model.GetDrawableDynamicFlagIsVisible(drawableIndex))
+            if (i < drawableCount)
             {
-                continue;
+                _sortedObjectsIndexList[order] = i;
+                _sortedObjectsTypeList[order] = DrawableObjectType.Drawable;
             }
-
-            // クリッピングマスク
-            var clipContext = _clippingManager?.ClippingContextListForDraw[drawableIndex];
-
-            if (clipContext != null && UseHighPrecisionMask) // マスクを書く必要がある
+            else
             {
-                if (clipContext.IsUsing) // 書くことになっていた
-                {
-                    // 生成したFrameBufferと同じサイズでビューポートを設定
-                    GL.Viewport(0, 0, (int)_clippingManager!.ClippingMaskBufferSize.X, (int)_clippingManager.ClippingMaskBufferSize.Y);
-
-                    PreDraw(); // バッファをクリアする
-
-                    // ---------- マスク描画処理 ----------
-                    // マスク用RenderTextureをactiveにセット
-                    GetMaskBuffer(clipContext.BufferIndex).BeginDraw(_rendererProfile.LastFBO);
-
-                    // マスクをクリアする
-                    // 1が無効（描かれない）領域、0が有効（描かれる）領域。（シェーダで Cd*Csで0に近い値をかけてマスクを作る。1をかけると何も起こらない）
-                    GL.ClearColor(1.0f, 1.0f, 1.0f, 1.0f);
-                    GL.Clear(GL.GL_COLOR_BUFFER_BIT);
-                }
-
-                {
-                    var clipDrawCount = clipContext.ClippingIdCount;
-                    for (int index = 0; index < clipDrawCount; index++)
-                    {
-                        var clipDrawIndex = clipContext.ClippingIdList[index];
-
-                        // 頂点情報が更新されておらず、信頼性がない場合は描画をパスする
-                        if (!Model.GetDrawableDynamicFlagVertexPositionsDidChange(clipDrawIndex))
-                        {
-                            continue;
-                        }
-
-                        IsCulling = Model.GetDrawableCulling(clipDrawIndex);
-
-                        // 今回専用の変換を適用して描く
-                        // チャンネルも切り替える必要がある(A,R,G,B)
-                        ClippingContextBufferForMask = clipContext;
-
-                        DrawMeshOpenGL(Model, clipDrawIndex);
-                    }
-                }
-
-                {
-                    // --- 後処理 ---
-                    GetMaskBuffer(clipContext.BufferIndex).EndDraw();
-                    ClippingContextBufferForMask = null;
-                    GL.Viewport(_rendererProfile.LastViewport[0], _rendererProfile.LastViewport[1], _rendererProfile.LastViewport[2], _rendererProfile.LastViewport[3]);
-
-                    PreDraw(); // バッファをクリアする
-                }
+                _sortedObjectsIndexList[order] = i - drawableCount;
+                _sortedObjectsTypeList[order] = DrawableObjectType.Offscreen;
             }
-
-            // クリッピングマスクをセットする
-            ClippingContextBufferForDraw = clipContext;
-
-            IsCulling = Model.GetDrawableCulling(drawableIndex);
-
-            DrawMeshOpenGL(Model, drawableIndex);
         }
+
+        for (int i = 0; i < totalCount; ++i)
+        {
+            int objectIndex = _sortedObjectsIndexList[i];
+            var objectType = _sortedObjectsTypeList[i];
+            RenderObject(objectIndex, objectType);
+        }
+
+        while (_currentOffscreen != null)
+        {
+            SubmitDrawToParentOffscreen(_currentOffscreen.OffscreenIndex, DrawableObjectType.Offscreen);
+        }
+    }
+
+    private void RenderObject(int objectIndex, DrawableObjectType objectType)
+    {
+        switch (objectType)
+        {
+            case DrawableObjectType.Drawable:
+                DrawDrawable(objectIndex);
+                break;
+            case DrawableObjectType.Offscreen:
+                AddOffscreen(objectIndex);
+                break;
+        }
+    }
+
+    private unsafe void DrawDrawable(int drawableIndex)
+    {
+        if (!Model.GetDrawableDynamicFlagIsVisible(drawableIndex))
+        {
+            return;
+        }
+
+        SubmitDrawToParentOffscreen(drawableIndex, DrawableObjectType.Drawable);
+
+        var clipContext = _drawableClippingManager?.ClippingContextListForDraw[drawableIndex];
+
+        if (clipContext != null && UseHighPrecisionMask)
+        {
+            int[] preHighPrecisionMaskViewport = new int[4];
+            GL.GetIntegerv(GL.GL_VIEWPORT, preHighPrecisionMaskViewport);
+
+            if (clipContext.IsUsing)
+            {
+                GL.Viewport(0, 0, (int)_drawableClippingManager!.ClippingMaskBufferSize.X, (int)_drawableClippingManager.ClippingMaskBufferSize.Y);
+
+                PreDraw();
+
+                GetDrawableMaskBuffer(clipContext.BufferIndex).BeginDraw(_currentFBO);
+
+                GL.ClearColor(1.0f, 1.0f, 1.0f, 1.0f);
+                GL.Clear(GL.GL_COLOR_BUFFER_BIT);
+            }
+
+            int clipDrawCount = clipContext.ClippingIdCount;
+            for (int index = 0; index < clipDrawCount; ++index)
+            {
+                int clipDrawIndex = clipContext.ClippingIdList[index];
+
+                if (!Model.GetDrawableDynamicFlagVertexPositionsDidChange(clipDrawIndex))
+                {
+                    continue;
+                }
+
+                IsCulling = Model.GetDrawableCulling(clipDrawIndex);
+
+                ClippingContextBufferForMask = clipContext;
+
+                DrawMeshOpenGL(Model, clipDrawIndex);
+            }
+
+            GetDrawableMaskBuffer(clipContext.BufferIndex).EndDraw();
+            ClippingContextBufferForMask = null;
+            GL.Viewport(preHighPrecisionMaskViewport[0], preHighPrecisionMaskViewport[1],
+                preHighPrecisionMaskViewport[2], preHighPrecisionMaskViewport[3]);
+
+            PreDraw();
+        }
+
+        ClippingContextBufferForDrawable = clipContext;
+
+        IsCulling = Model.GetDrawableCulling(drawableIndex);
+
+        DrawMeshOpenGL(Model, drawableIndex);
+    }
+
+    private unsafe void SubmitDrawToParentOffscreen(int objectIndex, DrawableObjectType objectType)
+    {
+        if (_currentOffscreen == null || objectIndex == CubismModel.CubismNoIndex_Offscreen)
+        {
+            return;
+        }
+
+        int currentOwnerIndex = Model.GetOffscreenOwnerIndices()[_currentOffscreen.OffscreenIndex];
+        if (currentOwnerIndex == CubismModel.CubismNoIndex_Offscreen)
+        {
+            return;
+        }
+
+        int targetParentIndex;
+        switch (objectType)
+        {
+            case DrawableObjectType.Drawable:
+                targetParentIndex = Model.GetDrawableParentPartIndex(objectIndex);
+                break;
+            case DrawableObjectType.Offscreen:
+                targetParentIndex = Model.GetPartParentPartIndex(Model.GetOffscreenOwnerIndices()[objectIndex]);
+                break;
+            default:
+                return;
+        }
+
+        while (targetParentIndex != CubismModel.CubismNoIndex_Parent)
+        {
+            if (targetParentIndex == currentOwnerIndex)
+            {
+                return;
+            }
+            targetParentIndex = Model.GetPartParentPartIndex(targetParentIndex);
+        }
+
+        DrawOffscreen(_currentOffscreen);
+
+        SubmitDrawToParentOffscreen(objectIndex, objectType);
+    }
+
+    private unsafe void AddOffscreen(int offscreenIndex)
+    {
+        if (_currentOffscreen != null && _currentOffscreen.OffscreenIndex != offscreenIndex)
+        {
+            bool isParent = false;
+            int ownerIndex = Model.GetOffscreenOwnerIndices()[offscreenIndex];
+            int parentIndex = Model.GetPartParentPartIndex(ownerIndex);
+
+            int currentOffscreenIndex = _currentOffscreen.OffscreenIndex;
+            int currentOffscreenOwnerIndex = Model.GetOffscreenOwnerIndices()[currentOffscreenIndex];
+            while (parentIndex != CubismModel.CubismNoIndex_Parent)
+            {
+                if (parentIndex == currentOffscreenOwnerIndex)
+                {
+                    isParent = true;
+                    break;
+                }
+                parentIndex = Model.GetPartParentPartIndex(parentIndex);
+            }
+
+            if (!isParent)
+            {
+                SubmitDrawToParentOffscreen(offscreenIndex, DrawableObjectType.Offscreen);
+            }
+        }
+
+        var offscreen = _offscreenList[offscreenIndex];
+        offscreen.SetOffscreenRenderTarget(_modelRenderTargetWidth, _modelRenderTargetHeight);
+
+        var oldOffscreen = offscreen.ParentPartOffscreen;
+        offscreen.SetOldOffscreen(oldOffscreen);
+
+        int oldFBO = oldOffscreen != null ? oldOffscreen.RenderTarget.RenderTexture : 0;
+        if (oldFBO == 0)
+        {
+            oldFBO = _modelRootFBO;
+        }
+
+        offscreen.RenderTarget.BeginDraw(oldFBO);
+        GL.Viewport(0, 0, _modelRenderTargetWidth, _modelRenderTargetHeight);
+        offscreen.RenderTarget.Clear(0.0f, 0.0f, 0.0f, 0.0f);
+
+        _currentOffscreen = offscreen;
+        _currentFBO = offscreen.RenderTarget.RenderTexture;
+    }
+
+    private unsafe void DrawOffscreen(CubismOffscreenRenderTarget_OpenGLES2 currentOffscreen)
+    {
+        int offscreenIndex = currentOffscreen.OffscreenIndex;
+        var clipContext = _offscreenClippingManager?.ClippingContextListForOffscreen[offscreenIndex];
+
+        if (clipContext != null && UseHighPrecisionMask)
+        {
+            int[] preHighPrecisionMaskViewport = new int[4];
+            GL.GetIntegerv(GL.GL_VIEWPORT, preHighPrecisionMaskViewport);
+
+            if (clipContext.IsUsing)
+            {
+                GL.Viewport(0, 0, (int)_offscreenClippingManager!.ClippingMaskBufferSize.X, (int)_offscreenClippingManager.ClippingMaskBufferSize.Y);
+
+                PreDraw();
+
+                GetOffscreenMaskBuffer(clipContext.BufferIndex).BeginDraw(_currentFBO);
+
+                GL.ClearColor(1.0f, 1.0f, 1.0f, 1.0f);
+                GL.Clear(GL.GL_COLOR_BUFFER_BIT);
+            }
+
+            int clipDrawCount = clipContext.ClippingIdCount;
+            for (int index = 0; index < clipDrawCount; index++)
+            {
+                int clipDrawIndex = clipContext.ClippingIdList[index];
+
+                if (!Model.GetDrawableDynamicFlagVertexPositionsDidChange(clipDrawIndex))
+                {
+                    continue;
+                }
+
+                IsCulling = Model.GetDrawableCulling(clipDrawIndex);
+
+                ClippingContextBufferForMask = clipContext;
+
+                DrawMeshOpenGL(Model, clipDrawIndex);
+            }
+
+            GetOffscreenMaskBuffer(clipContext.BufferIndex).EndDraw();
+            ClippingContextBufferForMask = null;
+            GL.Viewport(preHighPrecisionMaskViewport[0], preHighPrecisionMaskViewport[1],
+                preHighPrecisionMaskViewport[2], preHighPrecisionMaskViewport[3]);
+
+            PreDraw();
+        }
+
+        ClippingContextBufferForOffscreen = clipContext;
+
+        IsCulling = Model.GetOffscreenCulling(offscreenIndex);
+
+        currentOffscreen.RenderTarget.EndDraw();
+        _currentOffscreen = _currentOffscreen?.OldOffscreen;
+        _currentFBO = currentOffscreen.RenderTarget.OldFBO;
+
+        Shader.SetupShaderProgramForOffscreen(this, Model, currentOffscreen);
+        DrawQuad();
+
+        currentOffscreen.StopUsingRenderTexture();
+        ClippingContextBufferForOffscreen = null;
+        ClippingContextBufferForMask = null;
+    }
+
+    private void BeforeDrawModelRenderTarget()
+    {
+        if (_modelRenderTargets.Count == 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _modelRenderTargets.Count; ++i)
+        {
+            if (_modelRenderTargets[i].BufferWidth != _modelRenderTargetWidth ||
+                _modelRenderTargets[i].BufferHeight != _modelRenderTargetHeight)
+            {
+                _modelRenderTargets[i].CreateRenderTarget(_modelRenderTargetWidth, _modelRenderTargetHeight);
+            }
+        }
+
+        _modelRenderTargets[0].BeginDraw();
+        GL.Viewport(0, 0, _modelRenderTargetWidth, _modelRenderTargetHeight);
+        _modelRenderTargets[0].Clear(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+
+    private void AfterDrawModelRenderTarget()
+    {
+        if (_modelRenderTargets.Count == 0)
+        {
+            return;
+        }
+
+        _modelRenderTargets[0].EndDraw();
+
+        BindQuadAttributes(Shader.CopyShader, reverseUv: false);
+        Shader.SetupShaderProgramForOffscreenRenderTarget(this);
+        DrawQuad();
     }
 
     public override void Dispose()
     {
         Shader.ReleaseShaderProgram();
 
-        // 释放本渲染器申请的 GL 资源：遮罩离屏表面（FBO + 颜色纹理）、每个 drawable 的
-        // VBO/IBO 以及 VAO。原先只释放着色器，模型卸载后这些句柄一直留在显存里，
-        // 隐藏超时卸载 / 重新显示反复发生时越积越多。
-        foreach (var buffer in _offscreenFrameBuffers)
-            buffer.DestroyOffscreenSurface();
-        _offscreenFrameBuffers.Clear();
+        foreach (var buffer in _drawableMasks)
+            buffer.DestroyRenderTarget();
+        _drawableMasks.Clear();
+
+        foreach (var buffer in _offscreenMasks)
+            buffer.DestroyRenderTarget();
+        _offscreenMasks.Clear();
+
+        foreach (var buffer in _modelRenderTargets)
+            buffer.DestroyRenderTarget();
+        _modelRenderTargets.Clear();
+
+        foreach (var buffer in _offscreenList)
+            buffer.Destroy();
+        _offscreenList.Clear();
 
         foreach (var buffer in _posBuffers)
             if (buffer != 0) GL.DeleteBuffer(buffer);
@@ -465,6 +904,9 @@ public class CubismRenderer_OpenGLES2 : CubismRenderer
         _uvBuffers = [];
         _indexBuffers = [];
         _meshPrepared = [];
+
+        foreach (var buffer in new[] { _quadPositionBuffer, _quadUvBuffer, _quadReverseUvBuffer, _quadIndexBuffer })
+            if (buffer != 0) GL.DeleteBuffer(buffer);
 
         if (VertexArray != 0)
         {
