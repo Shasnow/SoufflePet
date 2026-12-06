@@ -16,7 +16,9 @@ tools
 *.DotSettings.user
 *.Vulkan*
 Plugins/**/artifacts/
-**/Live2DCubismCore.h
+
+# Live2DSdk C++ 源代码参考
+docs/CubismSdkForNative*
 
 # 前端测试目录 src/test 会被上面的 **/*Test 误伤（Windows 下大小写不敏感），显式放行
 SoufflePet/web/dist/
