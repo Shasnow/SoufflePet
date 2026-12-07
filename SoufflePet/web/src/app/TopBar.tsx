@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-import { ChevronRight, Copy, Menu, Minus, Pin, PinOff, Sparkles, Square, Users, X } from 'lucide-react'
+import { ChevronRight, Copy, Minus, PanelLeft, Pin, PinOff, Sparkles, Square, Users, X } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { invoke } from '@/bridge/client'
 import type { SessionSummaryDto, WindowStateDto } from '@/bridge/contracts'
@@ -31,7 +31,7 @@ function SubagentMenu({ parentId, sessions }: { parentId: string; sessions: Sess
     <Popover
       open={open}
       onOpenChange={setOpen}
-      className="subagent-popover min-w-[320px] max-w-[380px] p-1"
+      className="subagent-popover min-w-[320px] max-w-95 p-1"
       trigger={
         <button
           type="button"
@@ -52,19 +52,19 @@ function SubagentMenu({ parentId, sessions }: { parentId: string; sessions: Sess
           <span>子代理</span>
           <span className="subagent-panel-count rounded-full bg-surface-3 px-1.5 text-text-2">{children.length}</span>
         </div>
-        <div className="subagent-list flex max-h-[320px] flex-col gap-0.5 overflow-auto">
+        <div className="subagent-list flex max-h-80 flex-col gap-0.5 overflow-auto">
           {children.map((child) => (
             <button
               key={child.id}
               type="button"
-              className="subagent-item flex w-full items-center gap-2.5 rounded-xs px-2.5 py-[9px] text-left text-text-1 hover:bg-surface-3"
+              className="subagent-item flex w-full items-center gap-2.5 rounded-xs px-2.5 py-2.25 text-left text-text-1 hover:bg-surface-3"
               onClick={() => {
                 setOpen(false)
                 navigate(chatRoute(child.id))
               }}
             >
               <span
-                className={`subagent-dot h-[7px] w-[7px] flex-none rounded-full ${
+                className={`subagent-dot h-1.75 w-1.75 flex-none rounded-full ${
                   child.generating ? 'is-running bg-accent shadow-[0_0_0_3px_var(--accent-soft)]' : 'bg-text-3'
                 }`}
               />
@@ -164,7 +164,7 @@ export function TopBar() {
   }
 
   return (
-    <header className="flex h-[var(--topbar-h)] flex-none items-center gap-2 border-b border-line bg-surface-0 pl-2.5 pr-1.5 select-none">
+    <header className="flex h-(--topbar-h) flex-none items-center gap-2 border-b border-line bg-surface-0 pl-2.5 pr-1.5 select-none">
       <button
         type="button"
         className="inline-flex h-8 w-8 flex-none items-center justify-center rounded-sm border-0 bg-transparent text-text-2"
@@ -173,7 +173,7 @@ export function TopBar() {
         data-no-drag
         onClick={toggleSidebar}
       >
-        <Menu size={18} />
+        <PanelLeft size={18} />
       </button>
       <div
         className="flex h-full min-w-0 flex-1 items-center gap-2"
@@ -205,12 +205,12 @@ export function TopBar() {
             <span className="inline-flex min-w-0 items-baseline">
               {crumbs.map((crumb) =>
                 crumb.current ? (
-                  <span key={crumb.id} className="topbar-crumb is-current max-w-[180px] cursor-default overflow-hidden text-ellipsis whitespace-nowrap border-0 bg-transparent p-0 text-text-1">{crumb.title}</span>
+                  <span key={crumb.id} className="topbar-crumb is-current max-w-45 cursor-default overflow-hidden text-ellipsis whitespace-nowrap border-0 bg-transparent p-0 text-text-1">{crumb.title}</span>
                 ) : (
                   <button
                     key={crumb.id}
                     type="button"
-                    className="topbar-crumb max-w-[180px] cursor-pointer overflow-hidden text-ellipsis whitespace-nowrap border-0 bg-transparent p-0 text-text-2 hover:text-text-1 hover:underline"
+                    className="topbar-crumb max-w-45 cursor-pointer overflow-hidden text-ellipsis whitespace-nowrap border-0 bg-transparent p-0 text-text-2 hover:text-text-1 hover:underline"
                     data-no-drag
                     onClick={() => navigate(chatRoute(crumb.id))}
                   >
