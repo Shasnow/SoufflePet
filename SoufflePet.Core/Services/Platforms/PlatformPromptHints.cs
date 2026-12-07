@@ -27,7 +27,7 @@ internal static class PlatformPromptHints
         - `conversation_name`: 会话名称（如群名或对方昵称），拿不到时省略
         - `sender`: 发送者昵称
         - `message_id`: 这条消息在平台内的 id
-        - `mentions_self="true"`: 这条消息提及了你
+        - `mentions_you`: 这条消息提及了你
         - `quote`: 被引用消息的摘要
         - `<context>`: 该会话的上下文；`<content>` 是本次需要回应的消息
 

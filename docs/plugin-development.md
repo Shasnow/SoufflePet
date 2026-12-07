@@ -263,8 +263,8 @@ public interface IMessagePlatform
 ### 唤醒之后
 
 宿主收到 `OnMentioned` 后，会把消息以「平台消息」气泡插入对话并生成一轮回复（不会自动弹出窗口）。模型看到的是
-`<platform_message platform="…" conversation="…" sender="…" mentions_self="true" quote="…">` 提示块：会话 id 来自插件上报的 `ConversationId`，
-正文（`<content>`）里不带任何前缀或装饰，`mentions_self` / `quote` 分别来自 `MentionsSelf` / `Quote`，
+`<platform_message platform="…" conversation="…" sender="…" mentions_you="true" quote="…">` 提示块：会话 id 来自插件上报的 `ConversationId`，
+正文（`<content>`）里不带任何前缀或装饰，`mentions_you` / `quote` 分别来自 `MentionsSelf` / `Quote`，
 工具参数 `conversation` 也取自这个属性——所以插件务必把 `ConversationId` 传对，
 否则模型只能自己 `list_platform_conversations` 猜会话。桌宠界面上的气泡会把标记拼在发送者后面
 （如 `小明（@你 · 引用 小红：明天呢）：正文`），这部分由宿主负责，插件不需要关心。模型可用下列工具按会话操作：

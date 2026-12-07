@@ -203,7 +203,7 @@ public sealed class PlatformCommandTests : IAsyncLifetime
         Assert.Contains("（@你 · 引用 小红：明天呢）：今天天气怎么样", notice.Text);
 
         var prompt = await WaitForPromptAsync(text => text.Contains("今天天气怎么样"));
-        Assert.Contains("mentions_self=\"true\"", prompt);
+        Assert.Contains("mentions_you=\"true\"", prompt);
         Assert.Contains("quote=\"小红：明天呢\"", prompt);
         // 正文里没有任何装饰：命令识别与模型理解都靠干净的正文 + 属性
         //（提示词按 AppendLine 拼，统一换成 \n 再断言）
@@ -221,7 +221,7 @@ public sealed class PlatformCommandTests : IAsyncLifetime
         var notice = Assert.Single(session.Snapshot.Messages, m => m.Text.Contains("（无正文）"));
         Assert.Contains("（@你）：（无正文）", notice.Text);
 
-        var prompt = await WaitForPromptAsync(text => text.Contains("mentions_self=\"true\""));
+        var prompt = await WaitForPromptAsync(text => text.Contains("mentions_you=\"true\""));
         Assert.Contains("<content>", prompt);
         Assert.DoesNotContain("@你", prompt);
     }

@@ -175,7 +175,7 @@ public sealed class ChatTriggerRouter : IDisposable
     /// <summary>
     /// 把平台推送包装成带 XML 标记的系统轮次：上下文与本条内容各占一个标记，
     /// 模型能分清「之前说过什么」与「现在要回应什么」；会话 id 单独给出，回复时原样回传。
-    /// 「@ 了你」「引用」这类装饰走属性（<c>mentions_self</c> / <c>quote</c>），不混进正文：
+    /// 「@ 了你」「引用」这类装饰走属性（<c>mentions_you</c> / <c>quote</c>），不混进正文：
     /// 正文一旦带前缀，<c>/model</c> 之类命令就识别不出来，模型也会把装饰当成用户原话。
     /// </summary>
     private static string BuildPlatformPrompt(PlatformIncomingMessage notification)
@@ -192,7 +192,7 @@ public sealed class ChatTriggerRouter : IDisposable
         // 消息 id 交给模型，用于按 id 引用这条消息（平台提示词里说明具体写法）
         if (notification.MessageId is { Length: > 0 } messageId)
             builder.Append(" message_id=\"").Append(EscapeAttribute(messageId)).Append('"');
-        if (notification.MentionsSelf) builder.Append(" mentions_self=\"true\"");
+        if (notification.MentionsSelf) builder.Append(" mentions_you=\"true\"");
         if (notification.Quote is { Length: > 0 } quote)
             builder.Append(" quote=\"").Append(EscapeAttribute(quote)).Append('"');
         builder.AppendLine(">");

@@ -27,7 +27,7 @@ public sealed class PlatformPromptHintsTests
         Assert.Contains("send_platform_message", guide);
         Assert.Contains("get_platform_messages", guide);
         // 装饰（@ 了你 / 引用）也必须是属性，模型才知道怎么解读
-        Assert.Contains("mentions_self", guide);
+        Assert.Contains("mentions_you", guide);
         Assert.Contains("quote", guide);
         // 提示词是模型直接读的文本：不能出现转义残留（\" 会被当成字面量）
         Assert.DoesNotContain("\\\"", guide);
