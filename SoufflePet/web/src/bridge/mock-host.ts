@@ -520,6 +520,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
       workspaces: [WORKSPACE, NOTES_WORKSPACE],
       usage: null,
       ask: null,
+      hasMoreMessages: false,
       contextUsage: {
         inputTokens: null,
         windowTokens: 128 * 1024,
@@ -948,6 +949,15 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
     return [...map.values()]
   }
 
+  /** 与真实宿主一致：快照与 session.open 只下发最新一页消息，更早内容由 session.history 翻页。 */
+  function pageChat(chat: ChatSnapshotDto): ChatSnapshotDto {
+    return {
+      ...chat,
+      messages: chat.messages.slice(-50),
+      hasMoreMessages: chat.messages.length > 50,
+    }
+  }
+
   function emitSnapshot(): void {
     rev += 1
     const chat = activeId ? getSessionChat(activeId) ?? null : null
@@ -968,7 +978,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
       },
       sessions: sessions.map((session) => session.summary),
       activeSessionId: activeId,
-      chat,
+      chat: chat ? pageChat(chat) : null,
       workspaces: collectWorkspaces(),
     }
     emit({ v: 1, type: 'snapshot', rev, data: snapshot })
@@ -1158,7 +1168,28 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
             }
             activeId = sessionId
             emitSessions()
-            response(id, chat)
+            // 与宿主一致：打开会话只下发最新一页消息
+            response(id, pageChat(chat))
+            return
+          }
+          case 'session.history': {
+            const sessionId = String(payload.sessionId ?? '')
+            const chat = getSessionChat(sessionId)
+            if (!chat) {
+              fail(id, 'not_found', '会话不存在')
+              return
+            }
+            const limit = Number(payload.limit ?? 50)
+            const before = String(payload.before ?? '')
+            const end = before
+              ? chat.messages.findIndex((message) => message.id === before)
+              : chat.messages.length
+            if (end < 0) {
+              response(id, { messages: [], hasMore: false })
+              return
+            }
+            const start = Math.max(0, end - limit)
+            response(id, { messages: chat.messages.slice(start, end), hasMore: start > 0 })
             return
           }
           case 'session.close': {

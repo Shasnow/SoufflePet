@@ -20,7 +20,7 @@
 ```ts
 type ChatOp =
   | { op: 'msg:add'; msg: ChatMessageDto }
-  | { op: 'msg:insert'; index: number; msg: ChatMessageDto }
+  | { op: 'msg:insert'; index: number; msg: ChatMessageDto; beforeId?: string | null }
   | { op: 'msg:remove'; id: string }
   | { op: 'msg:text'; id: string; mode: 'append' | 'set'; text: string }
   | { op: 'msg:patch'; id: string; patch: Partial<ChatMessageDto> }
@@ -36,6 +36,7 @@ type ChatOp =
 
 约束：
 - `msg:add` 永远追加到末尾；需要插到中间（审批/工具/文件卡片）用 `msg:insert`。
+- `msg:insert` 的 `index` 是宿主完整消息列表的绝对下标。历史分页后前端只持有最新一页，必须优先按 `beforeId`（插入到该消息之前）定位；`beforeId` 缺失或不在本地时才回退到 `index`。
 - `msg:text` 纯追加用 `append`，占位替换/中断/错误追加用 `set`。
 - `msg:patch` 只允许 `expanded/pending/reasoningDone/tool/approval/usage/text?`；`text` 用 `msg:text` 更省。
 - 同一 session 的 op 顺序即消息顺序；页面不得按索引定位消息，索引用 `id`。

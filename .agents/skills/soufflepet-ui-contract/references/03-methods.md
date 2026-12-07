@@ -21,7 +21,8 @@
 | --- | --- | --- |
 | `session.list` | `{}` | `SessionSummaryDto[]` |
 | `session.new` | `{workspacePath?}` | `SessionSummaryDto`（草稿：不落盘、不进列表，首条消息后才出现在 `session.list`） |
-| `session.open` | `{sessionId}` | `ChatSnapshotDto`（切换会话时页面应调用它来同步宿主活动会话；已打开的会话不会重新读盘） |
+| `session.open` | `{sessionId}` | `ChatSnapshotDto`（切换会话时页面应调用它来同步宿主活动会话；已打开的会话不会重新读盘。**消息只下发最新一页（50 条）**，`hasMoreMessages` 为 true 时用 `session.history` 向前翻页） |
+| `session.history` | `{sessionId,before?:string,limit?:number}` | `{messages:ChatMessageDto[],hasMore:boolean}`（`before` 是当前已加载的第一条消息 id，缺省取最新一页；`limit` 默认 50、范围 1–200；游标已不在内存时返回空页且 `hasMore=false`） |
 | `session.close` | `{sessionId}` | `null`（释放非活动会话的内存；历史留在磁盘，下次打开时重新加载。活动/生成中/有草稿的会话会返回 `conflict`） |
 | `session.rename` | `{sessionId,title}` | `SessionSummaryDto` |
 | `session.delete` | `{sessionId}` | `{sessions:SessionSummaryDto[],activeId:string|null}` |

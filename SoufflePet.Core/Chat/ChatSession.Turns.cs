@@ -153,6 +153,8 @@ public sealed partial class ChatSession
             int toolIndex;
             MessageState? fresh = null;
             int freshIndex = -1;
+            string? toolBeforeId = null;
+            string? freshBeforeId = null;
             lock (_gate)
             {
                 var index = _messages.IndexOf(reply);
@@ -162,12 +164,14 @@ public sealed partial class ChatSession
                 {
                     // 没有正文：工具记录插在占位气泡前，沿用同一个占位气泡
                     reply.Text = string.Empty;
+                    toolBeforeId = index < _messages.Count ? _messages[index].Id : null;
                     _messages.Insert(index, message);
                     toolIndex = index;
                 }
                 else
                 {
                     CommitSegment(withReasoning: false, pendingForToolCall: true);
+                    toolBeforeId = index + 1 < _messages.Count ? _messages[index + 1].Id : null;
                     _messages.Insert(index + 1, message);
                     toolIndex = index + 1;
 
@@ -175,12 +179,13 @@ public sealed partial class ChatSession
                     freshIndex = index + 2;
                     _reply = fresh;
                     reply = fresh;
+                    freshBeforeId = freshIndex < _messages.Count ? _messages[freshIndex].Id : null;
                     _messages.Insert(freshIndex, fresh);
                 }
             }
 
-            Emit(new ChatOpMessageInsert(toolIndex, message.ToState()));
-            if (fresh is not null) Emit(new ChatOpMessageInsert(freshIndex, fresh.ToState()));
+            Emit(new ChatOpMessageInsert(toolIndex, message.ToState(), toolBeforeId));
+            if (fresh is not null) Emit(new ChatOpMessageInsert(freshIndex, fresh.ToState(), freshBeforeId));
         }
 
         try
@@ -230,15 +235,17 @@ public sealed partial class ChatSession
                         if (thinking is null)
                         {
                             int index;
+                            string? beforeId;
                             lock (_gate)
                             {
                                 thinking = NewMessage(ChatMessageKinds.Reasoning, string.Empty,
                                     expanded: false, reasoningDone: false);
                                 index = Math.Max(0, _messages.IndexOf(reply));
+                                beforeId = index < _messages.Count ? _messages[index].Id : null;
                                 _messages.Insert(index, thinking);
                             }
 
-                            Emit(new ChatOpMessageInsert(index, thinking.ToState()));
+                            Emit(new ChatOpMessageInsert(index, thinking.ToState(), beforeId));
                         }
 
                         thinking.Text += reasoningDelta.Text;

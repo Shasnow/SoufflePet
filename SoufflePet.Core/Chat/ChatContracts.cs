@@ -204,7 +204,11 @@ public abstract record ChatOp;
 
 public sealed record ChatOpMessageAdd(ChatMessageState Msg) : ChatOp;
 
-public sealed record ChatOpMessageInsert(int Index, ChatMessageState Msg) : ChatOp;
+/// <summary>
+/// 插入一条消息。Index 是宿主完整列表中的绝对下标；BeforeId 是插入后其前一条消息的 id，
+/// 前端历史分页后只持有列表后缀，用它定位插入点，找不到时再回退到 Index。
+/// </summary>
+public sealed record ChatOpMessageInsert(int Index, ChatMessageState Msg, string? BeforeId = null) : ChatOp;
 
 public sealed record ChatOpMessageRemove(string Id) : ChatOp;
 

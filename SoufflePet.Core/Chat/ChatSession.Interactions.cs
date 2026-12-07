@@ -62,10 +62,11 @@ public sealed partial class ChatSession
 
             index = _reply is { } reply ? _messages.IndexOf(reply) : -1;
             if (index < 0) index = _messages.Count;
+            var beforeId = index < _messages.Count ? _messages[index].Id : null;
             _messages.Insert(index, message);
             _approvalRequest = request;
             _approvalMessageId = message.Id;
-            EmitLocked(new ChatOpMessageInsert(index, message.ToState()));
+            EmitLocked(new ChatOpMessageInsert(index, message.ToState(), beforeId));
         }
 
         request.Resolved += () => OnApprovalResolved(request);
@@ -165,8 +166,9 @@ public sealed partial class ChatSession
             {
                 index = _reply is { } reply ? _messages.IndexOf(reply) : -1;
                 if (index < 0) index = _messages.Count;
+                var beforeId = index < _messages.Count ? _messages[index].Id : null;
                 _messages.Insert(index, message);
-                EmitLocked(new ChatOpMessageInsert(index, message.ToState()));
+                EmitLocked(new ChatOpMessageInsert(index, message.ToState(), beforeId));
             }
         }
         catch (Exception ex)

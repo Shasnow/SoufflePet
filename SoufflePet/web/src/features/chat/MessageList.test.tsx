@@ -67,4 +67,28 @@ describe('MessageList', () => {
     fireEvent.wheel(list, { deltaY: -120 })
     expect(screen.getByText('回到最新')).toBeTruthy()
   })
+
+  it('滚动到顶部时请求更早的一页', () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1200)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
+    const onLoadOlder = vi.fn()
+
+    const { container } = render(
+      <MessageList
+        sessionId="s1"
+        messages={[makeMessage('a', '你好')]}
+        generating={false}
+        hasMore
+        onLoadOlder={onLoadOlder}
+      />,
+    )
+    const list = container.querySelector('.message-list') as HTMLElement
+
+    // 先上滚退出跟随，再触发一次位于顶部的滚动事件
+    fireEvent.wheel(list, { deltaY: -120 })
+    list.scrollTop = 0
+    fireEvent.scroll(list)
+
+    expect(onLoadOlder).toHaveBeenCalledTimes(1)
+  })
 })

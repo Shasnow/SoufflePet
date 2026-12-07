@@ -115,7 +115,12 @@ public sealed record ChatSnapshotDto(
     IReadOnlyList<WorkspaceDto> Workspaces,
     UsageDto? Usage,
     AskStateDto? Ask,
-    ChatContextUsageDto? ContextUsage = null);
+    ChatContextUsageDto? ContextUsage = null,
+    /// <summary>本页之前还有更早的消息：界面滚动到顶部时用 session.history 继续加载。</summary>
+    bool HasMoreMessages = false);
+
+/// <summary>一页更早的历史消息；HasMore 表示往前还有更早的内容。</summary>
+public sealed record ChatHistoryPageDto(IReadOnlyList<ChatMessageDto> Messages, bool HasMore);
 
 public sealed record SessionSummaryDto(
     string Id,

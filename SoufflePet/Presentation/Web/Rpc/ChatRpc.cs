@@ -64,6 +64,9 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
     /// <summary>单个上传分块的原始字节上限：base64 后约 171 KB，仍在桥接 256 KB 载荷契约内。</summary>
     private const int MaxUploadChunkBytes = 128 * 1024;
 
+    /// <summary>会话历史按页下发：打开会话只带最新一页，滚到顶部再向前取。</summary>
+    private const int HistoryPageSize = 50;
+
     /// <summary>页面拖入文件的分块上传状态：页面拿不到本地路径，只能分块传字节，由宿主拼成临时文件。</summary>
     private sealed class PendingUpload
     {
@@ -235,6 +238,15 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
                     var session = await _sessions.OpenAsync(
                         RequireString(parameters, "sessionId"), cancellationToken).ConfigureAwait(false);
                     return MapChat(session.Snapshot);
+                }
+                case "session.history":
+                {
+                    // 向前翻页：before 是当前已加载的第一条消息 id，缺省表示从最新一页往前取
+                    var session = await _sessions.ResolveAsync(
+                        RequireString(parameters, "sessionId"), cancellationToken).ConfigureAwait(false);
+                    var limit = Math.Clamp(GetLong(parameters, "limit") ?? HistoryPageSize, 1, 200);
+                    var page = PageMessages(session.Snapshot.Messages, GetString(parameters, "before"), (int)limit);
+                    return new ChatHistoryPageDto([.. page.Messages.Select(MapMessage)], page.HasMore);
                 }
                 case "session.close":
                     await _sessions.CloseAsync(
@@ -537,21 +549,63 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
 
     // ===== DTO 映射 =====
 
-    private ChatSnapshotDto MapChat(ChatSessionSnapshot snapshot) => new(
-        snapshot.SessionId,
-        snapshot.Messages.Select(MapMessage).ToList(),
-        snapshot.Draft,
-        MapAttachments(snapshot.Attachments),
-        snapshot.Generating,
-        snapshot.Models.Select(model => new ChatModelDto(model.Key, model.Provider, model.Name, model.ModelId))
-            .ToList(),
-        snapshot.SelectedModelKey,
-        snapshot.ApprovalMode,
-        MapWorkspace(snapshot.Workspace),
-        MapWorkspaces(snapshot.Workspaces),
-        MapUsage(snapshot.Usage),
-        MapAsk(snapshot.Ask),
-        MapContextUsage(snapshot.ContextUsage));
+    private ChatSnapshotDto MapChat(ChatSessionSnapshot snapshot) => MapChat(snapshot, null);
+
+    /// <summary>
+    /// 快照转 DTO 时只带最新一页消息：长会话首帧不必下发全部气泡，
+    /// 更早的内容由 <c>session.history</c> 按 before 游标继续向前取。
+    /// </summary>
+    private ChatSnapshotDto MapChat(ChatSessionSnapshot snapshot, string? beforeMessageId)
+    {
+        var page = PageMessages(snapshot.Messages, beforeMessageId, HistoryPageSize);
+        return new(
+            snapshot.SessionId,
+            [.. page.Messages.Select(MapMessage)],
+            snapshot.Draft,
+            MapAttachments(snapshot.Attachments),
+            snapshot.Generating,
+            snapshot.Models.Select(model => new ChatModelDto(model.Key, model.Provider, model.Name, model.ModelId))
+                .ToList(),
+            snapshot.SelectedModelKey,
+            snapshot.ApprovalMode,
+            MapWorkspace(snapshot.Workspace),
+            MapWorkspaces(snapshot.Workspaces),
+            MapUsage(snapshot.Usage),
+            MapAsk(snapshot.Ask),
+            MapContextUsage(snapshot.ContextUsage),
+            page.HasMore);
+    }
+
+    /// <summary>
+    /// 取 <paramref name="beforeId" /> 之前的最近 <paramref name="limit" /> 条消息；
+    /// beforeId 为空时取最新一页。返回消息保持原顺序，HasMore 表示前面还有更早的记录。
+    /// </summary>
+    private static (IReadOnlyList<ChatMessageState> Messages, bool HasMore) PageMessages(
+        IReadOnlyList<ChatMessageState> all,
+        string? beforeId,
+        int limit)
+    {
+        var end = all.Count;
+        if (beforeId is { Length: > 0 })
+        {
+            var index = -1;
+            for (var i = 0; i < all.Count; i++)
+            {
+                if (!string.Equals(all[i].Id, beforeId, StringComparison.Ordinal)) continue;
+                index = i;
+                break;
+            }
+
+            // 游标对应的消息已被裁剪或不属于该会话：按没有更早内容处理，避免界面反复请求
+            if (index < 0) return ([], false);
+            end = index;
+        }
+
+        var start = Math.Max(0, end - limit);
+        var page = new List<ChatMessageState>(end - start);
+        for (var i = start; i < end; i++) page.Add(all[i]);
+        return (page, start > 0);
+    }
 
     private ChatMessageDto MapMessage(ChatMessageState message) => new(
         message.Id,
@@ -685,7 +739,13 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
     private object MapOp(ChatOp op) => op switch
     {
         ChatOpMessageAdd add => new { op = "msg:add", msg = MapMessage(add.Msg) },
-        ChatOpMessageInsert insert => new { op = "msg:insert", index = insert.Index, msg = MapMessage(insert.Msg) },
+        ChatOpMessageInsert insert => new
+        {
+            op = "msg:insert",
+            index = insert.Index,
+            msg = MapMessage(insert.Msg),
+            beforeId = insert.BeforeId,
+        },
         ChatOpMessageRemove remove => new { op = "msg:remove", id = remove.Id },
         ChatOpMessageText text => new { op = "msg:text", id = text.Id, mode = text.Mode, text = text.Text },
         ChatOpMessagePatchOp patch => new { op = "msg:patch", id = patch.Id, patch = MapPatch(patch.Patch) },

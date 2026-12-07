@@ -385,6 +385,38 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ReasoningInsertCarriesBeforeIdForPagedHistory()
+    {
+        async IAsyncEnumerable<LlmStreamEvent> StreamAsync()
+        {
+            await Task.Yield();
+            yield return new LlmReasoningDelta("先想一想");
+            yield return new LlmTextDelta("回复");
+        }
+
+        var llm = new FakeLlm((_, _, _) => StreamAsync());
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+
+        var inserts = new List<ChatOpMessageInsert>();
+        session.OpsProduced += batch =>
+        {
+            foreach (var op in batch.Ops)
+                if (op is ChatOpMessageInsert insert) inserts.Add(insert);
+        };
+
+        await session.SendAsync("问题", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        var insert = Assert.Single(inserts);
+        Assert.Equal(ChatMessageKinds.Reasoning, insert.Msg.Kind);
+        // 思考气泡插在回复占位气泡之前：历史分页后前端用 beforeId 定位，不依赖宿主绝对下标
+        var reply = Assert.Single(session.Snapshot.Messages,
+            message => message.Kind == ChatMessageKinds.Assistant && message.Id != insert.Msg.Id);
+        Assert.Equal(reply.Id, insert.BeforeId);
+    }
+
+    [Fact]
     public async Task UsesServerUsageForContextWatermark()
     {
         async IAsyncEnumerable<LlmStreamEvent> StreamAsync()

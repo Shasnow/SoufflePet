@@ -134,6 +134,14 @@ export interface ChatSnapshotDto {
   ask: AskStateDto | null
   /** 上下文占用（请求 token 数与模型窗口）；没有可用模型时省略。 */
   contextUsage?: ContextUsageDto | null
+  /** 本页之前还有更早的消息：界面滚动到顶部时用 session.history 继续加载。 */
+  hasMoreMessages?: boolean
+}
+
+/** session.history 返回的一页更早历史；hasMore 表示往前还有内容。 */
+export interface ChatHistoryPageDto {
+  messages: ChatMessageDto[]
+  hasMore: boolean
 }
 
 /** 上下文占用：一次请求发送的 token 数（服务端报告的实际输入量）与所用量模型的窗口大小。 */
@@ -414,7 +422,13 @@ export interface ToastDto {
 
 export type ChatOp =
   | { op: 'msg:add'; msg: ChatMessageDto }
-  | { op: 'msg:insert'; index: number; msg: ChatMessageDto }
+  | {
+      op: 'msg:insert'
+      index: number
+      msg: ChatMessageDto
+      /** 插入后其前一条消息的 id；历史分页时用它定位插入点，找不到再回退到 index。 */
+      beforeId?: string | null
+    }
   | { op: 'msg:remove'; id: string }
   | { op: 'msg:text'; id: string; mode: 'append' | 'set'; text: string }
   | { op: 'msg:patch'; id: string; patch: Partial<ChatMessageDto> }

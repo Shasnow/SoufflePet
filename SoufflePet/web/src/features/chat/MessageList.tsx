@@ -12,15 +12,29 @@ interface MessageListProps {
   sessionId: string
   messages: ChatMessageDto[]
   generating: boolean
+  /** 当前列表之前还有更早的消息（会话历史分页加载）。 */
+  hasMore?: boolean
+  loadingOlder?: boolean
+  onLoadOlder?: () => void
 }
 
-export function MessageList({ sessionId, messages, generating }: MessageListProps) {
+export function MessageList({
+  sessionId,
+  messages,
+  generating,
+  hasMore = false,
+  loadingOlder = false,
+  onLoadOlder,
+}: MessageListProps) {
   const parentRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   // 是否跟随最新消息。用 ref 而非 state，避免测量引起的滚动事件把跟随状态误判掉。
   const followRef = useRef(true)
   // 最近一次程序化贴底的时间，用于忽略由布局变化触发的瞬时滚动事件。
   const lastPinRef = useRef(0)
+  // 加载更早一页前的视口位置：新消息插到最前后按高度差还原，避免列表突然跳动。
+  const prependAnchorRef = useRef<{ scrollHeight: number; scrollTop: number } | null>(null)
+  const prevFirstIdRef = useRef(messages[0]?.id)
   const [atBottom, setAtBottom] = useState(true)
   const lastMessage = messages[messages.length - 1]
   const lastLength = lastMessage?.text.length ?? 0
@@ -60,6 +74,40 @@ export function MessageList({ sessionId, messages, generating }: MessageListProp
     setFollow(false)
     virtualizer.scrollToIndex(index, { align: 'start', behavior: 'smooth' })
   }
+
+  /**
+   * 滚动到接近顶部时向前翻页。记录加载前的滚动尺寸，等新消息插入后按高度差还原视口。
+   * allowFollowing 用于内容不足一屏的场景（此时跟随状态仍是 true，但需要补下一页撑出滚动条）。
+   */
+  const maybeLoadOlder = (allowFollowing = false) => {
+    if (!hasMore || loadingOlder) return
+    if (followRef.current && !allowFollowing) return
+    const element = parentRef.current
+    if (!element || element.scrollTop > 120) return
+    prependAnchorRef.current = { scrollHeight: element.scrollHeight, scrollTop: element.scrollTop }
+    onLoadOlder?.()
+  }
+
+  useLayoutEffect(() => {
+    // 向前加载的一页插到最前后，用加载前的高度差还原滚动位置；
+    // 跟随状态下随后的贴底逻辑会把视口重新拉回最新内容。
+    const element = parentRef.current
+    const anchor = prependAnchorRef.current
+    const firstId = messages[0]?.id
+    const prepended = anchor !== null && firstId !== prevFirstIdRef.current
+    prevFirstIdRef.current = firstId
+    if (!element || !anchor || !prepended) return
+    prependAnchorRef.current = null
+    element.scrollTop = anchor.scrollTop + (element.scrollHeight - anchor.scrollHeight)
+  }, [messages])
+
+  useEffect(() => {
+    // 消息不足以撑满一屏时没有滚动事件，主动补下一页，保证能继续向前翻。
+    if (!hasMore || loadingOlder) return
+    const element = parentRef.current
+    if (element && element.scrollHeight <= element.clientHeight) maybeLoadOlder(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messages.length, hasMore, loadingOlder])
 
   useLayoutEffect(() => {
     // 打开会话时先跳到末项（虚拟列表按需渲染），再统一交给 ResizeObserver 贴底。
@@ -111,6 +159,7 @@ export function MessageList({ sessionId, messages, generating }: MessageListProp
             else setAtBottom(true)
             return
           }
+          maybeLoadOlder()
           // 刚贴过底时的滚动事件多由高度测量引起，不视为用户主动上滚。
           if (performance.now() - lastPinRef.current < 200) return
           if (followRef.current) setFollow(false)
@@ -153,6 +202,11 @@ export function MessageList({ sessionId, messages, generating }: MessageListProp
         </div>
       </div>
       <ChatOutline messages={messages} onJump={jumpToMessage} />
+      {loadingOlder ? (
+        <div className="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-line bg-surface-2 px-3 py-1 text-[12px] text-text-3 shadow-1">
+          正在加载更早的消息…
+        </div>
+      ) : null}
       {!atBottom ? (
         <button
           type="button"

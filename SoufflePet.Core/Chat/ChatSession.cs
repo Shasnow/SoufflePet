@@ -361,7 +361,7 @@ public sealed partial class ChatSession : IAsyncDisposable, ITurnContextGuard
             {
                 var index = _messages.Count - 1;
                 _messages.Insert(index, message);
-                EmitLocked(new ChatOpMessageInsert(index, message.ToState()));
+                EmitLocked(new ChatOpMessageInsert(index, message.ToState(), reply.Id));
             }
             else
             {

@@ -100,6 +100,8 @@ interface ChatSnapshotDto {
   ask: AskStateDto | null
   // 上下文占用（服务端报告的实际输入 token 与模型窗口）；没有可用模型时省略
   contextUsage?: { inputTokens?: number | null; windowTokens: number; triggerTokens: number } | null
+  // 本页之前还有更早的消息：界面滚动到顶部时用 session.history 继续加载
+  hasMoreMessages?: boolean
 }
 
 interface SessionSummaryDto {

@@ -4,7 +4,7 @@
 import { Paperclip } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { invoke } from '@/bridge/client'
-import type { AttachmentDto, ChatSnapshotDto, ContextUsageDto } from '@/bridge/contracts'
+import type { AttachmentDto, ChatHistoryPageDto, ChatSnapshotDto, ContextUsageDto } from '@/bridge/contracts'
 import { useAppStore } from '@/stores/appStore'
 import { useChatStore } from '@/stores/chatStore'
 import { useSessionStore } from '@/stores/sessionStore'
@@ -97,10 +97,15 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
   const setChatActive = useChatStore((state) => state.setActive)
   const upsertSnapshot = useChatStore((state) => state.upsertSnapshot)
   const applyOps = useChatStore((state) => state.applyOps)
+  const prependMessages = useChatStore((state) => state.prependMessages)
   const usage = useAppStore((state) => state.usage)
   const pushToast = useToastStore((state) => state.push)
   const [loading, setLoading] = useState(false)
   const [missing, setMissing] = useState(false)
+  const [loadingOlder, setLoadingOlder] = useState(false)
+  const loadingOlderRef = useRef(false)
+  // 当前翻页请求所属的会话：切换会话后旧请求的 finally 不能清掉新会话的加载态
+  const loadingOlderSessionRef = useRef<string | null>(null)
   const [dragging, setDragging] = useState(false)
   const dragDepth = useRef(0)
   // 已经向宿主确认过的会话：切换会话必须重新 open 一次，让宿主的活动会话与路由一致；
@@ -116,6 +121,10 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
     if (!targetId) return
     setActive(targetId)
     setChatActive(targetId)
+    // 切换会话时丢弃上一页的加载态；已发出的请求只影响它自己的会话
+    setLoadingOlder(false)
+    loadingOlderRef.current = false
+    loadingOlderSessionRef.current = null
     if (openedRef.current === targetId) return
     openedRef.current = targetId
 
@@ -183,6 +192,36 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
   }
 
   const empty = chat.messages.length === 0
+
+  /** 向前翻页：带上当前第一条消息作为游标，每次取 50 条追加到列表最前。 */
+  const loadOlder = () => {
+    const first = chat.messages[0]
+    if (!first || !chat.hasMoreMessages || loadingOlderRef.current) return
+
+    const requestSessionId = chat.sessionId
+    loadingOlderRef.current = true
+    loadingOlderSessionRef.current = requestSessionId
+    setLoadingOlder(true)
+    invoke<ChatHistoryPageDto>('session.history', {
+      sessionId: requestSessionId,
+      before: first.id,
+      limit: 50,
+    })
+      .then((page) => prependMessages(requestSessionId, page.messages, page.hasMore))
+      .catch((error) => {
+        pushToast({
+          level: 'error',
+          text: `加载更早的消息失败：${error instanceof Error ? error.message : String(error)}`,
+        })
+      })
+      .finally(() => {
+        // 期间切到别的会话时，这个请求的完成不能改动当前会话的守卫与提示
+        if (loadingOlderSessionRef.current !== requestSessionId) return
+        loadingOlderRef.current = false
+        loadingOlderSessionRef.current = null
+        setLoadingOlder(false)
+      })
+  }
 
   const addDroppedFiles = async (files: File[]) => {
     if (files.length === 0) return
@@ -279,6 +318,9 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
             sessionId={chat.sessionId}
             messages={chat.messages}
             generating={chat.generating}
+            hasMore={chat.hasMoreMessages ?? false}
+            loadingOlder={loadingOlder}
+            onLoadOlder={loadOlder}
           />
           <Composer key={`composer-${chat.sessionId}`} chat={chat} />
           <div className="mx-auto flex w-full max-w-(--composer-max) items-center justify-center gap-3 px-6 py-1.5 text-[11px] text-text-3">
