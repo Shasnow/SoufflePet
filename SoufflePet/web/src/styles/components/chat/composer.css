@@ -35,4 +35,11 @@
     text-overflow: ellipsis;
     max-width: 160px;
   }
+
+  /* 窄窗口下审批 / 命令只留图标：给模型名腾出可读宽度，避免挤成「手…」「命…」 */
+  @media (max-width: 520px) {
+    .composer-tool--compact .tool-text {
+      display: none;
+    }
+  }
 }

@@ -123,6 +123,7 @@
     font-size: 12.5px;
     line-height: 1.6;
     white-space: pre;
+    tab-size: 2;
   }
 
   .md table {
@@ -229,7 +230,8 @@
     transition: opacity 120ms ease;
   }
 
-  .code-wrap:hover .code-copy {
+  .code-wrap:hover .code-copy,
+  .code-wrap:focus-within .code-copy {
     opacity: 1;
   }
 

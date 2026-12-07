@@ -43,7 +43,7 @@ export function ApprovalPicker({ sessionId, mode }: { sessionId: string; mode: A
       side="top"
       align="start"
       trigger={
-        <button type="button" className="composer-tool" aria-label="审批模式">
+        <button type="button" className="composer-tool composer-tool--compact" aria-label="审批模式">
           <Icon size={14} />
           <span className="tool-text">{current.label}</span>
           <ChevronDown size={12} />

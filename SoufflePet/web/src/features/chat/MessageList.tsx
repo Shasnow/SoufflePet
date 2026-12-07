@@ -172,7 +172,7 @@ export function MessageList({
           }
         }}
       >
-        <div className="mx-auto w-full max-w-(--content-max) px-6" ref={contentRef}>
+        <div className="mx-auto w-full max-w-(--content-max) px-6 animate-[fade-in_160ms_ease]" ref={contentRef}>
           <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
             {virtualizer.getVirtualItems().map((item) => {
               const message = messages[item.index]
@@ -182,6 +182,8 @@ export function MessageList({
                   key={message.id}
                   data-index={item.index}
                   ref={virtualizer.measureElement}
+                  // 新一轮提问前多留一点空，让「问—答—追问」的段落感更清楚
+                  className={item.index > 0 && message.kind === 'user' ? 'pt-3' : undefined}
                   style={{
                     position: 'absolute',
                     top: 0,
@@ -203,14 +205,14 @@ export function MessageList({
       </div>
       <ChatOutline messages={messages} onJump={jumpToMessage} />
       {loadingOlder ? (
-        <div className="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-line bg-surface-2 px-3 py-1 text-[12px] text-text-3 shadow-1">
+        <div className="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2 animate-[pop-in_140ms_ease] rounded-full border border-line bg-surface-2 px-3 py-1 text-[12px] text-text-3 shadow-1">
           正在加载更早的消息…
         </div>
       ) : null}
       {!atBottom ? (
         <button
           type="button"
-          className="absolute bottom-4.5 left-1/2 z-10 inline-flex h-7 -translate-x-1/2 items-center gap-1.25 rounded-full border border-line-strong bg-surface-2 px-2.5 text-[12px] text-text-2 shadow-1 hover:bg-surface-3 hover:text-text-1"
+          className="absolute bottom-4.5 left-1/2 z-10 inline-flex h-7 -translate-x-1/2 animate-[slide-up_160ms_ease] items-center gap-1.25 rounded-full border border-line-strong bg-surface-2 px-2.5 text-[12px] text-text-2 shadow-1 transition-[background-color,color] duration-120 ease-[ease] hover:bg-surface-3 hover:text-text-1"
           onClick={() => scrollToBottom('smooth')}
         >
           <ArrowDown size={13} />

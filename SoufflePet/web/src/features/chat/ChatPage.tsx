@@ -323,7 +323,7 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
             onLoadOlder={loadOlder}
           />
           <Composer key={`composer-${chat.sessionId}`} chat={chat} />
-          <div className="mx-auto flex w-full max-w-(--composer-max) items-center justify-center gap-3 px-6 py-1.5 text-[11px] text-text-3">
+          <div className="mx-auto flex w-full max-w-(--composer-max) items-center justify-center gap-3 px-6 pt-1.5 pb-2.5 text-[11px] text-text-3">
             <ContextUsageMeter usage={chat.contextUsage} />
             <GlobalUsageButton usage={usage} />
           </div>
