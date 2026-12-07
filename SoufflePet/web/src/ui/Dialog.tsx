@@ -27,7 +27,7 @@ export function Dialog({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="dialog-overlay fixed inset-0 z-[80] animate-[fade-in_120ms_ease] bg-[var(--scrim)]" />
         <DialogPrimitive.Content
-          className={`dialog fixed top-1/2 left-1/2 z-[90] max-h-[calc(100vh-48px)] w-[min(480px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 animate-[dialog-pop-in_140ms_ease] overflow-auto rounded-lg border border-line bg-surface-2 p-[18px] shadow-3 ${className}`}
+          className={`dialog fixed top-1/2 left-1/2 z-[90] max-h-[calc(100vh-48px)] w-[min(480px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 animate-[pop-in_140ms_ease] overflow-auto rounded-lg border border-line bg-surface-2 p-[18px] shadow-3 ${className}`}
           aria-describedby={undefined}
         >
           <DialogPrimitive.Title className="dialog-title text-[15px] font-[650] text-text-1">{title}</DialogPrimitive.Title>
