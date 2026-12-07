@@ -123,7 +123,7 @@ export function MessageList({ sessionId, messages, generating }: MessageListProp
           }
         }}
       >
-        <div className="mx-auto w-full max-w-[var(--content-max)] px-6" ref={contentRef}>
+        <div className="mx-auto w-full max-w-(--content-max) px-6" ref={contentRef}>
           <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
             {virtualizer.getVirtualItems().map((item) => {
               const message = messages[item.index]
@@ -156,7 +156,7 @@ export function MessageList({ sessionId, messages, generating }: MessageListProp
       {!atBottom ? (
         <button
           type="button"
-          className="absolute bottom-[18px] left-1/2 z-10 inline-flex h-7 -translate-x-1/2 items-center gap-[5px] rounded-full border border-line-strong bg-surface-2 px-2.5 text-[12px] text-text-2 shadow-1 hover:bg-surface-3 hover:text-text-1"
+          className="absolute bottom-4.5 left-1/2 z-10 inline-flex h-7 -translate-x-1/2 items-center gap-1.25 rounded-full border border-line-strong bg-surface-2 px-2.5 text-[12px] text-text-2 shadow-1 hover:bg-surface-3 hover:text-text-1"
           onClick={() => scrollToBottom('smooth')}
         >
           <ArrowDown size={13} />

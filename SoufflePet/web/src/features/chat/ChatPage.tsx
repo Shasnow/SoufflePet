@@ -155,7 +155,7 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
     return (
       <div className="relative flex min-h-0 flex-1 flex-col" aria-busy="true" data-chat-root>
         <div className="message-list p-6">
-          <div className="mx-auto flex max-w-[760px] flex-col gap-3.5">
+          <div className="mx-auto flex max-w-190 flex-col gap-3.5">
             <div className="skeleton h-12 w-[62%]" />
             <div className="skeleton h-24 w-[86%]" />
             <div className="skeleton h-16 w-[54%] self-end" />
@@ -263,7 +263,7 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
           className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center rounded-md border-2 border-dashed border-accent bg-[color-mix(in_oklch,var(--surface-0)_55%,transparent)] backdrop-blur-[2px]"
           aria-hidden="true"
         >
-          <div className="flex flex-col items-center gap-1.5 rounded-md border border-line bg-surface-2 px-[30px] py-[22px] text-text-2 shadow-2">
+          <div className="flex flex-col items-center gap-1.5 rounded-md border border-line bg-surface-2 px-7.5 py-5.5 text-text-2 shadow-2">
             <Paperclip size={22} />
             <strong className="text-[14px] font-semibold text-text-1">松开以添加附件</strong>
             <span className="text-[12px] text-text-3">图片、文本与常见文档，单个不超过 20 MB</span>
@@ -281,7 +281,7 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
             generating={chat.generating}
           />
           <Composer key={`composer-${chat.sessionId}`} chat={chat} />
-          <div className="mx-auto flex w-full max-w-[var(--composer-max)] items-center justify-center gap-3 px-6 py-1.5 text-[11px] text-text-3">
+          <div className="mx-auto flex w-full max-w-(--composer-max) items-center justify-center gap-3 px-6 py-1.5 text-[11px] text-text-3">
             <ContextUsageMeter usage={chat.contextUsage} />
             <GlobalUsageButton usage={usage} />
           </div>
