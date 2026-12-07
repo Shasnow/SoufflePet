@@ -155,14 +155,23 @@ export function ModelsSettings() {
         ) : data.models.length === 0 ? (
           <SettingsEmpty>还没有模型；导入一个含 model3.json 的目录或压缩包。</SettingsEmpty>
         ) : (
-          <div className="settings-model-cards">
+          <div className="settings-model-cards flex flex-col gap-2">
             {data.models.map((model, index) => (
-              <div className="settings-model-card" data-active={(index === data.activeIndex).toString()} key={`${model.name}-${index}`}>
-                <div className="settings-model-head">
+              <div
+                className="settings-model-card rounded-sm border border-line bg-surface-1 px-3 py-[11px] data-[active=true]:border-accent"
+                data-active={(index === data.activeIndex).toString()}
+                key={`${model.name}-${index}`}
+              >
+                <div className="settings-model-head mb-[3px] flex flex-wrap items-center gap-2">
                   {model.iconUrl ? (
-                    <img className="settings-model-icon" src={model.iconUrl} alt="" loading="lazy" />
+                    <img
+                      className="settings-model-icon h-10 w-10 flex-none rounded-sm border border-line bg-surface-2 object-cover"
+                      src={model.iconUrl}
+                      alt=""
+                      loading="lazy"
+                    />
                   ) : null}
-                  <span className="settings-model-name-big">{model.name}</span>
+                  <span className="settings-model-name-big text-[13px] font-[650] text-text-1">{model.name}</span>
                   {index === data.activeIndex ? (
                     <span className="settings-badge" data-state="enabled">
                       <CheckCircle2 size={11} /> 当前模型
@@ -175,7 +184,7 @@ export function ModelsSettings() {
                   游戏表情：{model.gameExpression || '—'} · 音乐表情：{model.musicExpression || '—'}
                 </div>
                 {model.error ? <div className="settings-row-error">{model.error}</div> : null}
-                <div className="settings-card-actions">
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"
@@ -197,7 +206,7 @@ export function ModelsSettings() {
                 </div>
 
                 {editing?.index === index ? (
-                  <div className="settings-model-advanced">
+                  <div className="settings-model-advanced mt-2.5 border-t border-dashed border-line pt-2.5">
                     <div className="settings-form">
                       <div className="field">
                         <label className="field-label" htmlFor={`model-watermark-${index}`}>水印部件 Id</label>
@@ -240,7 +249,7 @@ export function ModelsSettings() {
                       </div>
                       <span className="field-hint">表情名须是该模型 model3.json 里已登记的名字，留空表示不切换。</span>
                     </div>
-                    <div className="settings-card-actions">
+                    <div className="flex flex-wrap items-center justify-end gap-1.5">
                       <button type="button" className="btn btn-sm btn-ghost" disabled={saving} onClick={() => setEditing(null)}>
                         取消
                       </button>

@@ -1,0 +1,34 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (C) 2026 Shasnow */
+
+/*
+ * 对话页骨架里仍需要 CSS 的两处：
+ * - .welcome-mark：渐变底色 + 双层阴影（工具类写出来比 CSS 更难读）；
+ * - .message-list：滚动容器，保留类名供脚本/测试查询，并承载 scroll-behavior 与 anchor。
+ * 其余（页面容器、拖放提示、欢迎页文字、消息行、回到最新）已改为 JSX 工具类。
+ */
+
+@layer components {
+  .welcome-mark {
+    width: 52px;
+    height: 52px;
+    border-radius: 16px;
+    display: grid;
+    place-items: center;
+    color: var(--on-accent);
+    background: linear-gradient(135deg, var(--accent), var(--accent-pressed));
+    box-shadow: var(--shadow-2), 0 0 60px var(--accent-glow);
+    margin-bottom: 18px;
+  }
+
+  /* 消息滚动区：脚本（截图、回到最新）按类名定位，不要改名 */
+  .message-list {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-anchor: auto;
+    padding: 8px 0 20px;
+    scroll-behavior: auto;
+  }
+}

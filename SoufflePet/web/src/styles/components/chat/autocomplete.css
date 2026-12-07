@@ -1,0 +1,33 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (C) 2026 Shasnow */
+
+/*
+ * 输入卡浮层：@ 引用面板与斜杠命令面板。
+ *
+ * 面板本体、预览头、候选列表、空态与底栏都已经写成 MentionPicker.tsx / SlashCommandMenu.tsx
+ * 里的工具类。留下的只有候选行：`.mention-item` 与 `.slash-item` 两个面板共用同一套几何
+ * （高度、内边距、圆角、字号），激活态也是同一份配色——按约定，跨组件共用的骨架留在 CSS。
+ */
+
+@layer components {
+  .mention-item,
+  .slash-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 9px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-2);
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .mention-item.is-active,
+  .slash-item.is-active {
+    background: var(--accent-soft);
+    color: var(--text-1);
+  }
+}

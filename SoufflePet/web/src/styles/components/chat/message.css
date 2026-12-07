@@ -1,0 +1,58 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (C) 2026 Shasnow */
+
+/*
+ * 消息区里工具类表达不了的残留。气泡、元信息、附件、审批、思考与工具面板、
+ * diff 卡片、子代理面板、用量胶囊与右侧目录的几何与配色都已经写成
+ * MessageItem.tsx / DiffCard.tsx / ChatOutline.tsx / TopBar.tsx / Usage.tsx 里的工具类。
+ *
+ * 留在 CSS 的只有四类：
+ *   - keyframes 动画与按子元素下标错开的延迟（流式光标、加载三点），
+ *   - 兄弟 / 子元素选择器表达的间距与滚动条隐藏，
+ *   - 由 .md 生成内容决定的排版钩子。
+ */
+
+@layer components {
+  /* 流式光标：挂在 Markdown 最后一个块级元素末尾，避免作为独立块产生额外空行 */
+
+  .bubble-assistant.is-streaming .md > :last-child::after {
+    content: '';
+    display: inline-block;
+    width: 2px;
+    height: 1.1em;
+    margin-left: 2px;
+    vertical-align: -0.15em;
+    background: var(--accent);
+    animation: blink 1s steps(2, start) infinite;
+  }
+
+  /* 加载三点：容器间距由工具类给出，这里按下标错开动画延迟 */
+
+  .dot-pulse span {
+    width: 4px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--accent);
+    animation: dot 1.2s ease-in-out infinite;
+  }
+
+  .dot-pulse span:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+
+  .dot-pulse span:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+
+  /* 折叠面板里相邻的工具小节之间留一条缝（兄弟选择器，工具类不好表达） */
+
+  .tool-section + .tool-section {
+    margin-top: 8px;
+  }
+
+  /* 右侧目录刻度条自己滚动，但不要出现滚动条 */
+
+  .chat-outline::-webkit-scrollbar {
+    display: none;
+  }
+}

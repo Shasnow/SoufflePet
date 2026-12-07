@@ -36,9 +36,13 @@ export function WorkspacePicker({ chat }: { chat: ChatSnapshotDto }) {
       align="start"
       className="popover-wide"
       trigger={
-        <button type="button" className="chip" aria-label="工作区">
+        <button
+          type="button"
+          className="chip inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-line bg-transparent px-[9px] text-[12.5px] whitespace-nowrap text-text-2 hover:bg-surface-2 hover:text-text-1"
+          aria-label="工作区"
+        >
           <Folder size={13} />
-          <span className="chip-label">{chat.workspace?.name ?? '选择工作区'}</span>
+          <span className="chip-label overflow-hidden text-ellipsis whitespace-nowrap">{chat.workspace?.name ?? '选择工作区'}</span>
           <ChevronDown size={12} />
         </button>
       }
@@ -58,8 +62,8 @@ export function WorkspacePicker({ chat }: { chat: ChatSnapshotDto }) {
               onClick={() => void select(workspace)}
               title={workspace.path}
             >
-              <Folder size={14} style={{ flex: 'none' }} />
-              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', textAlign: 'left' }}>
+              <Folder size={14} className="flex-none" />
+              <span className="min-w-0 flex-1 overflow-hidden text-left text-ellipsis">
                 {workspace.name}
               </span>
               {active ? <Check size={14} className="menu-check" /> : null}

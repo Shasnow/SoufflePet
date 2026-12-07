@@ -140,9 +140,9 @@ export function MemorySettings() {
       </SettingsCard>
 
       <SettingsCard title="记忆条目" desc={`共 ${entries.length} 条；键最多 30 个字符，修改后立即生效。`}>
-        <div className="memory-add">
+        <div className="memory-add mb-2.5 flex items-center gap-2">
           <input
-            className="input memory-add-key"
+            className="input memory-add-key flex-[0_0_150px]"
             value={key}
             maxLength={30}
             placeholder="键，如：用户称呼"
@@ -150,7 +150,7 @@ export function MemorySettings() {
             onChange={(event) => setKey(event.target.value)}
           />
           <input
-            className="input memory-add-value"
+            className="input memory-add-value min-w-0 flex-[1_1_auto]"
             value={value}
             maxLength={500}
             placeholder="内容，如：老板"
@@ -171,16 +171,18 @@ export function MemorySettings() {
         {entries.length === 0 ? (
           <SettingsEmpty>还没有长期记忆。桌宠会在对话中使用 remember 记住你的偏好，也可以在上面手动添加。</SettingsEmpty>
         ) : (
-          <div className="memory-list">
+          <div className="memory-list flex flex-col gap-2">
             {entries.map((entry) => {
               const isEditing = editing?.previousKey === entry.key
               return (
-                <div className="memory-entry" key={entry.key}>
-                  <div className="memory-entry-head">
-                    <span className="memory-entry-key">{entry.key}</span>
-                    <span className="memory-entry-time">{formatDateTime(entry.updatedAt)}</span>
+                <div className="memory-entry flex flex-col gap-1.5 rounded-sm border border-line bg-surface-1 px-3 py-2.5" key={entry.key}>
+                  <div className="memory-entry-head flex items-center gap-2">
+                    <span className="memory-entry-key text-[13px] font-semibold text-text-1 [overflow-wrap:anywhere]">{entry.key}</span>
+                    <span className="memory-entry-time ml-auto text-[11.5px] whitespace-nowrap text-text-3">
+                      {formatDateTime(entry.updatedAt)}
+                    </span>
                     {isEditing ? null : (
-                      <div className="memory-entry-actions">
+                      <div className="memory-entry-actions flex gap-0.5">
                         <button
                           type="button"
                           className="icon-btn"
@@ -205,7 +207,7 @@ export function MemorySettings() {
                   </div>
 
                   {isEditing ? (
-                    <div className="memory-entry-editor">
+                    <div className="memory-entry-editor flex flex-col gap-2">
                       <input
                         className="input"
                         value={editing.key}
@@ -237,7 +239,7 @@ export function MemorySettings() {
                       </div>
                     </div>
                   ) : (
-                    <div className="memory-entry-value">{entry.value}</div>
+                    <div className="memory-entry-value text-[12.5px] leading-[1.55] whitespace-pre-wrap text-text-2 [overflow-wrap:anywhere]">{entry.value}</div>
                   )}
                 </div>
               )

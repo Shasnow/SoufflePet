@@ -297,24 +297,24 @@ export function Sidebar() {
         onKeyDown={resizeWithKeyboard}
       />
 
-      <div className="sidebar-head">
-        <button type="button" className="brand" onClick={() => openChat(activeId ?? undefined)}>
+      <div className="flex items-center gap-2 px-3 pb-1.5 pt-3">
+        <button type="button" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-1.5 text-text-1" onClick={() => openChat(activeId ?? undefined)}>
           <span className="brand-mark">
             <Sparkles size={16} />
           </span>
-          <span className="brand-text">SoufflePet</span>
+          <span className="min-w-0 truncate font-[650] tracking-[0.01em]">SoufflePet</span>
         </button>
       </div>
 
-      <div className="sidebar-nav">
-        <div className="nav-list">
+      <div className="flex-none px-2 pt-1">
+        <div className="flex flex-col gap-0.5">
           <button
             type="button"
-            className="nav-item nav-new"
+            className="nav-item nav-new mb-1.5"
             disabled={busy}
             onClick={() => void createSession()}
           >
-            <MessageSquarePlus size={17} className="nav-icon" />
+            <MessageSquarePlus size={17} className="h-[18px] w-[18px] flex-none" />
             <span className="nav-label">新会话</span>
             <Plus size={14} style={{ marginLeft: 'auto' }} />
           </button>
@@ -325,7 +325,7 @@ export function Sidebar() {
             data-active={route.kind === 'extensions' ? 'true' : 'false'}
             onClick={() => openExtensions()}
           >
-            <Blocks size={17} className="nav-icon" />
+            <Blocks size={17} className="h-[18px] w-[18px] flex-none" />
             <span className="nav-label">插件与扩展</span>
           </button>
           <button
@@ -334,7 +334,7 @@ export function Sidebar() {
             data-active={route.kind === 'tasks' ? 'true' : 'false'}
             onClick={() => openTasks()}
           >
-            <Clock size={17} className="nav-icon" />
+            <Clock size={17} className="h-[18px] w-[18px] flex-none" />
             <span className="nav-label">自动化任务</span>
           </button>
 
@@ -349,7 +349,7 @@ export function Sidebar() {
                 className="nav-item"
                 data-active={moreActive ? 'true' : 'false'}
               >
-                <Ellipsis size={17} className="nav-icon" />
+                <Ellipsis size={17} className="h-[18px] w-[18px] flex-none" />
                 <span className="nav-label">更多</span>
               </button>
             }
@@ -370,12 +370,12 @@ export function Sidebar() {
         </div>
       </div>
 
-      <div className="sidebar-section-head" data-searching={searchOpen ? 'true' : 'false'}>
+      <div className="mt-4 flex h-[34px] flex-none items-center gap-1.5 px-2 py-1 text-[11px] uppercase tracking-[0.08em] text-text-3 data-[searching=true]:px-1.5 data-[searching=true]:normal-case data-[searching=true]:tracking-normal" data-searching={searchOpen ? 'true' : 'false'}>
         {searchOpen ? (
-          <div className="sidebar-search">
-            <Search size={13} className="sidebar-search-icon" />
+          <div className="flex h-[26px] min-w-0 flex-1 items-center gap-1 rounded-sm pl-2 pr-0.5">
+            <Search size={13} className="flex-none text-text-3" />
             <input
-              className="sidebar-search-input"
+              className="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] text-text-1 outline-none"
               value={query}
               placeholder="搜索会话名称"
               aria-label="搜索会话"
@@ -425,7 +425,7 @@ export function Sidebar() {
         )}
       </div>
 
-      <div className="sidebar-scroll">
+      <div className="sidebar-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         <section className="sidebar-section" aria-label="工作区与会话">
           {groups.length === 0 ? (
             <div className="sidebar-empty">
@@ -437,25 +437,25 @@ export function Sidebar() {
               // 搜索时强制展开，避免命中的会话被折叠状态隐藏
               const isCollapsed = !query && (collapsed[groupKey] ?? false)
               return (
-                <div className="workspace-group" key={groupKey}>
-                  <div className="workspace-title" title={group.key}>
+                <div className="mt-1" key={groupKey}>
+                  <div className="flex items-center gap-1.5 px-2 py-[5px] text-[12px] font-semibold text-text-2" title={group.key}>
                     <button
                       type="button"
-                      className="workspace-toggle"
+                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-inherit"
                       aria-expanded={!isCollapsed}
                       onClick={() => toggleCollapsed(groupKey)}
                     >
-                      <span className="workspace-icon">
+                      <span className="grid h-[13px] w-[13px] flex-none">
                         <FolderOpen size={13} className="workspace-folder" />
                         <ChevronRight
                           size={13}
-                          className="workspace-chevron"
+                          className="workspace-chevron text-text-3 data-[expanded=true]:rotate-90"
                           data-expanded={isCollapsed ? 'false' : 'true'}
                         />
                       </span>
-                      <span className="name">{group.name}</span>
+                      <span className="name truncate">{group.name}</span>
                     </button>
-                    <div className="workspace-actions">
+                    <div className="workspace-actions ml-auto flex flex-none items-center gap-0.5">
                       {group.key ? (
                         <DropdownMenu.Root>
                           <DropdownMenu.Trigger asChild>
@@ -533,7 +533,7 @@ export function Sidebar() {
                     data-collapsed={isCollapsed ? 'true' : 'false'}
                     inert={isCollapsed ? true : undefined}
                   >
-                    <div className="session-list">
+                    <div className="session-list flex flex-col gap-px">
                       {group.sessions.length === 0 ? (
                         // 空工作区至少保留一个新建入口，避免分组存在却无法开始会话
                         <button
@@ -542,7 +542,7 @@ export function Sidebar() {
                           onClick={() => void createSession(group.key)}
                         >
                           <Plus size={12} />
-                          <span className="title">新会话</span>
+                          <span className="title min-w-0 flex-1 truncate text-[12.5px]">新会话</span>
                         </button>
                       ) : (
                         group.sessions.map((session) => (
@@ -568,11 +568,11 @@ export function Sidebar() {
         </section>
       </div>
 
-      <div className="sidebar-foot">
-        <div className="account-chip">
+      <div className="flex-none border-t border-line p-2">
+        <div className="account-chip flex w-full items-center gap-[9px] rounded-sm px-2 py-[7px] text-left">
           <span className="account-avatar">{pet.initial}</span>
-          <div className="account-meta">
-            <div className="account-name">{pet.name}</div>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[12.5px] font-semibold text-text-1">{pet.name}</div>
           </div>
           <button
             type="button"

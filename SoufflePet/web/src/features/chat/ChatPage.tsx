@@ -68,13 +68,20 @@ function ContextUsageMeter({ usage }: { usage?: ContextUsageDto | null }) {
   const hot = used != null && usage.triggerTokens > 0 && used >= usage.triggerTokens
   return (
     <div
-      className={`context-usage${hot ? ' is-hot' : ''}`}
+      className={`context-usage inline-flex min-w-0 items-center gap-1.5 text-[11px] tabular-nums whitespace-nowrap ${
+        hot ? 'text-warning' : 'text-text-3'
+      }`}
       title="上下文占用 = 系统提示词 + 工具定义 + 历史；取服务端报告的实际输入 token，请求前不做估算；达到触发线时自动压缩"
       aria-label={`上下文占用 ${percent}`}
     >
       <span>上下文</span>
-      <span className="context-usage-track" aria-hidden="true">
-        <span className="context-usage-fill" style={{ width: `${ratio * 100}%` }} />
+      <span className="h-1 w-14 flex-none overflow-hidden rounded-full bg-surface-3" aria-hidden="true">
+        <span
+          className={`block h-full max-w-full rounded-[inherit] transition-[width] duration-200 ease-[ease] ${
+            hot ? 'bg-warning' : 'bg-accent'
+          }`}
+          style={{ width: `${ratio * 100}%` }}
+        />
       </span>
       <span className="context-usage-text">
         {used != null ? `${formatCompactTokens(used)} / ` : '— / '}
@@ -137,8 +144,8 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
 
   if (!targetId) {
     return (
-      <div className="error-screen">
-        <div className="error-title">还没有会话</div>
+      <div className="flex h-full flex-col items-center justify-center gap-2 bg-surface-1 p-6 text-center text-text-2">
+        <div className="text-[16px] font-[650] text-text-1">还没有会话</div>
         <div>在侧栏点「新会话」开始。</div>
       </div>
     )
@@ -146,12 +153,12 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
 
   if (!chat && loading) {
     return (
-      <div className="chat-page" aria-busy="true">
-        <div className="message-list" style={{ padding: 24 }}>
-          <div style={{ maxWidth: 760, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div className="skeleton" style={{ height: 48, width: '62%' }} />
-            <div className="skeleton" style={{ height: 96, width: '86%' }} />
-            <div className="skeleton" style={{ height: 64, width: '54%', alignSelf: 'flex-end' }} />
+      <div className="relative flex min-h-0 flex-1 flex-col" aria-busy="true" data-chat-root>
+        <div className="message-list p-6">
+          <div className="mx-auto flex max-w-[760px] flex-col gap-3.5">
+            <div className="skeleton h-12 w-[62%]" />
+            <div className="skeleton h-24 w-[86%]" />
+            <div className="skeleton h-16 w-[54%] self-end" />
           </div>
         </div>
       </div>
@@ -160,8 +167,8 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
 
   if (!chat) {
     return (
-      <div className="error-screen">
-        <div className="error-title">{missing ? '会话不存在' : '正在加载会话…'}</div>
+      <div className="flex h-full flex-col items-center justify-center gap-2 bg-surface-1 p-6 text-center text-text-2">
+        <div className="text-[16px] font-[650] text-text-1">{missing ? '会话不存在' : '正在加载会话…'}</div>
         {missing ? (
           <button
             type="button"
@@ -244,18 +251,22 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
 
   return (
     <div
-      className="chat-page"
+      className="relative flex min-h-0 flex-1 flex-col"
+      data-chat-root
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
       {dragging ? (
-        <div className="drop-overlay" aria-hidden="true">
-          <div className="drop-card">
+        <div
+          className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center rounded-md border-2 border-dashed border-accent bg-[color-mix(in_oklch,var(--surface-0)_55%,transparent)] backdrop-blur-[2px]"
+          aria-hidden="true"
+        >
+          <div className="flex flex-col items-center gap-1.5 rounded-md border border-line bg-surface-2 px-[30px] py-[22px] text-text-2 shadow-2">
             <Paperclip size={22} />
-            <strong>松开以添加附件</strong>
-            <span>图片、文本与常见文档，单个不超过 20 MB</span>
+            <strong className="text-[14px] font-semibold text-text-1">松开以添加附件</strong>
+            <span className="text-[12px] text-text-3">图片、文本与常见文档，单个不超过 20 MB</span>
           </div>
         </div>
       ) : null}
@@ -270,7 +281,7 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
             generating={chat.generating}
           />
           <Composer key={`composer-${chat.sessionId}`} chat={chat} />
-          <div className="composer-foot">
+          <div className="mx-auto flex w-full max-w-[var(--composer-max)] items-center justify-center gap-3 px-6 py-1.5 text-[11px] text-text-3">
             <ContextUsageMeter usage={chat.contextUsage} />
             <GlobalUsageButton usage={usage} />
           </div>

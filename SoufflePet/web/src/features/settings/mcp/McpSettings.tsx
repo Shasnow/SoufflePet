@@ -433,7 +433,7 @@ export function McpSettings() {
                 </div>
 
                 {tools ? (
-                  <div className="settings-tools">
+                  <div className="settings-tools mt-3 border-t border-line pt-2.5">
                     <div className="settings-subhead">
                       <span>可用工具（{tools.length}）</span>
                     </div>
@@ -441,9 +441,12 @@ export function McpSettings() {
                       <div className="field-hint">连接成功，但服务器没有提供工具。</div>
                     ) : (
                       tools.map((tool) => (
-                        <div className="settings-tool-row" key={tool.name}>
-                          <span className="settings-tool-name">{tool.name}</span>
-                          <span className="settings-tool-desc">{tool.description}</span>
+                        <div
+                          className="settings-tool-row flex items-baseline gap-2 border-b border-dashed border-line px-0.5 py-[5px]"
+                          key={tool.name}
+                        >
+                          <span className="settings-tool-name flex-none text-[12px] font-semibold text-text-1">{tool.name}</span>
+                          <span className="settings-tool-desc text-[11.5px] text-text-3">{tool.description}</span>
                         </div>
                       ))
                     )}

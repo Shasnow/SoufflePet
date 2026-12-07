@@ -452,17 +452,22 @@ export function Composer({ chat, hero = false }: ComposerProps) {
   const canPickWorkspace = chat.messages.length === 0
 
   return (
-    <div className="composer-wrap" ref={composerRef}>
+    <div className="composer-wrap mx-auto w-full max-w-[var(--composer-max)] flex-none px-6" ref={composerRef}>
       {/* 询问工具属于当前会话：内联在输入卡上方，不遮罩页面 */}
       {chat.ask ? <AskPanel sessionId={sessionId} ask={chat.ask} /> : null}
 
       {canPickWorkspace ? (
-        <div className="composer-context">
+        <div className="composer-context mb-2 flex flex-wrap items-center gap-1.5">
           <WorkspacePicker chat={chat} />
         </div>
       ) : null}
 
-      <div className={`composer ${chat.generating ? 'is-disabled' : ''}`}>
+      {/* 输入卡：relative 是命令 / @ 浮层的定位基准，别删 */}
+      <div
+        className={`relative rounded-lg border border-line-strong bg-surface-2 shadow-2 transition-[border-color,box-shadow] duration-[120ms] ease-[ease] focus-within:border-accent-line focus-within:shadow-[var(--shadow-2),0_0_0_3px_var(--accent-soft)] ${
+          chat.generating ? 'opacity-[0.72]' : ''
+        }`}
+      >
         {showMention ? (
           <MentionPicker
             listboxId={mentionListboxId}
@@ -486,20 +491,24 @@ export function Composer({ chat, hero = false }: ComposerProps) {
           />
         ) : null}
         {chat.attachments.length > 0 ? (
-          <div className="composer-attachments">
+          <div className="flex flex-wrap items-start gap-2 px-3 pt-2.5 pb-[2px]">
             {chat.attachments.map((attachment) =>
               attachment.isImage ? (
-                <span key={attachment.id} className="composer-thumb" title={attachment.name}>
+                <span
+                  key={attachment.id}
+                  className="group/thumb relative h-12 w-12 flex-none overflow-hidden rounded-[10px] border border-line bg-surface-2"
+                  title={attachment.name}
+                >
                   {attachment.url ? (
-                    <img src={attachment.url} alt={attachment.name} />
+                    <img className="block h-full w-full object-cover" src={attachment.url} alt={attachment.name} />
                   ) : (
-                    <span className="composer-thumb-placeholder">
+                    <span className="grid h-full w-full place-items-center text-text-3">
                       <ImageIcon size={18} />
                     </span>
                   )}
                   <button
                     type="button"
-                    className="remove"
+                    className="absolute top-0.5 right-0.5 grid h-4 w-4 place-items-center rounded-full bg-surface-2 p-0 text-text-1 opacity-0 shadow-2 transition-opacity duration-[120ms] ease-[ease] group-hover/thumb:opacity-100 focus-visible:opacity-100"
                     aria-label={`移除附件 ${attachment.name}`}
                     onClick={() => void removeAttachment(attachment.id)}
                   >
@@ -507,17 +516,25 @@ export function Composer({ chat, hero = false }: ComposerProps) {
                   </button>
                 </span>
               ) : (
-                <span key={attachment.id} className="composer-file" title={attachment.path}>
-                  <span className="composer-file-icon">
+                <span
+                  key={attachment.id}
+                  className="group/file inline-flex h-12 max-w-[240px] items-center gap-2 rounded-[10px] border border-line bg-surface-1 px-1.5"
+                  title={attachment.path}
+                >
+                  <span className="grid h-[34px] w-[34px] flex-none place-items-center rounded-lg bg-surface-3 text-text-2">
                     <FileText size={16} />
                   </span>
-                  <span className="composer-file-text">
-                    <span className="composer-file-name">{attachment.name}</span>
-                    <span className="composer-file-meta">{attachmentMeta(attachment.name, attachment.size)}</span>
+                  <span className="flex min-w-0 flex-col gap-px">
+                    <span className="overflow-hidden text-[12.5px] font-[550] text-ellipsis whitespace-nowrap text-text-1">
+                      {attachment.name}
+                    </span>
+                    <span className="text-[10.5px] tracking-[0.02em] text-text-3">
+                      {attachmentMeta(attachment.name, attachment.size)}
+                    </span>
                   </span>
                   <button
                     type="button"
-                    className="remove"
+                    className="grid h-[18px] w-[18px] flex-none place-items-center rounded-full p-0 text-text-3 opacity-0 transition-opacity duration-[120ms] ease-[ease] group-hover/file:opacity-100 hover:bg-surface-3 hover:text-text-1 focus-visible:opacity-100"
                     aria-label={`移除附件 ${attachment.name}`}
                     onClick={() => void removeAttachment(attachment.id)}
                   >
@@ -531,7 +548,7 @@ export function Composer({ chat, hero = false }: ComposerProps) {
 
         <textarea
           ref={textareaRef}
-          className="composer-input"
+          className="block max-h-[160px] min-h-[46px] w-full resize-none bg-transparent px-3.5 pt-[13px] pb-1 text-[14px] leading-[1.6] text-text-1 outline-none placeholder:text-text-3"
           value={chat.draft}
           autoFocus={hero}
           placeholder={`和${petName}说点什么…（输入 / 唤起命令与技能）`}
@@ -628,7 +645,7 @@ export function Composer({ chat, hero = false }: ComposerProps) {
           }}
         />
 
-        <div className="composer-bar">
+        <div className="composer-bar flex items-center gap-1 px-2 pt-1.5 pb-2">
           <button type="button" className="composer-tool" aria-label="添加附件" onClick={() => void attach('pick')}>
             <Paperclip size={15} />
           </button>
@@ -653,7 +670,9 @@ export function Composer({ chat, hero = false }: ComposerProps) {
           <ModelPicker chat={chat} />
           <button
             type="button"
-            className={`send-btn ${chat.generating ? 'is-stop' : ''}`}
+            className={`grid h-[34px] w-[34px] flex-none place-items-center rounded-[10px] text-on-accent [transition:background-color_120ms_ease,transform_80ms_ease] enabled:active:scale-[0.96] disabled:bg-surface-3 disabled:text-text-disabled ${
+              chat.generating ? 'bg-danger enabled:hover:bg-danger-hover' : 'bg-accent enabled:hover:bg-accent-hover'
+            }`}
             aria-label={chat.generating ? '停止生成' : '发送'}
             title={chat.generating ? '停止生成' : '发送'}
             disabled={!canSend}

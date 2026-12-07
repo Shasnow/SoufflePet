@@ -31,45 +31,58 @@ function SubagentMenu({ parentId, sessions }: { parentId: string; sessions: Sess
     <Popover
       open={open}
       onOpenChange={setOpen}
-      className="subagent-popover"
+      className="subagent-popover min-w-[320px] max-w-[380px] p-1"
       trigger={
-        <button type="button" className="subagent-chip" data-no-drag title="查看子代理会话">
+        <button
+          type="button"
+          className="subagent-chip inline-flex h-6 flex-none items-center gap-1.5 rounded-full border border-line bg-surface-2 px-2.5 text-[12px] text-text-2 hover:border-accent hover:text-text-1"
+          data-no-drag
+          title="查看子代理会话"
+        >
           <Users size={14} />
           <span>{waitingCount > 0 ? `${waitingCount} 个等待审批` : `${children.length} 个子代理`}</span>
           {children.some((child) => child.generating || child.waitingForUser) ? (
-            <span className="subagent-chip-pulse" />
+            <span className="subagent-chip-pulse h-1.5 w-1.5 rounded-full bg-accent animate-[subagent-pulse_1.2s_ease-in-out_infinite]" />
           ) : null}
         </button>
       }
     >
-      <div className="subagent-panel">
-        <div className="subagent-panel-head">
+      <div className="subagent-panel flex flex-col">
+        <div className="subagent-panel-head flex items-center justify-between px-2.5 pt-2 pb-1.5 text-[11px] tracking-[0.06em] text-text-3 uppercase">
           <span>子代理</span>
-          <span className="subagent-panel-count">{children.length}</span>
+          <span className="subagent-panel-count rounded-full bg-surface-3 px-1.5 text-text-2">{children.length}</span>
         </div>
-        <div className="subagent-list">
+        <div className="subagent-list flex max-h-[320px] flex-col gap-0.5 overflow-auto">
           {children.map((child) => (
             <button
               key={child.id}
               type="button"
-              className="subagent-item"
+              className="subagent-item flex w-full items-center gap-2.5 rounded-xs px-2.5 py-[9px] text-left text-text-1 hover:bg-surface-3"
               onClick={() => {
                 setOpen(false)
                 navigate(chatRoute(child.id))
               }}
             >
-              <span className={`subagent-dot${child.generating ? ' is-running' : ''}`} />
-              <span className="subagent-item-text">
-                <span className="subagent-item-title">{child.title}</span>
-                <span className="subagent-item-sub">{child.lastUserText ?? '暂无消息'}</span>
+              <span
+                className={`subagent-dot h-[7px] w-[7px] flex-none rounded-full ${
+                  child.generating ? 'is-running bg-accent shadow-[0_0_0_3px_var(--accent-soft)]' : 'bg-text-3'
+                }`}
+              />
+              <span className="subagent-item-text flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="subagent-item-title overflow-hidden text-[13px] text-ellipsis whitespace-nowrap">
+                  {child.title}
+                </span>
+                <span className="subagent-item-sub overflow-hidden text-[11px] text-ellipsis whitespace-nowrap text-text-3">
+                  {child.lastUserText ?? '暂无消息'}
+                </span>
               </span>
-              <span className="subagent-item-meta">
+              <span className="subagent-item-meta flex flex-none flex-col items-end gap-0.5 text-[11px] text-text-3">
                 <span>
                   {child.waitingForUser ? '等待审批' : child.generating ? '运行中' : formatRelative(child.updatedAt)}
                 </span>
-                <span className="subagent-item-count">{child.messageCount} 条</span>
+                <span className="subagent-item-count text-[10px]">{child.messageCount} 条</span>
               </span>
-              <ChevronRight size={14} className="subagent-item-arrow" />
+              <ChevronRight size={14} className="subagent-item-arrow flex-none text-text-3" />
             </button>
           ))}
         </div>
@@ -151,10 +164,10 @@ export function TopBar() {
   }
 
   return (
-    <header className="topbar">
+    <header className="flex h-[var(--topbar-h)] flex-none items-center gap-2 border-b border-line bg-surface-0 pl-2.5 pr-1.5 select-none">
       <button
         type="button"
-        className="menu-btn"
+        className="inline-flex h-8 w-8 flex-none items-center justify-center rounded-sm border-0 bg-transparent text-text-2"
         aria-label="切换侧栏"
         title="切换侧栏"
         data-no-drag
@@ -163,7 +176,7 @@ export function TopBar() {
         <Menu size={18} />
       </button>
       <div
-        className="topbar-drag"
+        className="flex h-full min-w-0 flex-1 items-center gap-2"
         onPointerDown={(event) => {
           if (event.button !== 0) return
           const target = event.target as HTMLElement
@@ -186,18 +199,18 @@ export function TopBar() {
       >
         <Sparkles size={17} style={{ color: 'var(--accent)', flex: 'none' }} />
         <span style={{ fontWeight: 650, flex: 'none' }}>SoufflePet</span>
-        <span className="topbar-title">
+        <span className="min-w-0 truncate text-[13px] text-text-2 @max-[719px]:hidden">
           · {pet.name} ·{' '}
           {crumbs ? (
-            <span className="topbar-crumbs">
+            <span className="inline-flex min-w-0 items-baseline">
               {crumbs.map((crumb) =>
                 crumb.current ? (
-                  <span key={crumb.id} className="topbar-crumb is-current">{crumb.title}</span>
+                  <span key={crumb.id} className="topbar-crumb is-current max-w-[180px] cursor-default overflow-hidden text-ellipsis whitespace-nowrap border-0 bg-transparent p-0 text-text-1">{crumb.title}</span>
                 ) : (
                   <button
                     key={crumb.id}
                     type="button"
-                    className="topbar-crumb"
+                    className="topbar-crumb max-w-[180px] cursor-pointer overflow-hidden text-ellipsis whitespace-nowrap border-0 bg-transparent p-0 text-text-2 hover:text-text-1 hover:underline"
                     data-no-drag
                     onClick={() => navigate(chatRoute(crumb.id))}
                   >
@@ -214,7 +227,7 @@ export function TopBar() {
           <SubagentMenu parentId={activeId} sessions={sessions} />
         ) : null}
       </div>
-      <div className="topbar-actions">
+      <div className="flex items-center gap-0.5">
         <button
           type="button"
           className="window-btn"

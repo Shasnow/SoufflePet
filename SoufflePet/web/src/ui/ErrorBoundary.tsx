@@ -25,8 +25,11 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.error) {
       return (
-        <div className="error-screen" role="alert">
-          <div className="error-title">界面渲染出错</div>
+        <div
+          className="flex h-full flex-col items-center justify-center gap-2 bg-surface-1 p-6 text-center text-text-2"
+          role="alert"
+        >
+          <div className="text-[16px] font-[650] text-text-1">界面渲染出错</div>
           <div>{this.state.error.message}</div>
           <button className="btn btn-sm" type="button" onClick={() => window.location.reload()}>
             重新加载

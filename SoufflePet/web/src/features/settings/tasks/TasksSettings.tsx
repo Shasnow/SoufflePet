@@ -225,8 +225,8 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
 
       {view === 'tasks' ? (
         <>
-          <div className="settings-toolbar">
-            <span className="settings-toolbar-info">共 {data?.tasks.length ?? 0} 个任务</span>
+          <div className="settings-toolbar flex items-center justify-between gap-3">
+            <span className="settings-toolbar-info text-[12.5px] text-text-3">共 {data?.tasks.length ?? 0} 个任务</span>
             <button type="button" className="btn btn-sm btn-primary" onClick={openNew}>
               <Plus size={13} /> 新增任务
             </button>
@@ -237,34 +237,50 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
           ) : data.tasks.length === 0 ? (
             <SettingsEmpty>还没有定时任务；点击右上角「新增任务」，到点后桌宠会按内容发起一轮对话。</SettingsEmpty>
           ) : (
-            <div className="task-list">
+            <div className="task-list flex flex-col gap-2.5">
               {data.tasks.map((task) => (
-                <article className="task-card" data-enabled={task.enabled.toString()} key={task.id}>
-                  <button type="button" className="task-card-main" onClick={() => openEdit(task)}>
-                    <span className="task-card-title">{task.name}</span>
-                    <span className="task-card-content">{task.content || '没有填写任务内容'}</span>
+                <article
+                  className="task-card group/card relative rounded-md border border-line bg-surface-2 transition-[background-color,border-color] duration-[120ms] ease-[ease] hover:border-line-strong hover:bg-surface-hover"
+                  data-enabled={task.enabled.toString()}
+                  key={task.id}
+                >
+                  <button
+                    type="button"
+                    className="task-card-main flex w-full flex-col gap-2 rounded-[inherit] border-0 bg-transparent p-3.5 text-left text-inherit group-data-[enabled=false]/card:opacity-[0.62] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+                    onClick={() => openEdit(task)}
+                  >
+                    <span className="task-card-title overflow-hidden pr-11 text-[13.5px] font-[650] text-ellipsis whitespace-nowrap text-text-1">
+                      {task.name}
+                    </span>
+                    <span className="task-card-content line-clamp-2 text-[12.5px] leading-[1.6] text-text-2">
+                      {task.content || '没有填写任务内容'}
+                    </span>
                     {task.workspacePath || task.modelKey ? (
-                      <span className="task-card-meta">
+                      <span className="task-card-meta flex flex-wrap gap-x-3 gap-y-1 text-[11.5px] text-text-3">
                         {task.workspacePath ? <span>工作区 · {workspaceName(task.workspacePath)}</span> : null}
                         {task.modelKey ? <span>模型 · {modelName(task.modelKey)}</span> : null}
                       </span>
                     ) : null}
-                    <span className="task-card-foot">
-                      <span className="task-card-schedule">
+                    <span className="task-card-foot flex items-center justify-between gap-2.5 border-t border-line pt-[9px] text-[11.5px] text-text-3">
+                      <span className="task-card-schedule inline-flex min-w-0 items-center gap-[5px] overflow-hidden text-ellipsis whitespace-nowrap">
                         <Clock size={12} />
                         {scheduleText(task)}
                       </span>
-                      <span className="task-card-next">{nextRunText(task)}</span>
+                      <span className="task-card-next flex-none">{nextRunText(task)}</span>
                     </span>
                   </button>
-                  <label className="task-card-switch" title={task.enabled ? '停用任务' : '启用任务'}>
+                  <label className="task-card-switch absolute top-3 right-3 inline-flex cursor-pointer" title={task.enabled ? '停用任务' : '启用任务'}>
                     <input
+                      className="peer absolute h-0 w-0 opacity-0"
                       type="checkbox"
                       checked={task.enabled}
                       aria-label={task.enabled ? '停用任务' : '启用任务'}
                       onChange={() => void toggleEnabled(task)}
                     />
-                    <span className="task-card-switch-track" aria-hidden="true" />
+                    <span
+                      className="task-card-switch-track relative h-[18px] w-8 rounded-full border border-line bg-surface-3 transition-[background-color,border-color] duration-[120ms] ease-[ease] after:absolute after:top-[2px] after:left-[2px] after:h-3 after:w-3 after:rounded-full after:bg-text-2 after:transition-[transform,background-color] after:duration-[120ms] after:ease-[ease] after:content-[''] peer-checked:border-accent peer-checked:bg-accent-soft peer-checked:after:translate-x-[14px] peer-checked:after:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
+                      aria-hidden="true"
+                    />
                   </label>
                 </article>
               ))}
@@ -284,9 +300,13 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
           {data?.logs.length === 0 ? (
             <SettingsEmpty>还没有日志。</SettingsEmpty>
           ) : (
-            <div className="settings-log">
+            <div className="settings-log flex max-h-[220px] flex-col gap-[3px] overflow-y-auto text-[11.5px]">
               {data?.logs.map((log, index) => (
-                <div className="settings-log-line" data-error={log.isError.toString()} key={`${index}-${log.text}`}>
+                <div
+                  className="settings-log-line flex items-start gap-1.5 px-0.5 py-[3px] leading-[1.5] text-text-2 [word-break:break-word] data-[error=true]:text-danger"
+                  data-error={log.isError.toString()}
+                  key={`${index}-${log.text}`}
+                >
                   <Clock size={12} />
                   <span>{log.text}</span>
                 </div>
@@ -303,7 +323,7 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
         }}
         title={editing?.id ? '编辑定时任务' : '新建定时任务'}
         description="任务内容会作为提示词交给桌宠；启用后由调度器到点触发。"
-        className="settings-dialog"
+        className="max-w-[min(760px,calc(100vw-48px))]"
       >
         {editing ? (
           <div className="settings-form" style={{ marginTop: 14 }}>
@@ -424,9 +444,12 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
                 {editing.kind === 'weekly' ? (
                   <div className="field">
                     <div className="field-label">星期</div>
-                    <div className="settings-weekdays">
+                    <div className="settings-weekdays flex flex-wrap gap-[5px]">
                       {WEEKDAYS.map((label, day) => (
-                        <label className="settings-weekday" key={label}>
+                        <label
+                          className="settings-weekday inline-flex items-center gap-1 rounded-xs border border-line bg-surface-1 px-2 py-1 text-[11.5px] text-text-2 has-[input:checked]:border-accent has-[input:checked]:text-text-1 [&>input]:[accent-color:var(--accent)]"
+                          key={label}
+                        >
                           <input
                             type="checkbox"
                             checked={editing.weekdays.includes(day)}
@@ -495,9 +518,9 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
               label="启用该任务"
             />
 
-            <div className="task-dialog-actions">
+            <div className="task-dialog-actions mt-1 flex flex-wrap items-center justify-between gap-2">
               {editing.id ? (
-                <div className="task-dialog-group">
+                <div className="task-dialog-group flex items-center gap-2">
                   <button type="button" className="btn btn-sm btn-ghost" onClick={() => void runNow()}>
                     <Play size={13} /> 立即执行
                   </button>
@@ -508,7 +531,7 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
               ) : (
                 <span />
               )}
-              <div className="task-dialog-group">
+              <div className="task-dialog-group flex items-center gap-2">
                 <button type="button" className="btn btn-ghost" onClick={closeEditor}>
                   取消
                 </button>

@@ -15,8 +15,8 @@ import { ErrorBoundary } from '@/ui/ErrorBoundary'
 
 function BootScreen() {
   return (
-    <div className="boot-screen">
-      <div style={{ textAlign: 'center' }}>
+    <div className="grid h-full place-items-center bg-surface-1 text-text-3">
+      <div className="text-center">
         <div className="boot-mark" />
         <div>正在连接 SoufflePet…</div>
       </div>
@@ -26,12 +26,13 @@ function BootScreen() {
 
 function BridgeErrorScreen({ message }: { message: string }) {
   return (
-    <div className="error-screen" role="alert">
-      <div className="error-title">无法连接桌宠宿主</div>
+    <div
+      className="flex h-full flex-col items-center justify-center gap-2 bg-surface-1 p-6 text-center text-text-2"
+      role="alert"
+    >
+      <div className="text-[16px] font-[650] text-text-1">无法连接桌宠宿主</div>
       <div>{message}</div>
-      <div style={{ color: 'var(--text-3)', fontSize: 12 }}>
-        请确认 WebView2 Runtime 已安装，并从托盘重新打开窗口。
-      </div>
+      <div className="text-[12px] text-text-3">请确认 WebView2 Runtime 已安装，并从托盘重新打开窗口。</div>
       <button className="btn btn-sm" type="button" onClick={() => window.location.reload()}>
         重试
       </button>

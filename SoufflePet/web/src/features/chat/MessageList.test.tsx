@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Shasnow
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, fireEvent } from '@testing-library/react'
+import { render, fireEvent, screen } from '@testing-library/react'
 import type { ChatMessageDto } from '@/bridge/contracts'
 import { MessageList } from './MessageList'
 
@@ -65,6 +65,6 @@ describe('MessageList', () => {
     const list = container.querySelector('.message-list') as HTMLElement
 
     fireEvent.wheel(list, { deltaY: -120 })
-    expect(container.querySelector('.scroll-jump')).not.toBeNull()
+    expect(screen.getByText('回到最新')).toBeTruthy()
   })
 })

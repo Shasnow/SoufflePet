@@ -108,10 +108,12 @@ export function SkillsSettings() {
           </button>
         }
       >
-        <div className="settings-directory-list">
+        <div className="settings-directory-list flex flex-col gap-1">
           {data?.directories.map((directory) => (
-            <div className="settings-directory" key={directory}>
-              <span className="settings-directory-path" title={directory}>{directory}</span>
+            <div className="settings-directory flex items-center gap-2 rounded-xs bg-surface-1 px-[7px] py-[5px]" key={directory}>
+              <span className="settings-directory-path min-w-0 flex-1 overflow-hidden text-[11.5px] text-ellipsis whitespace-nowrap text-text-3" title={directory}>
+                {directory}
+              </span>
               <button
                 type="button"
                 className="icon-btn"
@@ -184,9 +186,9 @@ export function SkillsSettings() {
         }}
         title={detail?.name ?? '技能详情'}
         description={detail?.filePath}
-        className="settings-dialog"
+        className="max-w-[min(760px,calc(100vw-48px))]"
       >
-        <pre className="settings-skill-content">{detail?.content ?? ''}</pre>
+        <pre className="settings-skill-content mt-3 max-h-[52vh] overflow-auto rounded-sm border border-line bg-surface-1 p-3 text-[12px] leading-[1.65] whitespace-pre-wrap text-text-2 [word-break:break-word]">{detail?.content ?? ''}</pre>
         <div className="dialog-actions">
           <button
             type="button"

@@ -1,0 +1,242 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (C) 2026 Shasnow */
+
+/*
+ * 设置页表单：只留跨文件复用的骨架，以及原生控件的子选择器。
+ *
+ * 留在这里的都是「多个设置页共用」的结构件——.settings-stack / .settings-form 有 9 / 5 个
+ * 调用点，.settings-list-item、.settings-badge、.settings-row 等各 2~5 个；把它们的几何搬到
+ * 某一个调用点，其余页面就会塌，所以骨架留在 CSS，调用点只用工具类做一次性微调。
+ *
+ * 单个页面独占的部分（外观取色与滑杆、模型卡片、MCP 工具列表、技能目录、任务日志与星期
+ * 选择、插件图标、错误/空态）已经写成各组件里的工具类。原生 input 的样式用
+ * [&>input]: 之类的子选择器写在 JSX 里，只有带属性选择器的两处（取色、滑杆）留在这里。
+ */
+
+@layer components {
+  .settings-stack,
+  .settings-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  /*
+   * 卡片外框（.settings-card / -head / -actions）已迁到 JSX 工具类：
+   * rounded-md border border-line bg-surface-2 p-4 / flex items-start justify-between gap-3 mb-3 /
+   * flex flex-wrap items-center justify-end gap-1.5。
+   */
+
+  .settings-split {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+  }
+
+  .settings-list {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface-1);
+    padding: 8px;
+    min-height: 120px;
+  }
+
+  .settings-list-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 4px 8px;
+    color: var(--text-3);
+    font-size: 11.5px;
+  }
+
+  .settings-list-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    padding: 9px 10px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-2);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .settings-list-item:hover {
+    background: var(--surface-2);
+    color: var(--text-1);
+  }
+
+  .settings-list-item[data-active='true'] {
+    border-color: var(--line-strong);
+    background: var(--surface-2);
+    color: var(--text-1);
+  }
+
+  .settings-list-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  .settings-list-desc {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-3);
+    font-size: 11.5px;
+  }
+
+  .settings-editor {
+    min-width: 0;
+  }
+
+  .settings-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .checkbox {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    accent-color: var(--accent);
+  }
+
+  .settings-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    flex: none;
+    color: var(--text-2);
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .settings-toggle input {
+    width: 14px;
+    height: 14px;
+    accent-color: var(--accent);
+  }
+
+  .settings-footnote {
+    margin-top: 10px;
+    color: var(--text-3);
+    font-size: 11.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .settings-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .settings-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-1);
+    min-width: 0;
+  }
+
+  .settings-row-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    padding: 0;
+  }
+
+  .settings-row-error {
+    color: var(--danger);
+    font-size: 11.5px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+  }
+
+  .settings-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--surface-3);
+    color: var(--text-2);
+    font-size: 10.5px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .settings-badge[data-state='enabled'] {
+    background: var(--success-soft);
+    color: var(--success);
+  }
+
+  .settings-badge[data-state='failed'] {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+
+  /* 原生控件的属性选择器：取色块与滑杆的外观，工具类写不进去 */
+
+  .settings-color-label input[type='color'] {
+    width: 34px;
+    height: 26px;
+    padding: 0;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-xs);
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .settings-slider-row input[type='range'] {
+    width: 100%;
+    accent-color: var(--accent);
+  }
+
+  /* 模型卡片展开的高级设置里，表单排得更紧一些 */
+
+  .settings-model-advanced .settings-form {
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  @container (max-width: 899px) {
+    .settings-split {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .settings-list {
+      min-height: 0;
+    }
+
+    .settings-grid-2 {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

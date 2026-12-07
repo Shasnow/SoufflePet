@@ -18,7 +18,7 @@ dotnet run --project SoufflePet                    # 原生桌宠（Live2DCSharp
 dotnet run --project SoufflePet -- --open-ui       # 启动即呼出 React 主窗口（默认只显示桌宠）
 pnpm --dir SoufflePet/web dev && dotnet run --project SoufflePet -- --web-dev  # 前端热更新
 pnpm --dir SoufflePet/web test                     # 前端单测（Vitest）
-pnpm --dir SoufflePet/web screenshots              # 五档截图
+pnpm --dir SoufflePet/web screenshots              # 五档截图（18 场景 × 5 宽度，固定时钟，可逐像素比对；SOULLE_UI_URL / SOULLE_UI_OUT 可指向别的服务与输出目录）
 ```
 
 - 运行依赖：Windows 10+、.NET 10 SDK；React 主窗口需 WebView2 Runtime，桌宠需支持 OpenGL ES2 的显卡驱动。
@@ -86,6 +86,8 @@ SoufflePet.sln
 - 依赖注入优先：`Presentation/` 与 `Hosting/` 中面向窗口消费的服务用 `IXxxService` 接口 + 实现，在 `App.axaml.cs` 注册（如 `IAutoExpressionService`、`IAppWindowService`），新增服务遵循同一模式。
 - 日志统一用 Serilog：`private static readonly ILogger Logger = Log.ForContext<T>();`。
 - UI 线程：涉及 UI 的更新经 `Avalonia.Threading.Dispatcher` 切换；后台线程（平台回调、检测轮询）不要长时间同步阻塞。
+- 前端样式：布局、间距、字号、语义色一律用 Tailwind 工具类写在 JSX 里（语义色来自 `base.css` 的 `@theme` 映射，写 `bg-surface-1` / `text-text-2` / `border-line` / `bg-accent` 这类）。`.css` 只保留工具类表达不了的：渐变、keyframes、伪元素与复杂子选择器，以及 `.md` / KaTeX / Shiki 这类生成内容的排版。**跨文件复用的组件（`.nav-item`、`.session-item`、`.window-btn`、`.card` 等）的几何仍留在 CSS**——把它们的布局搬到某个调用点，另一处调用就会塌；工具类只用来做一次性微调。**字号写 `text-[13px]` 而不是 `text-sm` / `text-base`**——后者会带 Tailwind 的 line-height，覆盖 `body` 的 1.6，导致整行文字偏移。
+- 样式文件按域拆分在 `SoufflePet/web/src/styles/`：`base.css` 是入口（`@import` 顺序即层叠顺序），`tokens.css` 是唯一色值来源，其余模块放 `components/<域>.css` 并包在 `@layer components` 中；组件规则在 `components` 层、工具类在 `utilities` 层，所以 JSX 里的工具类总能压住组件规则。修改样式回到所属模块，**不要**在文件末尾追加同名选择器；`pnpm --dir SoufflePet/web check:css` 会拦截重复选择器、越界 `!important` 与超过 800 行的模块文件。
 - 现有代码注释与提交均为**中文**，保持一致。
 
 ## 关键约束与陷阱

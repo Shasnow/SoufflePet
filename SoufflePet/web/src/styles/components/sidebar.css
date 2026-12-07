@@ -1,0 +1,356 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (C) 2026 Shasnow */
+
+/*
+ * 侧边栏：只留配色、状态、动效与布局外壳。
+ *
+ * 布局/间距/排版已迁到 Sidebar.tsx 与 SessionItem.tsx 的工具类；这里保留的几类：
+ * - 容器本身：宽度 clamp、抽屉位移、收起态、拖拽调宽（.sidebar / .sidebar-resizer）；
+ * - 交互态：hover / [data-active] / :has() 显隐（工具类压得住组件层，但这类状态与配色绑定，
+ *   集中在这里更好读）；
+ * - 动效：搜索框淡入、工作区折叠的 grid-template-rows 过渡、会话加载与阻塞指示。
+ */
+
+@layer components {
+  /* ============================== 侧边栏 ============================== */
+
+  .sidebar {
+    /* 宽度由拖拽写入 --sidebar-w，并限制在 220~480px 之间 */
+    position: relative;
+    width: clamp(220px, var(--sidebar-w), 480px);
+    flex: none;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface-0);
+    border-right: 1px solid var(--line);
+    transition: width 160ms ease, transform 200ms ease;
+    z-index: 30;
+  }
+
+  .sidebar-resizer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 8px;
+    height: 100%;
+    transform: translateX(50%);
+    cursor: col-resize;
+    touch-action: none;
+    z-index: 1;
+  }
+
+  .sidebar-resizer::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 2px;
+    transform: translateX(-50%);
+    background: transparent;
+    transition: background 120ms ease;
+  }
+
+  .sidebar-resizer:hover::after,
+  .sidebar-resizer:focus-visible::after,
+  .sidebar-resizer.is-active::after {
+    background: var(--accent-line);
+  }
+
+  .sidebar-resizer:focus-visible {
+    outline: none;
+  }
+
+  body.is-resizing-sidebar {
+    cursor: col-resize;
+    user-select: none;
+  }
+
+  body.is-resizing-sidebar .sidebar {
+    transition: none;
+  }
+
+  /* 品牌标识：渐变底 + 阴影 */
+  .brand-mark {
+    width: 30px;
+    height: 30px;
+    flex: none;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    color: var(--on-accent);
+    background: linear-gradient(135deg, var(--accent), var(--accent-pressed));
+    box-shadow: var(--shadow-1);
+  }
+
+  /* 导航与会话项是跨页面复用的组件（侧栏 + 设置页），几何与配色放在这里，
+     只有一次性的微调才在 JSX 里写工具类。 */
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-2);
+    text-align: left;
+    font-size: 13.5px;
+    transition: background 120ms ease, color 120ms ease;
+  }
+
+  .nav-item:hover,
+  .session-item:hover,
+  .session-item[data-active='true'],
+  .account-chip:hover {
+    background: var(--surface-2);
+    color: var(--text-1);
+  }
+
+  .nav-item[data-active='true'] {
+    background: var(--accent-soft);
+    color: var(--text-1);
+  }
+
+  .nav-new {
+    color: var(--text-1);
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    font-weight: 600;
+  }
+
+  .nav-new:hover {
+    background: var(--surface-3);
+  }
+
+  .sidebar-section-head {
+    color: var(--text-3);
+  }
+
+  .sidebar-search {
+    border: 1px solid var(--accent-line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-1);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+    animation: fade-in 120ms ease;
+  }
+
+  .sidebar-search-input::placeholder {
+    color: var(--text-3);
+  }
+
+  /* 搜索框里的关闭键比常规图标键更小 */
+  .sidebar-search .icon-btn {
+    width: 22px;
+    height: 22px;
+    flex: none;
+  }
+
+  /* 文件夹图标与折叠箭头共用同一槽位 */
+  .workspace-icon > svg {
+    grid-area: 1 / 1;
+    transition:
+      opacity 0.15s ease,
+      transform 0.15s ease;
+  }
+
+  .workspace-chevron {
+    opacity: 0;
+  }
+
+  .workspace-toggle:hover .workspace-folder,
+  .workspace-toggle:focus-visible .workspace-folder {
+    opacity: 0;
+  }
+
+  .workspace-toggle:hover .workspace-chevron,
+  .workspace-toggle:focus-visible .workspace-chevron {
+    opacity: 1;
+  }
+
+  /* 工作区操作区：平时隐藏，hover / 键盘聚焦时淡入 */
+  .workspace-actions {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+  }
+
+  /* 鼠标点击标题不应因获得焦点而常显操作区，只有键盘聚焦时才展开 */
+  .workspace-title:hover .workspace-actions,
+  .workspace-title:has(:focus-visible) .workspace-actions,
+  .workspace-title:has([data-state='open']) .workspace-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /* 用 grid-template-rows 0fr↔1fr 做高度过渡，内层 overflow 裁切 */
+  .workspace-sessions {
+    display: grid;
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transition:
+      grid-template-rows 0.22s ease,
+      opacity 0.22s ease;
+  }
+
+  .workspace-sessions[data-collapsed='true'] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+
+  .workspace-sessions > .session-list {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .session-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 8px 7px 10px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-2);
+    text-align: left;
+  }
+
+  /* 定时任务 / 平台消息的专用会话：标题左侧的类型图标 */
+  .session-task,
+  .session-platform {
+    display: inline-flex;
+    flex: none;
+    color: var(--text-3);
+  }
+
+  .session-item:hover .session-task,
+  .session-item[data-active='true'] .session-task,
+  .session-item:hover .session-platform,
+  .session-item[data-active='true'] .session-platform {
+    color: var(--text-2);
+  }
+
+  /* 会话正在回复时标题左侧的加载图标 */
+  .session-spin {
+    display: inline-flex;
+    flex: none;
+    color: var(--text-3);
+    animation: spin 1s linear infinite;
+  }
+
+  /* 会话在等你回答（询问工具阻塞）时，用圆点替代加载图标 */
+  .session-blocked {
+    display: inline-flex;
+    flex: none;
+    width: 12px;
+    height: 12px;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .session-blocked .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--warning);
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+
+  /* 空工作区里的占位新建入口：必须排在 .session-item 之后，否则会被它的 color 覆盖 */
+  .session-new {
+    color: var(--text-3);
+  }
+
+  .session-item .session-more {
+    opacity: 0;
+    flex: none;
+  }
+
+  /* 鼠标点击会话不应因获得焦点而常显操作按钮，只有键盘聚焦或菜单展开时才显示 */
+  .session-item:hover .session-more,
+  .session-item:has(:focus-visible) .session-more,
+  .session-item:has([data-state='open']) .session-more {
+    opacity: 1;
+  }
+
+  .account-chip {
+    border: 0;
+    background: transparent;
+    color: var(--text-2);
+  }
+
+  .account-avatar {
+    width: 28px;
+    height: 28px;
+    flex: none;
+    border-radius: 999px;
+    display: grid;
+    place-items: center;
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    font-weight: 700;
+    font-size: 13px;
+  }
+
+  /* 侧栏收起：完全隐藏，不保留图标轨道；开关在标题栏最左侧 */
+  .app-shell[data-sidebar-collapsed='true'] .sidebar {
+    width: 0;
+    border-right: 0;
+    overflow: hidden;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .app-shell[data-sidebar-collapsed='true'] .sidebar-resizer,
+  .sidebar-scrim {
+    display: none;
+  }
+
+  /* ============================== 响应式 ============================== */
+
+  @container (max-width: 1023px) {
+    .sidebar {
+      width: var(--sidebar-w-compact);
+    }
+  }
+
+  @container (max-width: 719px) {
+    .sidebar {
+      position: fixed;
+      inset: var(--topbar-h) auto 0 0;
+      width: var(--sidebar-w);
+      transform: translateX(-100%);
+    }
+
+    /* 抽屉模式下不提供拖拽调宽 */
+    .sidebar-resizer {
+      display: none;
+    }
+
+    .app-shell[data-drawer-open='true'] .sidebar {
+      transform: translateX(0);
+      /* 阴影只在抽屉打开时加，否则收起后仍会在窗口左缘投出一条阴影 */
+      box-shadow: var(--shadow-3);
+    }
+
+    .app-shell[data-drawer-open='true'] .sidebar-scrim {
+      display: block;
+      position: fixed;
+      inset: var(--topbar-h) 0 0 0;
+      background: var(--scrim);
+      z-index: 20;
+      animation: fade-in 120ms ease;
+    }
+
+    .app-shell[data-sidebar-collapsed='true'] .sidebar {
+      width: var(--sidebar-w);
+      border-right: 1px solid var(--line);
+      overflow: visible;
+      visibility: visible;
+      pointer-events: auto;
+    }
+  }
+}

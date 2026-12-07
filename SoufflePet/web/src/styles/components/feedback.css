@@ -1,0 +1,35 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (C) 2026 Shasnow */
+
+/* 启动与异常：骨架屏、启动画面、错误页 */
+
+/*
+ * 启动与异常：骨架屏、启动画面标记。
+ *
+ * 仅保留工具类表达不了的视觉：渐变底色 + keyframes 动画。
+ * 布局、间距、文字色一律用 Tailwind 工具类写在 JSX 里（error-screen 已迁出）。
+ */
+
+@layer components {
+  .skeleton {
+    border-radius: var(--radius-sm);
+    background: linear-gradient(
+      90deg,
+      var(--surface-1) 0%,
+      var(--surface-2) 45%,
+      var(--surface-1) 100%
+    );
+    background-size: 200% 100%;
+    animation: shimmer 1.4s ease-in-out infinite;
+  }
+
+  .boot-mark {
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    margin: 0 auto 12px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-pressed));
+    opacity: 0.8;
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+}

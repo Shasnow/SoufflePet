@@ -76,15 +76,19 @@ export function ChatOutline({ messages, onJump }: ChatOutlineProps) {
   const body = round?.question ? plainPreview(round.answer, 180) : ''
 
   return (
-    <div className="chat-outline-wrap" ref={wrapRef}>
-      <div className="chat-outline" role="navigation" aria-label="会话目录">
+    <div className="chat-outline-wrap pointer-events-none absolute top-2 right-3.5 bottom-2 z-[9] w-7" ref={wrapRef}>
+      <div
+        className="chat-outline pointer-events-auto absolute top-1/2 right-0 flex max-h-full -translate-y-1/2 flex-col items-end gap-0.5 overflow-y-auto py-0.5 [scrollbar-width:none]"
+        role="navigation"
+        aria-label="会话目录"
+      >
         {rounds.map((item) => {
           const label = plainPreview(item.question, 40) || plainPreview(item.answer, 40) || '对话'
           return (
             <button
               key={item.index}
               type="button"
-              className="outline-node"
+              className="outline-node group/node flex h-2.5 w-7 items-center justify-end p-0"
               aria-label={label}
               title={label}
               onMouseEnter={(event) => hover(event.currentTarget, item.index)}
@@ -93,15 +97,24 @@ export function ChatOutline({ messages, onJump }: ChatOutlineProps) {
               onBlur={() => setHovered(null)}
               onClick={() => onJump(item.index)}
             >
-              <span className="outline-tick" />
+              <span className="outline-tick block h-0.5 w-3.5 rounded-full bg-line-strong transition-[width,background-color] duration-[120ms] ease-[ease] group-hover/node:w-6 group-hover/node:bg-accent group-focus-visible/node:w-6 group-focus-visible/node:bg-accent" />
             </button>
           )
         })}
       </div>
       {round ? (
-        <div className="outline-preview" style={{ top: hovered?.top }}>
-          <div className="outline-preview-title">{title}</div>
-          {body ? <div className="outline-preview-body">{body}</div> : null}
+        <div
+          className="outline-preview pointer-events-none absolute right-[calc(100%+10px)] w-[min(320px,46vw)] -translate-y-1/2 animate-[fade-in_120ms_ease] rounded-md border border-line-strong bg-surface-2 px-3 py-2.5 shadow-2"
+          style={{ top: hovered?.top }}
+        >
+          <div className="outline-preview-title line-clamp-2 overflow-hidden text-[13px] font-[650] text-text-1 [overflow-wrap:anywhere]">
+            {title}
+          </div>
+          {body ? (
+            <div className="outline-preview-body line-clamp-3 mt-1 overflow-hidden text-[12px] leading-[1.5] text-text-3 [overflow-wrap:anywhere]">
+              {body}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>

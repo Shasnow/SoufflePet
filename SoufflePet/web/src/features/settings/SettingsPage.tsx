@@ -37,14 +37,19 @@ export function SettingsPage({ panel }: { panel: SettingsPanel }) {
   const meta = SETTINGS_PANELS.find((item) => item.id === panel)
 
   return (
-    <div className="settings-layout">
-      <nav className="settings-nav" aria-label="设置分类">
-        <div className="settings-nav-title">设置</div>
+    <div className="flex min-h-0 flex-1 @max-[719px]:flex-col">
+      <nav
+        className="w-[190px] flex-none overflow-y-auto border-r border-line px-3 py-5 @max-[719px]:flex @max-[719px]:w-full @max-[719px]:gap-1.5 @max-[719px]:overflow-x-auto @max-[719px]:border-r-0 @max-[719px]:border-b @max-[719px]:px-3 @max-[719px]:py-2.5"
+        aria-label="设置分类"
+      >
+        <div className="px-2.5 pb-2.5 text-[11px] uppercase tracking-[0.08em] text-text-3 @max-[719px]:hidden">
+          设置
+        </div>
         {SETTINGS_PANELS.map((item) => (
           <button
             key={item.id}
             type="button"
-            className="nav-item"
+            className="nav-item @max-[719px]:w-auto @max-[719px]:flex-none"
             data-active={item.id === panel ? 'true' : 'false'}
             onClick={() => navigate({ kind: 'settings', panel: item.id })}
           >
@@ -52,11 +57,11 @@ export function SettingsPage({ panel }: { panel: SettingsPanel }) {
           </button>
         ))}
       </nav>
-      <div className="settings-content">
-        <div className="settings-content-inner">
-          <div className="settings-head">
-            <div className="settings-title">{meta?.label ?? '设置'}</div>
-            <div className="settings-desc">{DESCRIPTIONS[panel]}</div>
+      <div className="min-w-0 flex-1 overflow-y-auto p-6 @max-[719px]:p-4">
+        <div className="mx-auto max-w-[760px]">
+          <div className="mb-[18px]">
+            <div className="text-[20px] font-[680] tracking-[-0.01em]">{meta?.label ?? '设置'}</div>
+            <div className="mt-1 text-[13px] leading-[1.6] text-text-3">{DESCRIPTIONS[panel]}</div>
           </div>
           <PanelBody panel={panel} />
         </div>

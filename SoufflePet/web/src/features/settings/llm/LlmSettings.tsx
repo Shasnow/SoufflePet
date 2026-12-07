@@ -280,12 +280,12 @@ export function LlmSettings() {
                 </div>
                 {fetchStatus ? <div className="field-hint">{fetchStatus}</div> : null}
 
-                <div className="settings-model-list">
+                <div className="settings-model-list flex flex-col gap-1.5 rounded-sm border border-line bg-surface-1 p-2">
                   {draft.models.length === 0 ? (
                     <div className="field-hint">暂无模型；可以手填模型标识，或从接口获取。</div>
                   ) : (
                     draft.models.map((model, index) => (
-                      <div className="settings-model-row" key={`${model.modelId}-${index}`}>
+                      <div className="settings-model-row flex min-w-0 items-center gap-2" key={`${model.modelId}-${index}`}>
                         <input
                           className="checkbox"
                           type="checkbox"
@@ -298,9 +298,11 @@ export function LlmSettings() {
                           }}
                           aria-label={`启用 ${model.modelId}`}
                         />
-                        <span className="settings-model-id">{model.modelId}</span>
+                        <span className="settings-model-id min-w-0 flex-1 overflow-hidden text-[12.5px] text-ellipsis whitespace-nowrap text-text-1">
+                          {model.modelId}
+                        </span>
                         <input
-                          className="input settings-model-name"
+                          className="input settings-model-name h-[30px] w-[160px] flex-none"
                           placeholder="显示名称（可选）"
                           value={model.name ?? ''}
                           onChange={(event) => {
@@ -311,7 +313,7 @@ export function LlmSettings() {
                           }}
                         />
                         <input
-                          className="input settings-model-context"
+                          className="input settings-model-context h-[30px] w-[116px] flex-none"
                           type="number"
                           min={65536}
                           step={1024}

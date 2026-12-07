@@ -44,7 +44,7 @@ export function PageTabs<T extends string>({ label, tabs, value, onChange, child
 
   return (
     <>
-      <div className="page-tabs" role="tablist" aria-label={label} onKeyDown={moveFocus}>
+      <div className="mb-4 flex gap-1 border-b border-line" role="tablist" aria-label={label} onKeyDown={moveFocus}>
         {tabs.map((item) => (
           <button
             key={item.id}
@@ -57,7 +57,7 @@ export function PageTabs<T extends string>({ label, tabs, value, onChange, child
             aria-selected={item.id === value}
             aria-controls={panelId}
             tabIndex={item.id === value ? 0 : -1}
-            className="page-tab"
+            className="-mb-px h-8 whitespace-nowrap border-b-2 border-transparent px-3 text-[13px] text-text-3 hover:text-text-1 data-[active=true]:border-accent data-[active=true]:font-semibold data-[active=true]:text-text-1"
             data-active={(item.id === value).toString()}
             onClick={() => onChange(item.id)}
           >

@@ -58,7 +58,7 @@ describe('ChatPage 上下文水位', () => {
     )
 
     expect(container.querySelector('.context-usage-text')?.textContent).toBe('— / 131.1K · —')
-    expect(container.querySelector('.context-usage')?.className).not.toContain('is-hot')
+    expect(container.querySelector('.context-usage')?.className).not.toContain('text-warning')
   })
 
   it('显示实际占用与百分比', () => {
@@ -67,20 +67,20 @@ describe('ChatPage 上下文水位', () => {
     )
 
     expect(container.querySelector('.context-usage-text')?.textContent).toBe('65.5K / 131.1K · 50%')
-    expect(container.querySelector('.context-usage')?.className).not.toContain('is-hot')
+    expect(container.querySelector('.context-usage')?.className).not.toContain('text-warning')
   })
 
   it('到达宿主给的触发线时变黄，而不是按固定 90%', () => {
     const hot = open(
       snapshotWithMeter({ inputTokens: 113869, windowTokens: 131072, triggerTokens: 113869 }),
     )
-    expect(hot.container.querySelector('.context-usage')?.className).toContain('is-hot')
+    expect(hot.container.querySelector('.context-usage')?.className).toContain('text-warning')
 
     // 87% 时压缩已触发（触发线 = 90% 窗口 - 4K 预留），界面必须已经变黄
     const near = open(
       snapshotWithMeter({ inputTokens: 110000, windowTokens: 131072, triggerTokens: 113869 }),
     )
-    expect(near.container.querySelector('.context-usage')?.className).not.toContain('is-hot')
+    expect(near.container.querySelector('.context-usage')?.className).not.toContain('text-warning')
   })
 
   it('没有模型（宿主返回 null）时不显示水位', () => {
@@ -110,7 +110,7 @@ describe('ChatPage 拖拽附件', () => {
 
   it('拖入文件时显示提示层，松开后分块把字节发给宿主', async () => {
     const { container } = render(<ChatPage sessionId="s1" />)
-    const page = container.querySelector('.chat-page') as HTMLElement
+    const page = container.querySelector('[data-chat-root]') as HTMLElement
     const file = new File(['hello'], 'notes.txt', { type: 'text/plain' })
 
     fireEvent.dragEnter(page, { dataTransfer: { types: ['Files'] } })

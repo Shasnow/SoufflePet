@@ -36,9 +36,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       data-drawer-open={drawerOpen ? 'true' : 'false'}
     >
       <TopBar />
-      <div className="app-body">
+      <div className="relative flex min-h-0 flex-1">
         <Sidebar />
-        <main className="app-main">{children}</main>
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface-1">{children}</main>
       </div>
       <div
         className="sidebar-scrim"

@@ -77,30 +77,33 @@ function AskCard({ sessionId, ask }: AskPanelProps) {
   }
 
   return (
-    <div className="ask-card" role="group" aria-label="需要你的确认">
-      <div className="ask-card-head">
-        <span className="ask-card-title">需要你的确认</span>
-        <span className="ask-card-step">{label}</span>
+    <div
+      className="ask-card mb-2.5 flex animate-[slide-up_140ms_ease] flex-col gap-2 rounded-lg border border-accent-line bg-surface-2 px-3.5 py-3 shadow-1"
+      role="group"
+      aria-label="需要你的确认"
+    >
+      <div className="flex items-center gap-2">
+        <span className="font-[650] text-[13px] text-text-1">需要你的确认</span>
+        <span className="ml-auto text-[12px] tabular-nums text-text-3">{label}</span>
       </div>
 
       {current ? (
         <>
-          <div className="ask-card-question">{current.text}</div>
+          <div className="text-[13px] font-semibold text-text-1">{current.text}</div>
 
-          <div className="ask-card-options">
+          <div className="flex max-h-[180px] flex-col gap-1 overflow-y-auto">
             {current.options.map((option) => (
               <button
                 key={option.text}
                 type="button"
-                className="menu-item"
+                className="menu-item items-start"
                 data-active={selected[index] === option.text ? 'true' : 'false'}
                 onClick={() => choose(option.text)}
-                style={{ alignItems: 'flex-start' }}
               >
-                <span style={{ display: 'flex', flexDirection: 'column', gap: 2, textAlign: 'left' }}>
+                <span className="flex flex-col gap-0.5 text-left">
                   <span>{option.text}</span>
                   {option.description ? (
-                    <span style={{ color: 'var(--text-3)', fontSize: 11.5 }}>{option.description}</span>
+                    <span className="text-[11.5px] text-text-3">{option.description}</span>
                   ) : null}
                 </span>
               </button>
@@ -118,7 +121,7 @@ function AskCard({ sessionId, ask }: AskPanelProps) {
         </>
       ) : null}
 
-      <div className="ask-card-actions">
+      <div className="flex items-center gap-1.5">
         <button
           type="button"
           className="btn btn-sm btn-ghost"

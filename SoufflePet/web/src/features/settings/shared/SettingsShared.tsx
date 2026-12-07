@@ -16,13 +16,13 @@ export function SettingsCard({
   children: ReactNode
 }) {
   return (
-    <section className="card settings-card">
-      <div className="settings-card-head">
-        <div style={{ minWidth: 0 }}>
-          <div className="card-title">{title}</div>
-          {desc ? <div className="card-desc">{desc}</div> : null}
+    <section className="rounded-md border border-line bg-surface-2 p-4 [&+&]:mt-3">
+      <div className="mb-3 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="mb-1 text-[13.5px] font-[650] text-text-1">{title}</div>
+          {desc ? <div className="text-[12.5px] leading-[1.6] text-text-3">{desc}</div> : null}
         </div>
-        {actions ? <div className="settings-card-actions">{actions}</div> : null}
+        {actions ? <div className="flex flex-wrap items-center justify-end gap-1.5">{actions}</div> : null}
       </div>
       {children}
     </section>
@@ -32,14 +32,14 @@ export function SettingsCard({
 export function SettingsError({ message }: { message: string | null | undefined }) {
   if (!message) return null
   return (
-    <div className="settings-error" role="alert">
+    <div className="settings-error rounded-sm border border-danger bg-danger-soft px-[11px] py-[9px] text-[12.5px] text-text-1" role="alert">
       {message}
     </div>
   )
 }
 
 export function SettingsEmpty({ children }: { children: ReactNode }) {
-  return <div className="settings-empty">{children}</div>
+  return <div className="settings-empty px-3 py-[18px] text-center text-[12.5px] leading-[1.6] text-text-3">{children}</div>
 }
 
 export function Toggle({

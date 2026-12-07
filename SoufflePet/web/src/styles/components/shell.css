@@ -1,0 +1,147 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (C) 2026 Shasnow */
+
+/*
+ * 应用壳：只有三处留在 CSS。
+ * - .app-shell：容器查询的锚点（container-type）+ 径向渐变底色；
+ * - .window-btn 家族：置顶/关闭/禁用等状态互相压制，写在 CSS 里比一串 data-[] 变体清楚；
+ * - .topbar-crumb 的 ::after 分隔符（伪元素）。
+ * 标题栏布局、拖拽区、面包屑、缩放热区在 JSX 工具类里。
+ */
+
+@layer components {
+  .app-shell {
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    background:
+      radial-gradient(1200px 600px at 70% -10%, var(--accent-glow), transparent 60%),
+      var(--surface-1);
+  }
+
+  /* 窗口按钮：hover / 激活 / 禁用 / 关闭四态互相覆盖 */
+  .window-btn {
+    width: 40px;
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-2);
+    transition: background 120ms ease, color 120ms ease;
+  }
+
+  .window-btn:hover {
+    background: var(--surface-2);
+    color: var(--text-1);
+  }
+
+  .window-btn:active:not(:disabled) {
+    background: var(--surface-3);
+  }
+
+  .window-btn:disabled {
+    color: var(--text-disabled);
+    background: transparent;
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  /* 置顶等开关型窗口按钮：激活时用强调色标示当前状态 */
+  .window-btn[data-active='true'],
+  .window-btn[data-active='true']:hover:not(:disabled) {
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .window-btn.is-close:hover {
+    background: var(--danger);
+    color: var(--on-accent);
+  }
+
+  /* 子会话面包屑分隔符；.is-current 的 ::after 会取消 */
+  .topbar-crumb::after {
+    content: '›';
+    margin: 0 6px;
+    color: var(--text-3);
+  }
+
+  .topbar-crumb.is-current::after {
+    content: none;
+  }
+
+  /* 无边框窗口的缩放热区：8 个方向的 data-edge 变体 */
+  .resize-edge {
+    position: fixed;
+    z-index: 70;
+    touch-action: none;
+  }
+
+  .resize-edge[data-edge='t'] {
+    top: 0;
+    left: 6px;
+    right: 6px;
+    height: 6px;
+    cursor: ns-resize;
+  }
+
+  .resize-edge[data-edge='b'] {
+    bottom: 0;
+    left: 6px;
+    right: 6px;
+    height: 6px;
+    cursor: ns-resize;
+  }
+
+  .resize-edge[data-edge='l'] {
+    left: 0;
+    top: 6px;
+    bottom: 6px;
+    width: 6px;
+    cursor: ew-resize;
+  }
+
+  .resize-edge[data-edge='r'] {
+    right: 0;
+    top: 6px;
+    bottom: 6px;
+    width: 6px;
+    cursor: ew-resize;
+  }
+
+  .resize-edge[data-edge='lt'] {
+    left: 0;
+    top: 0;
+    width: 8px;
+    height: 8px;
+    cursor: nwse-resize;
+  }
+
+  .resize-edge[data-edge='rt'] {
+    right: 0;
+    top: 0;
+    width: 8px;
+    height: 8px;
+    cursor: nesw-resize;
+  }
+
+  .resize-edge[data-edge='lb'] {
+    left: 0;
+    bottom: 0;
+    width: 8px;
+    height: 8px;
+    cursor: nesw-resize;
+  }
+
+  .resize-edge[data-edge='rb'] {
+    right: 0;
+    bottom: 0;
+    width: 8px;
+    height: 8px;
+    cursor: nwse-resize;
+  }
+}

@@ -78,27 +78,31 @@ export function SlashCommandMenu({
 
   return (
     <div
-      className="slash-popover"
+      className="slash-popover absolute right-0 bottom-[calc(100%+8px)] left-0 z-[31] flex max-h-[420px] flex-col overflow-hidden rounded-lg border border-line-strong bg-surface-2 shadow-2 focus:outline-none"
       ref={containerRef}
       data-detached={detached ? 'true' : 'false'}
       // 面板内任意位置（含空白、内边距）按下都不抢焦点：否则输入框失焦会立刻把面板关掉
       onMouseDown={(event) => event.preventDefault()}
     >
-      <div className="slash-preview">
-        <div className="slash-preview-head">
+      <div className="slash-preview border-b border-line bg-surface-1 px-[11px] py-[9px]">
+        <div className="slash-preview-head flex min-w-0 items-center gap-1.5 text-text-2">
           {view.skill ? <Sparkles size={12} aria-hidden="true" /> : <Terminal size={12} aria-hidden="true" />}
-          <code className="slash-usage">{view.usage}</code>
+          <code className="slash-usage overflow-hidden font-mono text-[12.5px] text-ellipsis whitespace-nowrap text-text-1">
+            {view.usage}
+          </code>
           {view.command?.argumentLabel ? (
-            <span className="slash-preview-arg">参数：{view.command.argumentLabel}</span>
+            <span className="slash-preview-arg ml-auto flex-none rounded-full bg-surface-3 px-1.5 py-px text-[11px] text-text-3">
+              参数：{view.command.argumentLabel}
+            </span>
           ) : null}
         </div>
-        <p className="slash-description" id={descriptionId}>
+        <p className="slash-description mt-[5px] text-[12px] leading-[1.5] text-text-3" id={descriptionId}>
           {view.description}
         </p>
       </div>
 
       <div
-        className="slash-list"
+        className="slash-list flex min-h-0 flex-col gap-0.5 overflow-y-auto p-1 empty:hidden"
         id={listboxId}
         role="listbox"
         aria-label="命令与技能面板"
@@ -132,7 +136,12 @@ export function SlashCommandMenu({
           return (
             <Fragment key={`${suggestion.kind}-${suggestion.value}-${index}`}>
               {showGroupTitle ? (
-                <div className="slash-group-title" role="presentation">
+                <div
+                  className={`slash-group-title px-[9px] text-[11px] tracking-[0.04em] text-text-3 select-none ${
+                    index === 0 ? 'pt-1.5 pb-[3px]' : 'mt-1 border-t border-line pt-2 pb-[3px]'
+                  }`}
+                  role="presentation"
+                >
                   {suggestion.group === 'skill' ? '技能' : '命令'}
                 </div>
               ) : null}
@@ -155,8 +164,14 @@ export function SlashCommandMenu({
                   onPick(suggestion)
                 }}
               >
-                <span className="slash-item-label">{suggestion.label}</span>
-                {suggestion.detail ? <span className="slash-item-detail">{suggestion.detail}</span> : null}
+                <span className="slash-item-label max-w-[55%] flex-none overflow-hidden text-ellipsis whitespace-nowrap">
+                  {suggestion.label}
+                </span>
+                {suggestion.detail ? (
+                  <span className="slash-item-detail min-w-0 flex-1 overflow-hidden text-right text-[11.5px] text-ellipsis whitespace-nowrap text-text-3">
+                    {suggestion.detail}
+                  </span>
+                ) : null}
                 {suggestion.selected ? <Check size={13} className="menu-check" aria-hidden="true" /> : null}
               </div>
             </Fragment>
@@ -166,7 +181,7 @@ export function SlashCommandMenu({
 
       {/* 空态放在 listbox 外面：listbox 只允许 option 子节点，这里用 status 让读屏能播报 */}
       {empty ? (
-        <div className="slash-empty" role="status">
+        <div className="slash-empty flex flex-col gap-[3px] px-3 py-2.5 text-[12px] text-text-3" role="status">
           {view.freeText
             ? view.query.trim().length > 0
               ? `按回车执行「${view.skill?.name ?? ''}」`
@@ -174,13 +189,13 @@ export function SlashCommandMenu({
             : view.command
               ? `没有匹配「${view.query}」的参数`
               : '没有匹配的命令或技能'}
-          <span className="slash-empty-hint">
+          <span className="slash-empty-hint text-[11px] opacity-80">
             {view.freeText ? 'Esc 关闭面板' : '按回车按当前内容执行或发送'}
           </span>
         </div>
       ) : null}
 
-      <div className="slash-foot">
+      <div className="slash-foot flex items-center gap-2 border-t border-line px-[11px] py-1.5 text-[11px] text-text-3">
         <span>
           {view.freeText
             ? '输入任务后按回车执行技能'

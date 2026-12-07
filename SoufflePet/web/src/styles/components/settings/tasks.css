@@ -1,0 +1,37 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (C) 2026 Shasnow */
+
+/*
+ * 设置页 · 定时任务：只剩三个跨页复用的小件。
+ *
+ * 工具条、任务卡片（含开关）、抽屉动作区都已经写成 TasksSettings.tsx 里的工具类；
+ * 留下的三个类被别的设置页也在用——.settings-actions 有 5 个调用点，
+ * .settings-inline / .settings-subhead 各 2 个——骨架留在 CSS 才不会搬一处塌一片。
+ */
+
+@layer components {
+  .settings-inline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .settings-subhead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 4px;
+    color: var(--text-2);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  .settings-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 4px;
+  }
+}

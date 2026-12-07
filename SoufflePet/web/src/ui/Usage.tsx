@@ -17,13 +17,17 @@ export function UsageCapsule({ usage }: { usage: UsageDto }) {
       side="top"
       align="start"
       trigger={
-        <button type="button" className="usage-capsule" aria-label="本轮用量">
+        <button
+          type="button"
+          className="usage-capsule inline-flex h-5 items-center gap-[5px] rounded-full border border-line bg-surface-0 px-[7px] text-[10.5px] text-text-3 hover:border-line-strong hover:text-text-2"
+          aria-label="本轮用量"
+        >
           <Gauge size={11} />
           用量 {formatCompactTokens(total)} tok
         </button>
       }
     >
-      <div className="usage-title">本轮用量</div>
+      <div className="usage-title mb-1 border-b border-line px-2 pt-1.5 pb-2 text-[12px] font-semibold text-text-2">本轮用量</div>
       {usage.model ? <UsageRow label="提供方 / 模型" value={usage.model} /> : null}
       <UsageRow label="总 tokens" value={formatTokens(total)} />
       <UsageRow label="缓存命中" value={formatPercent(hitRate(usage))} />
@@ -36,9 +40,9 @@ export function UsageCapsule({ usage }: { usage: UsageDto }) {
 
 export function UsageRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="usage-row">
-      <span className="label">{label}</span>
-      <span className="value">{value}</span>
+    <div className="flex items-baseline justify-between gap-4 px-2 py-1 text-[12px]">
+      <span className="text-text-3">{label}</span>
+      <span className="text-text-1 tabular-nums">{value}</span>
     </div>
   )
 }
@@ -52,7 +56,11 @@ export function GlobalUsageButton({ usage }: { usage: GlobalUsageDto }) {
       side="top"
       align="start"
       trigger={
-        <button type="button" className="usage-foot-btn" title={`${formatTokens(total)} · 缓存命中 ${formatPercent(rate)}`}>
+        <button
+          type="button"
+          className="block max-w-full overflow-hidden text-left text-[11px] text-ellipsis whitespace-nowrap text-text-3 tabular-nums hover:text-text-2"
+          title={`${formatTokens(total)} · 缓存命中 ${formatPercent(rate)}`}
+        >
           {`${formatCompactTokens(total)} tok · 缓存命中 ${formatPercent(rate)}`}
         </button>
       }

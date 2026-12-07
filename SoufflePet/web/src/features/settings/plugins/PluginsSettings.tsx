@@ -106,7 +106,7 @@ export function PluginsSettings() {
           <div className="settings-rows">
             {data.plugins.map((plugin) => (
               <div className="settings-row" key={plugin.id}>
-                <span className="settings-plugin-icon">
+                <span className="settings-plugin-icon inline-flex h-[30px] w-[30px] flex-none items-center justify-center rounded-sm bg-surface-2 text-accent-text">
                   <Blocks size={16} />
                 </span>
                 <div className="settings-row-main" style={{ cursor: 'default' }}>
@@ -171,7 +171,7 @@ export function PluginsSettings() {
         }}
         title={`配置「${configPlugin?.name ?? ''}」`}
         description="字段来自插件清单的 configSchema；保存后写入 ~/.souffle/plugin-configs 并重载插件。"
-        className="settings-dialog"
+        className="max-w-[min(760px,calc(100vw-48px))]"
       >
         {configPlugin ? (
           <PluginConfigForm

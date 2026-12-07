@@ -1,0 +1,38 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (C) 2026 Shasnow */
+
+/*
+ * 输入卡。输入卡本体、询问卡、附件、输入框、发送按钮、上下文占用的几何与配色
+ * 都已经写成 Composer.tsx / AskPanel.tsx 里的工具类，这里只剩输入条上的工具按钮：
+ *
+ * .composer-tool 被 Composer（命令按钮）、ApprovalPicker、ModelPicker 三处复用，
+ * 几何留在 CSS 才不会「搬到某个调用点、另外两处塌掉」；工具类只用来做一次性微调。
+ */
+
+@layer components {
+  .composer-tool {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding-inline: 8px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-2);
+    font-size: 12.5px;
+    min-width: 0;
+  }
+
+  .composer-tool:hover {
+    background: var(--surface-3);
+    color: var(--text-1);
+  }
+
+  .composer-tool .tool-text {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    max-width: 160px;
+  }
+}

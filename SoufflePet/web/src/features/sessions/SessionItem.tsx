@@ -56,8 +56,8 @@ export function SessionItem({ session, active, onOpen, onRename, onDelete }: Ses
           <Loader2 size={12} />
         </span>
       ) : null}
-      <span className="title">{session.title}</span>
-      <span className="time">{formatRelative(session.updatedAt)}</span>
+      <span className="title min-w-0 flex-1 truncate text-[13px]">{session.title}</span>
+      <span className="time flex-none text-[11px] text-text-3">{formatRelative(session.updatedAt)}</span>
       <DropdownMenu.Root>
         <DropdownMenu.Trigger asChild>
           <button

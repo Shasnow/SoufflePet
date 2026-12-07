@@ -43,7 +43,7 @@ export function MentionPicker({ listboxId, entries, activeIndex, loading, onHove
 
   return (
     <div
-      className="mention-popover"
+      className="mention-popover absolute right-0 bottom-[calc(100%+8px)] left-0 z-30 flex max-h-[320px] flex-col gap-0.5 overflow-y-auto rounded-lg border border-line-strong bg-surface-2 p-1 shadow-2"
       // 没有候选时不声明 listbox（listbox 只允许 option 子节点），退化成播报空态的区域
       id={empty ? undefined : listboxId}
       role={empty ? undefined : 'listbox'}
@@ -53,7 +53,7 @@ export function MentionPicker({ listboxId, entries, activeIndex, loading, onHove
       onMouseDown={(event) => event.preventDefault()}
     >
       {empty ? (
-        <div className="mention-empty" role="status">
+        <div className="mention-empty px-3 py-2.5 text-[12px] text-text-3" role="status">
           {loading ? '搜索中…' : '没有匹配的文件'}
         </div>
       ) : (
@@ -79,8 +79,10 @@ export function MentionPicker({ listboxId, entries, activeIndex, loading, onHove
             }}
           >
             {entry.isDirectory ? <Folder size={14} aria-hidden="true" /> : <FileText size={14} aria-hidden="true" />}
-            <span className="mention-name">{entry.isDirectory ? `${entry.name}/` : entry.name}</span>
-            {entry.isDirectory ? <span className="mention-hint">进入目录 Tab ›</span> : null}
+            <span className="mention-name min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+              {entry.isDirectory ? `${entry.name}/` : entry.name}
+            </span>
+            {entry.isDirectory ? <span className="mention-hint text-[11px] text-text-3">进入目录 Tab ›</span> : null}
           </div>
         ))
       )}
