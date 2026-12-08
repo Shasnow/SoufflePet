@@ -101,11 +101,11 @@ public sealed class ContextCompactionTests
     }
 
     [Fact]
-    public void ShouldCompress_TriggersAtNinetyPercent()
+    public void ShouldCompress_TriggersAtEightyPercent()
     {
-        // 窗口 10000：90% = 9000，减去预留 4096 → 估算到 4904 时触发
-        Assert.False(ContextCompaction.ShouldCompress(4903, 10000));
-        Assert.True(ContextCompaction.ShouldCompress(4904, 10000));
+        // 窗口 10000：80% = 8000，减去预留 4096 → 估算到 3904 时触发
+        Assert.False(ContextCompaction.ShouldCompress(3903, 10000));
+        Assert.True(ContextCompaction.ShouldCompress(3904, 10000));
         Assert.True(ContextCompaction.ShouldCompress(20000, 10000));
     }
 

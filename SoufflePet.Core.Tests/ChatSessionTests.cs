@@ -250,8 +250,8 @@ public sealed class ChatSessionTests : IAsyncLifetime
     [Fact]
     public async Task TurnContextGuardCompactsMidTurn()
     {
-        // 窗口 64K → 触发线约 54.9K、保留预算约 6.5K。第一轮响应的实际输入约 50K，不触发；
-        // 第二轮请求已经约 90K，响应报告后守卫在下一次请求前压缩。
+        // 窗口 64K → 触发线约 48.3K（80% 减预留 4K）、保留预算约 6.5K。
+        // 第一轮响应的实际输入约 45K，不触发；第二轮请求已经约 85K，响应报告后守卫在下一次请求前压缩。
         _settings.DefaultContextWindowTokens = 64 * 1024;
 
         var guardResults = new List<IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>?>();
@@ -278,7 +278,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         var manager = CreateManager(llm);
         var session = manager.ActiveSession!;
 
-        await session.SendAsync(new string('a', 160_000), null, CancellationToken.None);
+        await session.SendAsync(new string('a', 140_000), null, CancellationToken.None);
         await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
         await session.SendAsync(new string('b', 160_000), null, CancellationToken.None);
         await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
