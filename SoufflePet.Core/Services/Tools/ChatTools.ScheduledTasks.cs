@@ -26,7 +26,7 @@ public sealed partial class ChatTools
                 .Append(" 状态=").Append(task.Enabled ? "启用" : "停用")
                 .Append(" 计划=").Append(task.ScheduleText)
                 .Append(" 下次触发=").Append(task.NextRunText)
-                .Append(" 工作区=").Append(TaskWorkspaceText(task.WorkspacePath))
+                .Append(" 投递=").Append(TaskTargetText(task.SessionId, task.WorkspacePath))
                 .Append(" 内容=").Append(ContentPreview(task.Content));
         }
         return builder.ToString();
@@ -43,6 +43,7 @@ public sealed partial class ChatTools
         [Description("monthly 方式每月几号触发，1-31；当月没有该日期时按当月最后一天（如 31 号在 2 月按 28/29 号）")] int? dayOfMonth = null,
         [Description("interval 方式的间隔分钟数，1-10080；不传默认 60")] int? intervalMinutes = null,
         [Description("任务执行时使用的工作区目录；相对路径按当前会话工作区解析，不传则投递到全局定时任务会话")] string? workspace = null,
+        [Description("投递目标会话 id 或标题；指定后提醒直接进入该会话（工作区不再生效）。不传则使用任务独立会话")] string? session = null,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(content))
@@ -50,19 +51,24 @@ public sealed partial class ChatTools
         if (!TryParseKind(kind, out var parsedKind)) return UnrecognizedKind(kind);
         if (!TryBuildSchedule(parsedKind, time, date, weekdays, dayOfMonth, intervalMinutes, out var schedule, out var error))
             return error;
-        if (!TryResolveTaskWorkspace(workspace, out var workspacePath, out var workspaceError))
+        if (!TryResolveTaskSession(session, out var sessionId, out var sessionError))
+            return sessionError;
+
+        // 指定了目标会话时工作区不起作用：提醒落到该会话自带的目录
+        string? workspacePath = null;
+        if (sessionId is null && !TryResolveTaskWorkspace(workspace, out workspacePath, out var workspaceError))
             return workspaceError;
 
         var taskName = string.IsNullOrWhiteSpace(name) ? "新任务" : name.Trim();
         var taskContent = content.Trim();
         var preview = ScheduledTaskService.PreviewTask(null, taskName, taskContent, schedule, enabled: null);
-        var detail = $"新建任务「{preview.Name}」（{preview.ScheduleText}，工作区：{TaskWorkspaceText(workspacePath)}）\n"
+        var detail = $"新建任务「{preview.Name}」（{preview.ScheduleText}，投递到：{TaskTargetText(sessionId, workspacePath)}）\n"
             + $"内容：{ContentPreview(preview.Content)}";
         if (!await _access.RequestApprovalAsync("create_scheduled_task", detail, cancellationToken).ConfigureAwait(false))
             return ApprovalDenied(cancellationToken, "新建定时任务");
 
-        var created = _scheduledTasks.CreateScheduledTask(taskName, taskContent, schedule, workspacePath);
-        return $"已新建定时任务「{created.Name}」（{created.ScheduleText}，工作区：{TaskWorkspaceText(created.WorkspacePath)}），"
+        var created = _scheduledTasks.CreateScheduledTask(taskName, taskContent, schedule, workspacePath, sessionId: sessionId);
+        return $"已新建定时任务「{created.Name}」（{created.ScheduleText}，投递到：{TaskTargetText(created.SessionId, created.WorkspacePath)}），"
             + $"下次触发 {created.NextRunText}。";
     }
 
@@ -79,6 +85,7 @@ public sealed partial class ChatTools
         [Description("interval 方式新的间隔分钟数，1-10080；不传保持原样")] int? intervalMinutes = null,
         [Description("是否启用；不传保持原样")] bool? enabled = null,
         [Description("新的工作区目录；相对路径按当前会话工作区解析，传空字符串表示改回全局定时任务会话；不传保持原样")] string? workspace = null,
+        [Description("新的投递目标会话 id 或标题；指定后工作区不再生效，传空字符串表示改回任务独立会话；不传保持原样")] string? session = null,
         CancellationToken cancellationToken = default)
     {
         if (_scheduledTasks.FindTask(id) is not { } task) return TaskMissing(id);
@@ -93,6 +100,19 @@ public sealed partial class ChatTools
             if (!TryBuildSchedule(targetKind, time, date, weekdays, dayOfMonth, intervalMinutes, out var parsed, out var error))
                 return error;
             schedule = parsed;
+        }
+
+        // null 表示保持原样；空字符串表示改回独立会话（交给调度服务清空）
+        var sessionSpecified = session is not null;
+        string? sessionId = null;
+        if (sessionSpecified && !string.IsNullOrWhiteSpace(session))
+        {
+            if (!TryResolveTaskSession(session, out sessionId, out var sessionError))
+                return sessionError;
+        }
+        else if (sessionSpecified)
+        {
+            sessionId = string.Empty;
         }
 
         // null 表示保持原样；空字符串表示改回全局（交给调度服务清空）
@@ -110,19 +130,22 @@ public sealed partial class ChatTools
 
         var newName = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
         var newContent = string.IsNullOrWhiteSpace(content) ? null : content.Trim();
-        if (newName is null && newContent is null && schedule is null && enabled is null && !workspaceSpecified)
-            return "没有给出任何要修改的内容：请至少提供名称、内容、调度、工作区或启用状态中的一项。";
+        if (newName is null && newContent is null && schedule is null && enabled is null
+            && !workspaceSpecified && !sessionSpecified)
+            return "没有给出任何要修改的内容：请至少提供名称、内容、调度、工作区、投递会话或启用状态中的一项。";
         var preview = ScheduledTaskService.PreviewTask(task, newName, newContent, schedule, enabled);
         var targetWorkspace = workspaceSpecified ? workspacePath : task.WorkspacePath;
+        var targetSession = sessionSpecified ? sessionId : task.SessionId;
         var detail = $"修改任务「{task.Name}」\n"
-            + $"当前：{task.ScheduleText}，{(task.Enabled ? "启用" : "停用")}，工作区：{TaskWorkspaceText(task.WorkspacePath)}\n"
-            + $"改动后：{preview.ScheduleText}，{(preview.Enabled ? "启用" : "停用")}，工作区：{TaskWorkspaceText(targetWorkspace)}\n"
+            + $"当前：{task.ScheduleText}，{(task.Enabled ? "启用" : "停用")}，投递到：{TaskTargetText(task.SessionId, task.WorkspacePath)}\n"
+            + $"改动后：{preview.ScheduleText}，{(preview.Enabled ? "启用" : "停用")}，投递到：{TaskTargetText(targetSession, targetWorkspace)}\n"
             + $"内容：{ContentPreview(preview.Content)}";
         if (!await _access.RequestApprovalAsync("update_scheduled_task", detail, cancellationToken).ConfigureAwait(false))
             return ApprovalDenied(cancellationToken, "修改定时任务");
 
-        return _scheduledTasks.UpdateScheduledTask(task.Id, newName, newContent, schedule, enabled, workspacePath) is { } updated
-            ? $"已修改定时任务「{updated.Name}」（{updated.ScheduleText}，工作区：{TaskWorkspaceText(updated.WorkspacePath)}），"
+        return _scheduledTasks.UpdateScheduledTask(
+            task.Id, newName, newContent, schedule, enabled, workspacePath, sessionId: sessionId) is { } updated
+            ? $"已修改定时任务「{updated.Name}」（{updated.ScheduleText}，投递到：{TaskTargetText(updated.SessionId, updated.WorkspacePath)}），"
                 + $"下次触发 {updated.NextRunText}。"
             : TaskMissing(id);
     }
@@ -325,6 +348,70 @@ public sealed partial class ChatTools
 
         fullPath = resolved;
         return true;
+    }
+
+    /// <summary>
+    /// 解析任务投递的目标会话：空表示使用任务独立会话；支持会话 id 或标题（同名会话必须唯一），
+    /// 只接受已存在的普通会话，避免建出触发时静默回退的任务。
+    /// </summary>
+    private static bool TryResolveTaskSession(string? session, out string? sessionId, out string error)
+    {
+        sessionId = null;
+        error = string.Empty;
+        if (string.IsNullOrWhiteSpace(session)) return true;
+
+        var raw = session.Trim();
+        var store = ChatSessionStore.CreateDefault();
+        if (!TryLoadSessionIndex(store, out var index, out error)) return false;
+
+        var byId = index.Sessions.FirstOrDefault(record =>
+            string.Equals(record.Id, raw, StringComparison.OrdinalIgnoreCase));
+        if (byId is not null)
+        {
+            if (!string.IsNullOrEmpty(byId.ParentSessionId))
+            {
+                error = $"会话「{raw}」是子代理会话，不能作为定时任务的投递目标。";
+                return false;
+            }
+
+            sessionId = byId.Id;
+            return true;
+        }
+
+        var matches = index.Sessions
+            .Where(record => string.IsNullOrEmpty(record.ParentSessionId)
+                             && string.Equals(record.Title, raw, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (matches.Count == 1)
+        {
+            sessionId = matches[0].Id;
+            return true;
+        }
+
+        error = matches.Count == 0
+            ? $"没有找到会话「{raw}」；可以先用 list_sessions 查看会话列表，或改用会话 id。"
+            : $"有 {matches.Count} 个同名会话「{raw}」，请改用会话 id。";
+        return false;
+    }
+
+    /// <summary>任务投递目标的展示文本：指定会话时给出标题与 id，否则按工作区描述。</summary>
+    private static string TaskTargetText(string? sessionId, string? workspacePath) =>
+        string.IsNullOrWhiteSpace(sessionId) ? TaskWorkspaceText(workspacePath) : $"指定会话 {SessionLabel(sessionId)}";
+
+    /// <summary>会话的「标题（id）」展示文本；索引读取失败或会话已删除时只显示 id。</summary>
+    private static string SessionLabel(string sessionId)
+    {
+        try
+        {
+            var index = ChatSessionStore.CreateDefault().Load();
+            var record = index.Sessions.FirstOrDefault(item =>
+                string.Equals(item.Id, sessionId, StringComparison.OrdinalIgnoreCase));
+            return record is null ? $"id={sessionId}" : $"「{record.Title}」（id={sessionId}）";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return $"id={sessionId}";
+        }
     }
 
     /// <summary>任务工作区的展示文本：未指定时为默认分组。</summary>

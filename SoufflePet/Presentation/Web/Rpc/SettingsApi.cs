@@ -31,6 +31,7 @@ public sealed class SettingsApi(
     ISkillService skills,
     IPluginService plugins,
     IScheduledTaskService scheduler,
+    ChatSessionManager sessions,
     ILive2DModelService models,
     ILocalFileServer files,
     IUiDispatcher ui)
@@ -679,19 +680,22 @@ public sealed class SettingsApi(
             throw new BridgeRpcException("invalid_argument", "请填写任务内容");
 
         var schedule = ParseSchedule(input);
-        var workspace = NormalizeTaskWorkspace(input.WorkspacePath);
+        var session = NormalizeTaskSession(input.SessionId);
+        // 指定了目标会话时工作区不再生效（ApplyRoute 会清空旧工作区）；
+        // 未指定或显式清空会话时，工作区仍按界面选择生效
+        var workspace = string.IsNullOrEmpty(session) ? NormalizeTaskWorkspace(input.WorkspacePath) : null;
         var model = NormalizeTaskModel(input.ModelKey);
         ScheduledTask? task;
         if (string.IsNullOrWhiteSpace(input.Id))
         {
-            task = scheduler.CreateScheduledTask(name, input.Content.Trim(), schedule, workspace, model);
+            task = scheduler.CreateScheduledTask(name, input.Content.Trim(), schedule, workspace, model, session);
             task = scheduler.UpdateScheduledTask(task.Id, null, null, null, input.Enabled) ?? task;
         }
         else
         {
             task = scheduler.UpdateScheduledTask(
                        input.Id, name, input.Content.Trim(), schedule, input.Enabled,
-                       workspace, model)
+                       workspace, model, session)
                    ?? throw new BridgeRpcException("not_found", "任务不存在");
         }
 
@@ -718,6 +722,19 @@ public sealed class SettingsApi(
         {
             throw new BridgeRpcException("invalid_argument", "工作区路径无效");
         }
+    }
+
+    /// <summary>
+    /// 任务投递的目标会话必须存在；未提供（null）表示保持原值，空字符串表示显式清空、改回任务独立会话。
+    /// </summary>
+    private string? NormalizeTaskSession(string? sessionId)
+    {
+        if (sessionId is null) return null;
+        if (string.IsNullOrWhiteSpace(sessionId)) return string.Empty;
+        var id = sessionId.Trim();
+        if (!sessions.ContainsSession(id))
+            throw new BridgeRpcException("invalid_argument", "投递会话不存在或已被删除");
+        return id;
     }
 
     /// <summary>任务模型必须仍是启用状态；未填写表示沿用目标会话当前的模型。</summary>
@@ -825,7 +842,8 @@ public sealed class SettingsApi(
         ToIso(task.NextRunAt),
         ToIso(task.LastRunAt),
         task.WorkspacePath,
-        task.ModelKey);
+        task.ModelKey,
+        task.SessionId);
 
     private static string? ToIso(DateTime? value) =>
         value is { } time ? new DateTimeOffset(time).ToString("O") : null;

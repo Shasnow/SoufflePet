@@ -16,7 +16,8 @@ public sealed record ScheduledTaskTrigger(
     string Name,
     string Content,
     string? WorkspacePath = null,
-    string? ModelKey = null);
+    string? ModelKey = null,
+    string? SessionId = null);
 
 /// <summary>
 /// 一条定时任务的调度参数：调用方（对话工具、界面）把外部输入解析成强类型后组装，由
@@ -56,7 +57,8 @@ public interface IScheduledTaskService : IDisposable
         string content,
         ScheduledTaskSchedule schedule,
         string? workspacePath = null,
-        string? modelKey = null);
+        string? modelKey = null,
+        string? sessionId = null);
     ScheduledTask? UpdateScheduledTask(
         string id,
         string? name,
@@ -64,7 +66,8 @@ public interface IScheduledTaskService : IDisposable
         ScheduledTaskSchedule? schedule,
         bool? enabled,
         string? workspacePath = null,
-        string? modelKey = null);
+        string? modelKey = null,
+        string? sessionId = null);
     ScheduledTask? DeleteScheduledTask(string id);
 }
 
@@ -138,7 +141,7 @@ public sealed class ScheduledTaskService : IScheduledTaskService
             SaveSettings();
             ArmTimerCore();
             Triggered?.Invoke(this, new ScheduledTaskTrigger(
-                task.Id, task.Name, task.Content, task.WorkspacePath, task.ModelKey));
+                task.Id, task.Name, task.Content, task.WorkspacePath, task.ModelKey, task.SessionId));
         });
     }
 
@@ -184,14 +187,15 @@ public sealed class ScheduledTaskService : IScheduledTaskService
         string content,
         ScheduledTaskSchedule schedule,
         string? workspacePath = null,
-        string? modelKey = null)
+        string? modelKey = null,
+        string? sessionId = null)
     {
         var task = new ScheduledTask();
         RunOnUiThread(() =>
         {
             task.Name = name;
             task.Content = content;
-            ApplyRoute(task, workspacePath, modelKey);
+            ApplyRoute(task, workspacePath, modelKey, sessionId);
             ApplySchedule(task, schedule);
             _settings.ScheduledTasks.Add(task);
             RefreshCore();
@@ -207,13 +211,14 @@ public sealed class ScheduledTaskService : IScheduledTaskService
         ScheduledTaskSchedule? schedule,
         bool? enabled,
         string? workspacePath = null,
-        string? modelKey = null)
+        string? modelKey = null,
+        string? sessionId = null)
     {
         ScheduledTask? result = null;
         RunOnUiThread(() =>
         {
             if (FindTaskCore(id) is not { } task) return;
-            ApplyChange(task, name, content, schedule, enabled, workspacePath, modelKey);
+            ApplyChange(task, name, content, schedule, enabled, workspacePath, modelKey, sessionId);
             RefreshCore();
             result = task;
         });
@@ -246,7 +251,7 @@ public sealed class ScheduledTaskService : IScheduledTaskService
         bool? enabled)
     {
         var task = basedOn is null ? new ScheduledTask() : Copy(basedOn);
-        ApplyChange(task, name, content, schedule, enabled, null, null);
+        ApplyChange(task, name, content, schedule, enabled, null, null, null);
         return task;
     }
 
@@ -277,20 +282,30 @@ public sealed class ScheduledTaskService : IScheduledTaskService
         ScheduledTaskSchedule? schedule,
         bool? enabled,
         string? workspacePath,
-        string? modelKey)
+        string? modelKey,
+        string? sessionId)
     {
         if (name is { } newName) task.Name = newName;
         if (content is { } newContent) task.Content = newContent;
         if (schedule is { } newSchedule) ApplySchedule(task, newSchedule);
         if (enabled is { } isEnabled) task.Enabled = isEnabled;
-        ApplyRoute(task, workspacePath, modelKey);
+        ApplyRoute(task, workspacePath, modelKey, sessionId);
     }
 
-    /// <summary>null 表示保持原值，空字符串表示清空（投递到全局定时任务会话 / 沿用会话模型）。</summary>
-    private static void ApplyRoute(ScheduledTask task, string? workspacePath, string? modelKey)
+    /// <summary>
+    /// null 表示保持原值，空字符串表示清空（投递到全局定时任务会话 / 沿用会话模型 / 回到任务独立会话）。
+    /// 指定了目标会话后工作区不再生效，这里会一并清掉旧工作区，避免任务同时挂着两个投递目标。
+    /// </summary>
+    private static void ApplyRoute(
+        ScheduledTask task, string? workspacePath, string? modelKey, string? sessionId)
     {
         if (workspacePath is { } path) task.WorkspacePath = NullIfBlank(path);
         if (modelKey is { } key) task.ModelKey = NullIfBlank(key);
+        if (sessionId is { } id)
+        {
+            task.SessionId = NullIfBlank(id);
+            if (task.SessionId is not null) task.WorkspacePath = null;
+        }
     }
 
     private static string? NullIfBlank(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
@@ -338,6 +353,7 @@ public sealed class ScheduledTaskService : IScheduledTaskService
         IntervalMinutes = task.IntervalMinutes,
         DayOfMonth = task.DayOfMonth,
         Content = task.Content,
+        SessionId = task.SessionId,
         WorkspacePath = task.WorkspacePath,
         ModelKey = task.ModelKey,
         Completed = task.Completed,
@@ -443,7 +459,7 @@ public sealed class ScheduledTaskService : IScheduledTaskService
         AddLog($"任务「{task.Name}」已触发，交给桌宠执行（下次 {nextText}）");
         Logger.Information("scheduled task fired {Name} kind={Kind}", task.Name, task.Kind);
         Triggered?.Invoke(this, new ScheduledTaskTrigger(
-            task.Id, task.Name, task.Content, task.WorkspacePath, task.ModelKey));
+            task.Id, task.Name, task.Content, task.WorkspacePath, task.ModelKey, task.SessionId));
     }
 
     private void ArmTimerCore()

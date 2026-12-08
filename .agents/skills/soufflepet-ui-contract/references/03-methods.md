@@ -206,13 +206,14 @@ interface TaskDto {
   dayOfMonth: number      // 1-31，仅 monthly 使用
   intervalMinutes: number
   completed: boolean; nextRunAt?: string; lastRunAt?: string
+  sessionId?: string       // 投递目标会话；为空表示任务独立会话
   workspacePath?: string; modelKey?: string
 }
 interface TaskInputDto {
   id?: string; name: string; content: string; enabled: boolean
   kind: TaskDto['kind']; onceDate?: string
   timeOfDay?: string; weekdays: number[]; dayOfMonth: number
-  intervalMinutes: number; workspacePath?: string; modelKey?: string
+  intervalMinutes: number; sessionId?: string; workspacePath?: string; modelKey?: string
 }
 interface ScheduledTaskLogDto { text: string; isError: boolean }
 

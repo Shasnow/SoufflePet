@@ -334,6 +334,8 @@ export interface TaskDto {
   completed: boolean
   nextRunAt?: string
   lastRunAt?: string
+  /** 投递目标会话 id；为空表示使用任务独立会话 */
+  sessionId?: string
   workspacePath?: string
   modelKey?: string
 }
@@ -349,6 +351,8 @@ export interface TaskInputDto {
   weekdays: number[]
   dayOfMonth: number
   intervalMinutes: number
+  /** 投递目标会话 id；不传或空表示使用任务独立会话 */
+  sessionId?: string
   workspacePath?: string
   modelKey?: string
 }

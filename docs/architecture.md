@@ -115,7 +115,7 @@
 
 ### 3.3 定时任务与桌宠交互
 
-`ScheduledTaskService.Triggered` → 该任务工作区下与任务同名的独立会话；戳一戳/摸头/托盘 → 当前活动会话。三者复用同一 `ChatSession` 生成链路。
+`ScheduledTaskService.Triggered` → 任务指定的目标会话（未指定时为该任务工作区下与任务同名的独立会话，目标会话已删除时回退到独立会话）；戳一戳/摸头/托盘 → 当前活动会话。三者复用同一 `ChatSession` 生成链路。
 
 ## 4. 存储路径
 

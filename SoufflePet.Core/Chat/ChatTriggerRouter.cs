@@ -232,19 +232,20 @@ public sealed class ChatTriggerRouter : IDisposable
         _ = RouteScheduledTaskAsync(trigger);
     }
 
-    /// <summary>定时任务投递到该任务工作区下的同名会话（未指定工作区则全局），不切换用户当前活动会话。</summary>
+    /// <summary>
+    /// 定时任务投递：指定了目标会话时直接进入该会话（不切换用户当前活动会话），
+    /// 否则投递到该任务工作区下的同名独立会话（未指定工作区则全局）。
+    /// </summary>
     private async Task RouteScheduledTaskAsync(ScheduledTaskTrigger trigger)
     {
         try
         {
             if (_disposed) return;
 
-            var session = await _sessions
-                .GetOrCreateScheduledTaskSessionAsync(
-                    trigger.TaskId, trigger.Name, trigger.WorkspacePath, trigger.ModelKey, CancellationToken.None)
-                .ConfigureAwait(false);
+            var session = await ResolveScheduledTargetAsync(trigger).ConfigureAwait(false);
 
-            var display = $"⏰ 定时任务「{trigger.Name}」：{Preview(trigger.Content)}";
+            var target = string.IsNullOrWhiteSpace(trigger.SessionId) ? string.Empty : "（指定会话）";
+            var display = $"⏰ 定时任务「{trigger.Name}」{target}：{Preview(trigger.Content)}";
             // 带上任务 id：模型在唤醒轮里可直接用 update_scheduled_task / delete_scheduled_task 操作该任务
             var prompt = $"<scheduled_task id=\"{EscapeAttribute(trigger.TaskId)}\" name=\"{EscapeAttribute(trigger.Name)}\">\n" +
                          $"你被定时任务「{trigger.Name}」唤醒，请执行以下内容：\n" +
@@ -255,6 +256,37 @@ public sealed class ChatTriggerRouter : IDisposable
         {
             Logger.Warning(ex, "route scheduled task failed");
         }
+    }
+
+    /// <summary>
+    /// 取任务投递的目标会话：任务指定了会话 id 时按 id 打开（不改活动会话），
+    /// 会话已被删除时回退到任务独立会话，避免提醒静默丢失。
+    /// </summary>
+    private async Task<ChatSession> ResolveScheduledTargetAsync(ScheduledTaskTrigger trigger)
+    {
+        if (!string.IsNullOrWhiteSpace(trigger.SessionId))
+        {
+            try
+            {
+                var target = await _sessions.ResolveAsync(trigger.SessionId, CancellationToken.None)
+                    .ConfigureAwait(false);
+                if (trigger.ModelKey is { Length: > 0 } modelKey)
+                    target.ApplyModelForBackgroundTurn(modelKey);
+                return target;
+            }
+            catch (ChatSessionException ex)
+            {
+                Logger.Warning(
+                    ex,
+                    "scheduled task target session unavailable, fallback to dedicated session task={Task} session={Session}",
+                    trigger.TaskId,
+                    trigger.SessionId);
+            }
+        }
+
+        return await _sessions.GetOrCreateScheduledTaskSessionAsync(
+                trigger.TaskId, trigger.Name, trigger.WorkspacePath, trigger.ModelKey, CancellationToken.None)
+            .ConfigureAwait(false);
     }
 
     /// <summary>转义 XML 属性值，避免平台 id / 任务名里的引号或尖括号破坏标记结构。</summary>

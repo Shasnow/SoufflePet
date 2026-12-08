@@ -300,6 +300,72 @@ public sealed class ScheduledTaskTests
         Assert.Equal("new", preview.Name);
         Assert.Equal(new TimeSpan(21, 0, 0), preview.TimeOfDay);
     }
+
+    [Fact]
+    public void RoutesTasksToSpecifiedSession()
+    {
+        var settings = new SouffleSettings();
+        using var service = new ScheduledTaskService(settings, new SyncDispatcher());
+        var schedule = new ScheduledTaskSchedule(ScheduledTaskKind.Daily, new TimeSpan(9, 0, 0));
+
+        var created = service.CreateScheduledTask("日报", "总结今天的进展", schedule, sessionId: "session-a");
+        Assert.Equal("session-a", created.SessionId);
+
+        // 指定会话时工作区不再生效：即使同时传了工作区也会被清掉，任务只保留一个投递目标
+        var routed = service.CreateScheduledTask(
+            "巡检", "检查服务状态", schedule, workspacePath: "D:\\ws", sessionId: "session-a");
+        Assert.Equal("session-a", routed.SessionId);
+        Assert.Null(routed.WorkspacePath);
+
+        // 不传 sessionId（null）保持原值
+        Assert.Equal("session-a",
+            service.UpdateScheduledTask(created.Id, null, null, null, null)!.SessionId);
+
+        // 空字符串清空，回到任务独立会话
+        Assert.Null(service.UpdateScheduledTask(created.Id, null, null, null, null, sessionId: "")!.SessionId);
+
+        // 改投另一个会话
+        var updated = service.UpdateScheduledTask(created.Id, null, null, null, null, sessionId: "session-b")!;
+        Assert.Equal("session-b", updated.SessionId);
+
+        // 更新为指定会话时同样清空已有工作区
+        var withWorkspace = service.CreateScheduledTask("备份", "备份数据", schedule, workspacePath: "D:\\ws");
+        var moved = service.UpdateScheduledTask(
+            withWorkspace.Id, null, null, null, null, sessionId: "session-c")!;
+        Assert.Equal("session-c", moved.SessionId);
+        Assert.Null(moved.WorkspacePath);
+
+        // 预览复制任务时保留未改动的投递会话
+        Assert.Equal("session-b", ScheduledTaskService.PreviewTask(updated, "新名", null, null, null).SessionId);
+    }
+
+    [Fact]
+    public void TriggerCarriesSpecifiedSession()
+    {
+        var settings = new SouffleSettings();
+        using var service = new ScheduledTaskService(settings, new SyncDispatcher());
+        var task = service.CreateScheduledTask(
+            "日报", "总结今天的进展",
+            new ScheduledTaskSchedule(ScheduledTaskKind.Daily, new TimeSpan(9, 0, 0)),
+            sessionId: "session-a");
+
+        ScheduledTaskTrigger? fired = null;
+        service.Triggered += (_, trigger) => fired = trigger;
+        service.RunNow(task);
+
+        Assert.NotNull(fired);
+        Assert.Equal("session-a", fired.SessionId);
+    }
+
+    /// <summary>测试用同步调度：调用即执行，不需要真实 UI 线程。</summary>
+    private sealed class SyncDispatcher : IUiDispatcher
+    {
+        public bool IsUiThread => true;
+
+        public void Post(Action action) => action();
+
+        public void Invoke(Action action) => action();
+    }
 }
 
 public sealed class SettingsSaveTests

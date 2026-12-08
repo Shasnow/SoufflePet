@@ -1193,6 +1193,39 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ScheduledTriggerGoesToSpecifiedSession()
+    {
+        var manager = CreateManager(new FakeLlm((_, _, _) => Streams(new LlmTextDelta("收到"))));
+
+        // 先让初始草稿落成一个可投递的普通会话
+        var target = manager.ActiveSession!;
+        await target.SendAsync("在吗", null, CancellationToken.None);
+        await target.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        var persistedBefore = manager.Sessions.Count;
+
+        // 另开一个草稿作为「用户当前正在看的会话」
+        var current = await manager.CreateAsync(null, CancellationToken.None);
+        var currentSession = manager.ActiveSession!;
+        Assert.Equal(current.Id, currentSession.Id);
+
+        var scheduler = new FakeScheduledTriggerSource();
+        using var platforms = new PlatformService();
+        using var router = new ChatTriggerRouter(manager, platforms, scheduler);
+
+        scheduler.Fire(new ScheduledTaskTrigger("task-1", "日报", "总结今天的进展", SessionId: target.Id));
+
+        var notice = await WaitForAsync(() => target.Snapshot.Messages.FirstOrDefault(message =>
+            message.Kind == ChatMessageKinds.Notice && message.Text.Contains("定时任务")));
+        Assert.Contains("日报", notice.Text);
+        await target.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        // 提醒进入指定会话：不另建任务的独立会话，也不打扰当前活动会话
+        Assert.Equal(persistedBefore, manager.Sessions.Count);
+        Assert.DoesNotContain(currentSession.Snapshot.Messages, message => message.Text.Contains("定时任务"));
+        Assert.Equal(current.Id, manager.ActiveSessionId);
+    }
+
+    [Fact]
     public async Task ResolveAsyncDoesNotChangeActiveSession()
     {
         var manager = CreateManager(new FakeLlm((_, _, _) => Streams(new LlmTextDelta("ok"))));
@@ -1639,5 +1672,65 @@ public sealed class ChatSessionTests : IAsyncLifetime
         public void AddConversation() => Conversations++;
 
         public IReadOnlyList<StatisticItem> Snapshot() => [];
+    }
+
+    /// <summary>只会触发事件的定时任务服务：用于验证触发路由，不参与真实调度。</summary>
+    private sealed class FakeScheduledTriggerSource : IScheduledTaskService
+    {
+        public event EventHandler<ScheduledTaskTrigger>? Triggered;
+
+        public event EventHandler? LogsChanged
+        {
+            add { }
+            remove { }
+        }
+
+        public IReadOnlyList<ScheduledTaskLogEntry> Logs => [];
+
+        public void Start()
+        {
+        }
+
+        public void Refresh()
+        {
+        }
+
+        public void RunNow(ScheduledTask task)
+        {
+        }
+
+        public void ClearLogs()
+        {
+        }
+
+        public IReadOnlyList<ScheduledTask> ListScheduledTasks() => [];
+
+        public ScheduledTask? FindTask(string id) => null;
+
+        public ScheduledTask CreateScheduledTask(
+            string name,
+            string content,
+            ScheduledTaskSchedule schedule,
+            string? workspacePath = null,
+            string? modelKey = null,
+            string? sessionId = null) => throw new NotSupportedException();
+
+        public ScheduledTask? UpdateScheduledTask(
+            string id,
+            string? name,
+            string? content,
+            ScheduledTaskSchedule? schedule,
+            bool? enabled,
+            string? workspacePath = null,
+            string? modelKey = null,
+            string? sessionId = null) => null;
+
+        public ScheduledTask? DeleteScheduledTask(string id) => null;
+
+        public void Dispose()
+        {
+        }
+
+        public void Fire(ScheduledTaskTrigger trigger) => Triggered?.Invoke(this, trigger);
     }
 }

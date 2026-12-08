@@ -140,6 +140,13 @@ public sealed partial class ChatSessionManager : IAsyncDisposable, IDisposable
         }
     }
 
+    /// <summary>是否存在该 id 的会话（含尚未落盘的草稿）；设置页据此校验定时任务投递目标。</summary>
+    public bool ContainsSession(string sessionId)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId)) return false;
+        lock (_gate) return _records.Any(record => string.Equals(record.Id, sessionId, StringComparison.Ordinal));
+    }
+
     /// <summary>已落盘会话（草稿不出现在侧栏/搜索结果里）。</summary>
     private List<SessionRecord> PersistedLocked() =>
         [.. _records.Where(record => !_drafts.Contains(record.Id))];

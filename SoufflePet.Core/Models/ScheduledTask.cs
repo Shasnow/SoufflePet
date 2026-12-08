@@ -120,6 +120,13 @@ public partial class ScheduledTask : ObservableObject
     [NotifyPropertyChangedFor(nameof(ContentPreview))]
     public partial string Content { get; set; } = string.Empty;
 
+    /// <summary>
+    /// 任务投递的目标会话 id；为空时在该任务的独立会话中执行。指定后工作区不再生效，
+    /// 任务提醒直接进入该会话，会话被删除时回退到任务独立会话。
+    /// </summary>
+    [ObservableProperty]
+    public partial string? SessionId { get; set; }
+
     /// <summary>任务投递的目标工作区；为空时在该任务的独立会话中执行（会话落在默认分组）。</summary>
     [ObservableProperty]
     public partial string? WorkspacePath { get; set; }

@@ -100,7 +100,8 @@ public sealed record TaskDto(
     string? NextRunAt,
     string? LastRunAt,
     string? WorkspacePath,
-    string? ModelKey);
+    string? ModelKey,
+    string? SessionId);
 
 public sealed record TaskInputDto(
     string? Id,
@@ -114,7 +115,8 @@ public sealed record TaskInputDto(
     int DayOfMonth,
     int IntervalMinutes,
     string? WorkspacePath,
-    string? ModelKey);
+    string? ModelKey,
+    string? SessionId);
 
 public sealed record ScheduledTaskLogDto(string Text, bool IsError);
 

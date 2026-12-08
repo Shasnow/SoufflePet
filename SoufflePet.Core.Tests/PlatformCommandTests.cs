@@ -454,7 +454,8 @@ public sealed class PlatformCommandTests : IAsyncLifetime
             string content,
             ScheduledTaskSchedule schedule,
             string? workspacePath = null,
-            string? modelKey = null) => throw new NotSupportedException();
+            string? modelKey = null,
+            string? sessionId = null) => throw new NotSupportedException();
 
         public ScheduledTask? UpdateScheduledTask(
             string id,
@@ -463,7 +464,8 @@ public sealed class PlatformCommandTests : IAsyncLifetime
             ScheduledTaskSchedule? schedule,
             bool? enabled,
             string? workspacePath = null,
-            string? modelKey = null) => null;
+            string? modelKey = null,
+            string? sessionId = null) => null;
 
         public ScheduledTask? DeleteScheduledTask(string id) => null;
 

@@ -2,10 +2,11 @@
 // Copyright (C) 2026 Shasnow
 
 import { Clock, Play, Plus, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { invoke } from '@/bridge/client'
 import type { ChatModelDto, ScheduledTaskLogDto, TaskDto, TaskInputDto } from '@/bridge/contracts'
 import { useAppStore } from '@/stores/appStore'
+import { useSessionStore } from '@/stores/sessionStore'
 import { useToastStore } from '@/stores/toastStore'
 import { Dialog } from '@/ui/Dialog'
 import { errorMessage, SettingsCard, SettingsEmpty, SettingsError, Toggle } from '../shared/SettingsShared'
@@ -34,6 +35,7 @@ function toInput(task: TaskDto | null): TaskInputDto {
       weekdays: [...task.weekdays],
       dayOfMonth: task.dayOfMonth,
       intervalMinutes: task.intervalMinutes,
+      sessionId: task.sessionId,
       workspacePath: task.workspacePath,
       modelKey: task.modelKey,
     }
@@ -90,6 +92,7 @@ function nextRunText(task: TaskDto): string {
 export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }) {
   const pushToast = useToastStore((state) => state.push)
   const workspaces = useAppStore((state) => state.workspaces)
+  const allSessions = useSessionStore((state) => state.sessions)
   const [data, setData] = useState<TasksListPayload | null>(null)
   const [models, setModels] = useState<ChatModelDto[]>([])
   const [editing, setEditing] = useState<TaskInputDto | null>(null)
@@ -123,6 +126,13 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
 
   const workspaceName = (path: string) =>
     workspaces.find((item) => item.path === path)?.name ?? path
+
+  // 子代理会话属于父会话的内部执行细节，不作为任务的投递目标
+  const targetSessions = useMemo(
+    () => allSessions.filter((session) => !session.parentSessionId),
+    [allSessions],
+  )
+  const sessionName = (id: string) => targetSessions.find((item) => item.id === id)?.title ?? id
 
   const modelName = (key: string) => {
     const model = models.find((item) => item.key === key)
@@ -255,8 +265,9 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
                     <span className="task-card-content line-clamp-2 text-[12.5px] leading-[1.6] text-text-2">
                       {task.content || '没有填写任务内容'}
                     </span>
-                    {task.workspacePath || task.modelKey ? (
+                    {task.sessionId || task.workspacePath || task.modelKey ? (
                       <span className="task-card-meta flex flex-wrap gap-x-3 gap-y-1 text-[11.5px] text-text-3">
+                        {task.sessionId ? <span>会话 · {sessionName(task.sessionId)}</span> : null}
                         {task.workspacePath ? <span>工作区 · {workspaceName(task.workspacePath)}</span> : null}
                         {task.modelKey ? <span>模型 · {modelName(task.modelKey)}</span> : null}
                       </span>
@@ -470,6 +481,30 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
               </>
             )}
 
+            <div className="field">
+              <label className="field-label" htmlFor="task-session">投递会话</label>
+              <select
+                id="task-session"
+                className="select"
+                value={editing.sessionId ?? ''}
+                onChange={(event) =>
+                  // 空字符串表示显式清空，宿主据此改回任务独立会话；
+                  // 不能用 undefined（序列化时会被省略，宿主会当成“保持原值”）
+                  update({ sessionId: event.target.value })
+                }
+              >
+                <option value="">不指定（使用任务独立会话）</option>
+                {editing.sessionId && !targetSessions.some((item) => item.id === editing.sessionId) ? (
+                  <option value={editing.sessionId}>{editing.sessionId}（已失效）</option>
+                ) : null}
+                {targetSessions.map((item) => (
+                  <option value={item.id} key={item.id}>
+                    {item.title}{item.workspaceName ? ` · ${item.workspaceName}` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div className="settings-grid-2">
               <div className="field">
                 <label className="field-label" htmlFor="task-workspace">投递工作区</label>
@@ -477,6 +512,7 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
                   id="task-workspace"
                   className="select"
                   value={editing.workspacePath ?? ''}
+                  disabled={Boolean(editing.sessionId)}
                   onChange={(event) => update({ workspacePath: event.target.value || undefined })}
                 >
                   <option value="">不指定（默认分组）</option>
@@ -509,7 +545,7 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
               </div>
             </div>
             <p className="field-hint">
-              指定工作区后，任务会在该工作区下创建与任务同名的独立会话（没有则自动新建）；指定模型会切换该会话使用的模型，不改动全局默认模型。
+              指定会话后，提醒会直接进入该会话且工作区不再生效；不指定会话时，任务会在指定工作区下创建与任务同名的独立会话（没有则自动新建）。指定模型会切换投递会话使用的模型，不改动全局默认模型。
             </p>
 
             <Toggle
