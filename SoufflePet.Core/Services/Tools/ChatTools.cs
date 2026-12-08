@@ -201,10 +201,6 @@ public sealed partial class ChatTools
                 "forget",
                 "删除长期记忆里的一条记录"),
             AIFunctionFactory.Create(
-                Recall,
-                "recall",
-                "按关键词检索过去的对话记录"),
-            AIFunctionFactory.Create(
                 ReadSkill,
                 "read_skill",
                 "读取某个技能的完整说明"),

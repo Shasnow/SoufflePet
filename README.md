@@ -79,7 +79,7 @@
 | `pwsh` | 使用 PowerShell 7 执行命令（未安装 `pwsh.exe` 时自动回退到 Windows PowerShell），超时与输出长度有上限 |
 | `write_file` / `edit_file` | 新建或整体覆盖文本文件 / 定向替换一段文本；写入前走审批，写入用临时文件 + `File.Replace` 原子替换，旧版本备份到会话目录，写入后在工具气泡显示行级 diff |
 | `ask_user` | 向用户提问：分页面板 + 预设选项（可带说明）+ 自由输入，全部作答后结果回传模型 |
-| `remember` / `forget` / `recall` | 长期记忆的写入、删除与关键词检索 |
+| `remember` / `forget` | 长期记忆的写入与删除 |
 | `read_skill` | 读取某个技能的完整说明 |
 | `list_plugins` / `reload_plugins` | 列出插件的 id、版本、启用状态与工具 / 重新扫描插件目录（不重载已加载插件） |
 | `set_plugin_enabled` | 启用或停用插件，工具在下一轮对话生效；直接执行，不走审批 |
@@ -187,7 +187,7 @@
 - `<workspace-group>/<id>/summary.md`：上下文压缩出的摘要正文（纯 Markdown，可直接打开查看/编辑），重启后据此把它包进 `<conversation_summary>` 挂回请求历史开头
 - `memory.json`：模型通过 `remember` 写入的事实（称呼、喜好、常用路径等），所有会话共享，位于 `~/.souffle/memory.json`
 
-不迁移旧的 `conversations.jsonl` 与旧 `%AppData%\SoufflePet\sessions` 数据；删除的会话移到 `sessions/.deleted`。旧对话不会自动注入到请求里，只有模型显式调用 `recall` 工具时才检索；检索用中文 2-gram + BM25，不依赖分词库与向量服务。
+不迁移旧的 `conversations.jsonl` 与旧 `%AppData%\SoufflePet\sessions` 数据；删除的会话移到 `sessions/.deleted`。旧对话不会自动注入到请求里。
 
 ### 统计信息
 

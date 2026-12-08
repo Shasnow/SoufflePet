@@ -5,7 +5,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -166,60 +165,5 @@ public sealed partial class ChatMemory
 
     private static bool IsToolRole(string role) =>
         string.Equals(role, ToolRole, StringComparison.OrdinalIgnoreCase);
-
-    private static string RoleLabel(string role) =>
-        IsUserRole(role) ? "用户" : IsToolRole(role) ? "工具" : "你";
-
-    /// <summary>中文按 2-gram 切分，英文/数字按连续词切分；零依赖，够用且召回稳定。</summary>
-    private static List<string> Tokenize(string text)
-    {
-        var tokens = new List<string>();
-        var word = new StringBuilder();
-        var cjkRun = new StringBuilder();
-
-        void FlushCjk()
-        {
-            if (cjkRun.Length == 1) tokens.Add(cjkRun.ToString());
-            else
-                for (var i = 0; i + 1 < cjkRun.Length; i++)
-                    tokens.Add(cjkRun.ToString(i, 2));
-            cjkRun.Clear();
-        }
-
-        void FlushWord()
-        {
-            if (word.Length == 0) return;
-            tokens.Add(word.ToString().ToLowerInvariant());
-            word.Clear();
-        }
-
-        foreach (var ch in text)
-        {
-            if (IsCjk(ch))
-            {
-                FlushWord();
-                cjkRun.Append(ch);
-            }
-            else if (char.IsLetterOrDigit(ch) || ch == '_')
-            {
-                FlushCjk();
-                word.Append(ch);
-            }
-            else
-            {
-                FlushCjk();
-                FlushWord();
-            }
-        }
-
-        FlushCjk();
-        FlushWord();
-        return tokens;
-    }
-
-    private static bool IsCjk(char ch) =>
-        ch is >= '\u4E00' and <= '\u9FFF'
-            or >= '\u3400' and <= '\u4DBF'
-            or >= '\uF900' and <= '\uFAFF';
 
 }

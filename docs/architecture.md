@@ -52,7 +52,7 @@
 | `Services/Llm/` | `SoufflePet.Core.Services.Llm` | 流式对话、系统提示词、工具循环、模型目录、token 估算、Web 搜索 |
 | `Services/Tools/` | `SoufflePet.Core.Services.Tools` | 主程序内置工具（文件、命令、搜索、会话、调度、统计、表情等） |
 | `Services/Subagents/` | `SoufflePet.Core.Services.Subagents` | 子代理创建与等待 |
-| `Services/Memory/` | `SoufflePet.Core.Services.Memory` | 长期记忆：档案、轮次、窗口水位、BM25 召回 |
+| `Services/Memory/` | `SoufflePet.Core.Services.Memory` | 长期记忆：档案、轮次与窗口水位 |
 | `Services/Skills/` | `SoufflePet.Core.Services.Skills` | 技能发现、读取与安装 |
 | `Services/Scheduling/` | `SoufflePet.Core.Services.Scheduling` | 定时任务与执行日志 |
 | `Services/Platforms/` | `SoufflePet.Core.Services.Platforms` | 消息平台注册、发送与命令权限 |

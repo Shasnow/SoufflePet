@@ -65,7 +65,6 @@ public static class ToolDisplay
             "take_screenshot" => Compose("截图", Clip(ReadString(root, "window")) ?? "当前显示器"),
             "remember" => Compose("记住", ReadString(root, "key")),
             "forget" => Compose("忘记", ReadString(root, "key")),
-            "recall" => Compose("回忆", ReadString(root, "query")),
             "read_skill" => Compose("读取技能", ReadString(root, "name")),
             "list_plugins" => "列出插件",
             "set_plugin_enabled" => Compose(

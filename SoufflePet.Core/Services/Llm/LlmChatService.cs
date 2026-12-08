@@ -188,7 +188,7 @@ public sealed partial class LlmChatService(
         BuildSubagentBlock(systemPrompt);
         // 消息平台：只有真的接入了平台才注入使用说明，没有平台时提示词里不出现这类内容
         BuildPlatformBlock(systemPrompt);
-        // 记忆系统（长期记忆档案 + recall 说明）：只在 remember / forget 后变化，放在系统提示词最末位，尽量少影响前缀
+        // 记忆系统（长期记忆档案 + remember/forget 说明）：只在 remember / forget 后变化，放在系统提示词最末位，尽量少影响前缀
         memory.BuildMemoryBlock(systemPrompt);
 
         return systemPrompt.ToString();

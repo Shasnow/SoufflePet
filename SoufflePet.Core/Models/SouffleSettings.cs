@@ -148,7 +148,7 @@ public partial class SouffleSettings : ObservableObject
     public partial string ChatSystemPrompt { get; set; } = DefaultChatSystemPrompt;
 
     [ObservableProperty]
-    [Description("是否启用长期记忆（对话落盘、档案注入与关键词检索）")]
+    [Description("是否启用长期记忆（对话落盘与档案注入）")]
     public partial bool ChatMemoryEnabled { get; set; } = true;
 
     [ObservableProperty]

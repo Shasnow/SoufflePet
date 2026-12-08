@@ -141,7 +141,7 @@ public sealed partial class ChatSession
 
     /// <summary>
     /// 组装真正发给模型的用户消息：只有开启时间感知时附加当前时间。
-    /// 旧对话不再自动注入，需要回忆时由模型主动调用 `recall` 工具。
+    /// 旧对话不再自动注入。
     /// </summary>
     private string BuildUserRequestText(string messageText)
     {

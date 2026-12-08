@@ -5,11 +5,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
-using System.Text.Encodings.Web;
-using System.Text.Json;
-using System.Text.Json.Serialization;
-using System.Threading;
 using Serilog;
 
 namespace SoufflePet.Core.Services.Memory;
@@ -35,10 +30,9 @@ public readonly record struct MemoryTurn(
     IReadOnlyList<ChatFileDiffState>? Diffs = null);
 
 /// <summary>
-/// 长期记忆：对话落盘、用户档案与关键词检索。
+/// 长期记忆：对话落盘与用户档案。
 /// 用户级数据统一保存在 <c>~/.souffle</c> 下（不随安装目录变化）：
 /// 会话目录里的 conversation.jsonl 记录每轮问答与工具调用，memory.json 保存模型用 remember 写入的事实。
-/// 检索使用中文 2-gram + BM25，不依赖分词库与向量服务。
 /// </summary>
 public sealed partial class ChatMemory
 {
@@ -56,12 +50,6 @@ public sealed partial class ChatMemory
 
     /// <summary>档案条数上限，超出丢弃最久未更新的。</summary>
     private const int MaxProfileEntries = 30;
-
-    /// <summary>一次检索最多返回几条。</summary>
-    private const int SearchTopK = 3;
-
-    private const double Bm25K1 = 1.2;
-    private const double Bm25B = 0.75;
 
     private static readonly ILogger Logger = Log.ForContext<ChatMemory>();
 
@@ -314,14 +302,5 @@ public sealed partial class ChatMemory
 
         /// <summary>该条是否为平台消息。与 <see cref="Display" /> 相互独立：Display 只表示展示文本不同。</summary>
         public bool IsPlatformNotice { get; set; }
-
-        /// <summary>检索用的切词结果，只在内存里保留。</summary>
-        [JsonIgnore]
-        public string[] Tokens { get; set; } = [];
-
-        public void EnsureTokens()
-        {
-            if (Tokens.Length == 0) Tokens = [.. Tokenize(Text)];
-        }
     }
 }
