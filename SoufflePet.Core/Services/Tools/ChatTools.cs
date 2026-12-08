@@ -231,7 +231,7 @@ public sealed partial class ChatTools
             AIFunctionFactory.Create(
                 GetSessionHistory,
                 "get_session_history",
-                "读取指定会话的最近 / 指定日期的对话记录；会话 id 来自 list_sessions"),
+                "读取指定会话的最近 / 指定时间段的对话记录；会话 id 来自 list_sessions"),
             AIFunctionFactory.Create(
                 GetPlatformMessages,
                 "get_platform_messages",

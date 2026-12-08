@@ -36,14 +36,16 @@ public sealed partial class ChatTools
             : DescribeSessions(visible, CurrentSessionId(), day);
     }
 
-    /// <summary>读取指定会话最近若干轮 / 指定日期的用户与助手消息（含子代理会话）。</summary>
+    /// <summary>读取指定会话最近若干轮或指定时间段的用户与助手消息（含子代理会话）。</summary>
     private string GetSessionHistory(
         [Description("会话 id")]
         string sessionId,
-        [Description("最多返回多少轮对话（默认 20，上限 200；传 date 时忽略）")]
+        [Description("最多返回多少轮对话（默认 20，上限 200；传 start/end 时忽略）")]
         int maxTurns = SessionHistoryDefaultTurns,
-        [Description("只取该日期的记录，格式 yyyy-MM-dd；不传则取最近的对话")]
-        string? date = null)
+        [Description("起始时间（含，本地时间），格式 yyyy-MM-dd HH:mm，也可只写 yyyy-MM-dd；不传则不限起点")]
+        string? start = null,
+        [Description("结束时间（不含，本地时间），格式同 start；不传则不限终点")]
+        string? end = null)
     {
         var id = (sessionId ?? string.Empty).Trim();
         if (id.Length == 0)
@@ -51,7 +53,11 @@ public sealed partial class ChatTools
 
         var store = ChatSessionStore.CreateDefault();
         if (!TryLoadSessionIndex(store, out var index, out var error)) return error;
-        if (!TryParseSessionDay(date, out var day, out error)) return error;
+        if (!TryParseSessionTime(start, "起始时间 start", out var rangeStart, out error)) return error;
+        if (!TryParseSessionTime(end, "结束时间 end", out var rangeEnd, out error)) return error;
+
+        if (rangeStart is not null && rangeEnd is not null && rangeStart >= rangeEnd)
+            return "时间段无效：start 必须早于 end（end 不含在区间内）。";
 
         var record = index.Sessions
             .FirstOrDefault(item => string.Equals(item.Id, id, StringComparison.OrdinalIgnoreCase));
@@ -65,24 +71,29 @@ public sealed partial class ChatTools
             store.ProfilePath);
 
         IReadOnlyList<MemoryTurn> turns;
-        if (day is { } target)
+        string? scope;
+        if (rangeStart is not null || rangeEnd is not null)
         {
-            var (start, end) = LocalDayRange(target);
-            turns = memory.TurnsBetween(start, end, includeTools: false);
+            turns = memory.TurnsBetween(
+                rangeStart ?? DateTimeOffset.MinValue,
+                rangeEnd ?? DateTimeOffset.MaxValue,
+                includeTools: false);
+            scope = DescribeSessionRange(rangeStart, rangeEnd);
         }
         else
         {
             maxTurns = Math.Clamp(maxTurns, 1, SessionHistoryMaxTurns);
             turns = memory.RecentTurns(maxTurns, includeTools: false);
+            scope = null;
         }
 
         if (turns.Count == 0)
-            return day is { } emptyDay
-                ? $"会话「{record.Title}」（id={record.Id}）在 {FormatSessionDate(emptyDay)} 没有对话记录。"
+            return scope is { } emptyScope
+                ? $"会话「{record.Title}」（id={record.Id}）在 {emptyScope} 没有对话记录。"
                 : $"会话「{record.Title}」（id={record.Id}）还没有对话记录。";
 
-        var rangeText = day is { } readDay
-            ? $"{FormatSessionDate(readDay)} 的 {turns.Count} 条记录"
+        var rangeText = scope is { } readScope
+            ? $"{readScope} 的 {turns.Count} 条记录"
             : $"最近 {turns.Count} 条记录";
         var builder = new StringBuilder(
             $"会话「{record.Title}」（id={record.Id}，工作区={WorkspaceText(record.WorkspacePath)}，"
@@ -99,7 +110,7 @@ public sealed partial class ChatTools
 
             if (builder.Length >= SessionHistoryOutputMaxLength)
             {
-                builder.Append("\n…（记录过长，已截断；可指定 date 或减小 maxTurns）");
+                builder.Append("\n…（记录过长，已截断；可指定 start / end 或减小 maxTurns）");
                 break;
             }
         }
@@ -143,6 +154,47 @@ public sealed partial class ChatTools
         day = parsed;
         return true;
     }
+
+    /// <summary>时间段参数接受的本地时间格式：只写日期时按当天 00:00 处理。</summary>
+    private static readonly string[] SessionTimeFormats =
+    [
+        "yyyy-MM-dd",
+        "yyyy-MM-dd HH:mm",
+        "yyyy-MM-dd HH:mm:ss",
+        "yyyy-MM-ddTHH:mm",
+        "yyyy-MM-ddTHH:mm:ss",
+    ];
+
+    /// <summary>解析可选的时间段端点（本地时间）；传空表示该端不限，失败时返回可读原因。</summary>
+    internal static bool TryParseSessionTime(
+        string? value, string parameterName, out DateTimeOffset? time, out string error)
+    {
+        time = null;
+        error = string.Empty;
+        var raw = (value ?? string.Empty).Trim();
+        if (raw.Length == 0) return true;
+
+        if (!DateTime.TryParseExact(raw, SessionTimeFormats, CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var parsed))
+        {
+            error = $"{parameterName}「{raw}」格式无效，请用 yyyy-MM-dd HH:mm，也可只写 yyyy-MM-dd。";
+            return false;
+        }
+
+        // 输入没有时区信息：按本地时间解释，和历史记录展示（FormatSessionTime）保持一致
+        var local = DateTime.SpecifyKind(parsed, DateTimeKind.Unspecified);
+        time = new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local));
+        return true;
+    }
+
+    /// <summary>时间段在回执里的可读描述；两端都为空时不会走到这里。</summary>
+    private static string DescribeSessionRange(DateTimeOffset? start, DateTimeOffset? end) => (start, end) switch
+    {
+        ({ } from, { } to) => $"{FormatSessionTime(from)} 至 {FormatSessionTime(to)}",
+        ({ } from, null) => $"{FormatSessionTime(from)} 之后",
+        (null, { } to) => $"{FormatSessionTime(to)} 之前",
+        _ => "全部时间",
+    };
 
     /// <summary>会话列表：可只列某天更新过的会话；最后一条用户消息只做短预览；当前会话额外标注。</summary>
     private static string DescribeSessions(
@@ -202,14 +254,6 @@ public sealed partial class ChatTools
         time.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
 
     private static string FormatSessionDate(DateOnly date) => date.ToString("yyyy-MM-dd");
-
-    /// <summary>本地日期的起止时间，区间为 [当天 00:00, 次日 00:00)。</summary>
-    private static (DateTimeOffset Start, DateTimeOffset End) LocalDayRange(DateOnly date)
-    {
-        var localStart = date.ToDateTime(TimeOnly.MinValue);
-        var start = new DateTimeOffset(localStart, TimeZoneInfo.Local.GetUtcOffset(localStart));
-        return (start, start.AddDays(1));
-    }
 
     private static DateOnly LocalDate(DateTimeOffset time) =>
         DateOnly.FromDateTime(time.ToLocalTime().DateTime);
