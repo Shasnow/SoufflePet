@@ -42,9 +42,9 @@ public sealed partial class ChatTools
         string sessionId,
         [Description("最多返回多少轮对话（默认 20，上限 200；传 start/end 时忽略）")]
         int maxTurns = SessionHistoryDefaultTurns,
-        [Description("起始时间（含，本地时间），格式 yyyy-MM-dd HH:mm，也可只写 yyyy-MM-dd；不传则不限起点")]
+        [Description("可选，起始时间，格式 yyyy-MM-ddTHH:mm")]
         string? start = null,
-        [Description("结束时间（不含，本地时间），格式同 start；不传则不限终点")]
+        [Description("可选，结束时间")]
         string? end = null)
     {
         var id = (sessionId ?? string.Empty).Trim();
