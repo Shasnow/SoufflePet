@@ -314,7 +314,7 @@ export function Sidebar() {
             disabled={busy}
             onClick={() => void createSession()}
           >
-            <MessageSquarePlus size={17} className="h-[18px] w-[18px] flex-none" />
+            <MessageSquarePlus size={17} className="h-4.5 w-4.5 flex-none" />
             <span className="nav-label">新会话</span>
             <Plus size={14} style={{ marginLeft: 'auto' }} />
           </button>
@@ -325,7 +325,7 @@ export function Sidebar() {
             data-active={route.kind === 'extensions' ? 'true' : 'false'}
             onClick={() => openExtensions()}
           >
-            <Blocks size={17} className="h-[18px] w-[18px] flex-none" />
+            <Blocks size={17} className="h-4.5 w-4.5 flex-none" />
             <span className="nav-label">插件与扩展</span>
           </button>
           <button
@@ -334,7 +334,7 @@ export function Sidebar() {
             data-active={route.kind === 'tasks' ? 'true' : 'false'}
             onClick={() => openTasks()}
           >
-            <Clock size={17} className="h-[18px] w-[18px] flex-none" />
+            <Clock size={17} className="h-4.5 w-4.5 flex-none" />
             <span className="nav-label">自动化任务</span>
           </button>
 
@@ -349,7 +349,7 @@ export function Sidebar() {
                 className="nav-item"
                 data-active={moreActive ? 'true' : 'false'}
               >
-                <Ellipsis size={17} className="h-[18px] w-[18px] flex-none" />
+                <Ellipsis size={17} className="h-4.5 w-4.5 flex-none" />
                 <span className="nav-label">更多</span>
               </button>
             }
@@ -370,9 +370,9 @@ export function Sidebar() {
         </div>
       </div>
 
-      <div className="mt-4 flex h-[34px] flex-none items-center gap-1.5 px-2 py-1 text-[11px] uppercase tracking-[0.08em] text-text-3 data-[searching=true]:px-1.5 data-[searching=true]:normal-case data-[searching=true]:tracking-normal" data-searching={searchOpen ? 'true' : 'false'}>
+      <div className="mt-4 flex h-8.5 flex-none items-center gap-1.5 px-2 py-1 text-[11px] uppercase tracking-[0.08em] text-text-3 data-[searching=true]:px-1.5 data-[searching=true]:normal-case data-[searching=true]:tracking-normal" data-searching={searchOpen ? 'true' : 'false'}>
         {searchOpen ? (
-          <div className="flex h-[26px] min-w-0 flex-1 items-center gap-1 rounded-sm pl-2 pr-0.5">
+          <div className="flex h-6.5 min-w-0 flex-1 items-center gap-1 rounded-sm pl-2 pr-0.5">
             <Search size={13} className="flex-none text-text-3" />
             <input
               className="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] text-text-1 outline-none"
@@ -438,14 +438,14 @@ export function Sidebar() {
               const isCollapsed = !query && (collapsed[groupKey] ?? false)
               return (
                 <div className="mt-1" key={groupKey}>
-                  <div className="flex items-center gap-1.5 px-2 py-[5px] text-[12px] font-semibold text-text-2" title={group.key}>
+                  <div className="workspace-title flex items-center gap-1.5 px-2 py-1.25 text-[12px] font-semibold text-text-2" title={group.key}>
                     <button
                       type="button"
-                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-inherit"
+                      className="workspace-toggle flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-inherit"
                       aria-expanded={!isCollapsed}
                       onClick={() => toggleCollapsed(groupKey)}
                     >
-                      <span className="grid h-[13px] w-[13px] flex-none">
+                      <span className="workspace-icon grid h-3.25 w-3.25 flex-none">
                         <FolderOpen size={13} className="workspace-folder" />
                         <ChevronRight
                           size={13}
@@ -569,7 +569,7 @@ export function Sidebar() {
       </div>
 
       <div className="flex-none border-t border-line p-2">
-        <div className="account-chip flex w-full items-center gap-[9px] rounded-sm px-2 py-[7px] text-left">
+        <div className="account-chip flex w-full items-center gap-2.25 rounded-sm px-2 py-1.75 text-left">
           <span className="account-avatar">{pet.initial}</span>
           <div className="min-w-0 flex-1">
             <div className="truncate text-[12.5px] font-semibold text-text-1">{pet.name}</div>
