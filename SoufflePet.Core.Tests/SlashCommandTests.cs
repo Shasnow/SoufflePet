@@ -108,8 +108,11 @@ public sealed class SlashCommandTests : IAsyncLifetime
         Assert.Equal("compact", SlashCommandCatalog.Find("compress")!.Name);
         Assert.Null(SlashCommandCatalog.Find("nope"));
         Assert.Equal("model", SlashCommandCatalog.All[0].Name);
+        Assert.Equal("rewind", SlashCommandCatalog.Find("rollback")!.Name);
+        Assert.Equal("rewind", SlashCommandCatalog.Find("checkpoint")!.Name);
         Assert.Contains("/model [模型名称/模型ID]", SlashCommandCatalog.HelpText());
         Assert.Contains("/compact", SlashCommandCatalog.HelpText());
+        Assert.Contains("/rewind [序号/检查点ID]", SlashCommandCatalog.HelpText());
     }
 
     [Fact]
@@ -251,6 +254,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
         Assert.True(result.Success);
         Assert.Contains("/model", result.Message);
         Assert.DoesNotContain("/approval", result.Message);
+        Assert.DoesNotContain("/rewind", result.Message);
         Assert.Contains("桌面端", result.Message);
     }
 
@@ -298,6 +302,150 @@ public sealed class SlashCommandTests : IAsyncLifetime
 
         // 未定义的取值不会被静默映射成 none
         Assert.Throws<ArgumentOutOfRangeException>(() => ((SlashCommandArgumentKind)99).WireName());
+    }
+
+    [Fact]
+    public async Task RewindWithoutCheckpointsIsSkipped()
+    {
+        var session = _manager.ActiveSession!;
+
+        var result = await SlashCommands.ExecuteAsync(session, "/rewind");
+
+        Assert.False(result.Success);
+        Assert.True(result.Skipped);
+        Assert.Contains("还没有文件检查点", result.Message);
+    }
+
+    [Fact]
+    public async Task RewindWithoutArgumentListsNumberedCheckpoints()
+    {
+        var session = _manager.ActiveSession!;
+        RecordFile(session, "a.txt", "v1");
+
+        var result = await SlashCommands.ExecuteAsync(session, "/rewind");
+
+        Assert.False(result.Success);
+        Assert.True(result.Skipped);
+        Assert.Contains(" 1. ", result.Message);
+        Assert.Contains("用法：/rewind", result.Message);
+    }
+
+    [Fact]
+    public async Task RewindByOrdinalRestoresFiles()
+    {
+        var session = _manager.ActiveSession!;
+        var (file, _) = RecordFile(session, "a.txt", "v1");
+        WriteFile(file, "v2");
+
+        var result = await SlashCommands.ExecuteAsync(session, "/rewind 1");
+
+        Assert.True(result.Success);
+        Assert.Equal("rewind", result.CommandName);
+        Assert.Equal("v1", File.ReadAllText(file));
+        Assert.Contains("已回滚到第 1 个检查点", session.Snapshot.Messages.Last().Text);
+    }
+
+    [Fact]
+    public async Task RewindByOrdinalUndoesEarlierTurns()
+    {
+        var session = _manager.ActiveSession!;
+        var (file, _) = RecordFile(session, "a.txt", "v0");
+        WriteFile(file, "v1");
+        RecordTurn(session, file);
+        WriteFile(file, "v2");
+        RecordTurn(session, file);
+        WriteFile(file, "v3");
+
+        // 检查点按最新在前是 [v2 那轮, v1 那轮, v0 那轮]：编号 2 是 v1 那轮开始之前的快照
+        var result = await SlashCommands.ExecuteAsync(session, "/rewind 2");
+
+        Assert.True(result.Success);
+        Assert.Equal("v1", File.ReadAllText(file));
+    }
+
+    [Fact]
+    public async Task RewindByCheckpointIdMatchesOrdinal()
+    {
+        var session = _manager.ActiveSession!;
+        var (file, turn) = RecordFile(session, "a.txt", "v1");
+        WriteFile(file, "v2");
+
+        var result = await SlashCommands.ExecuteAsync(session, $"/rewind {turn.Id}");
+
+        Assert.True(result.Success);
+        Assert.Equal("v1", File.ReadAllText(file));
+        Assert.Contains("已回滚到第 1 个检查点", session.Snapshot.Messages.Last().Text);
+    }
+
+    [Fact]
+    public async Task RewindWithUnknownArgumentFails()
+    {
+        var session = _manager.ActiveSession!;
+        RecordFile(session, "a.txt", "v1");
+
+        var result = await SlashCommands.ExecuteAsync(session, "/rewind 99");
+
+        Assert.False(result.Success);
+        Assert.False(result.Skipped);
+        Assert.Contains("输入 /rewind 查看可用编号", result.Message);
+    }
+
+    [Fact]
+    public async Task RewindCanBeUndoneByRewindingAgain()
+    {
+        var session = _manager.ActiveSession!;
+        var (file, _) = RecordFile(session, "a.txt", "v1");
+        RecordTurn(session, file);
+        WriteFile(file, "v2");
+
+        await SlashCommands.ExecuteAsync(session, "/rewind 1");
+        Assert.Equal("v1", File.ReadAllText(file));
+
+        // 回滚本身记了一个新检查点：再回滚一次撤销它，文件回到 v2
+        var undo = await SlashCommands.ExecuteAsync(session, "/rewind 1");
+        Assert.True(undo.Success);
+        Assert.Equal("v2", File.ReadAllText(file));
+    }
+
+    [Fact]
+    public async Task RewindIsRejectedWhenCommandComesFromPlatform()
+    {
+        var session = _manager.ActiveSession!;
+        RecordFile(session, "a.txt", "v1");
+
+        var result = await SlashCommands.ExecuteAsync(session, "/rewind 1", fromPlatform: true);
+
+        Assert.False(result.Success);
+        Assert.Contains("桌面端", result.Message);
+    }
+
+    /// <summary>
+    /// 造检查点用的时间基准。刻意放在过去，命令内部回滚时记的 undo 检查点用真实的 Now，
+    /// 才能稳定排在测试造的检查点之后（否则同一个毫秒里的 id 顺序不确定）。
+    /// </summary>
+    private readonly DateTimeOffset _clockBase = DateTimeOffset.Now.AddMinutes(-10);
+    private int _clock;
+
+    /// <summary>把文件写成 <paramref name="content" />，再记录一轮它的快照。</summary>
+    private (string Path, TurnCheckpoint Turn) RecordFile(ChatSession session, string name, string content)
+    {
+        var path = Path.Combine(_root, name);
+        WriteFile(path, content);
+        return (path, RecordTurn(session, path));
+    }
+
+    /// <summary>记录某个文件的当前状态为新一轮检查点（等价于一回合编辑前拍的快照）。</summary>
+    private TurnCheckpoint RecordTurn(ChatSession session, string path)
+    {
+        var turn = new TurnCheckpoint(session.SessionDirectory, _clockBase.AddSeconds(++_clock));
+        turn.Record(path);
+        return turn;
+    }
+
+    private static void WriteFile(string path, string content)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content);
     }
 
     private sealed class FakeLlm : ILlmChatService

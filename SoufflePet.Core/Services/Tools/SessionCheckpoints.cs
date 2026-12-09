@@ -129,18 +129,53 @@ internal static class SessionCheckpoints
         return builder.ToString();
     }
 
-    /// <summary>把回滚结果转成给模型看的文本：只回报文件数量，失败时列出原因。</summary>
-    public static string FormatRestore(CheckpointRestoreResult result, string? path)
+    /// <summary>
+    /// 给斜杠命令用的人类可读列表：带从 1 开始的编号（1 = 最新），便于 <c>/rewind 2</c> 这种写法。
+    /// 与 <see cref="FormatList" /> 不同，这里不夹带文件路径，只给命令使用者挑目标。
+    /// </summary>
+    public static string FormatCommandList(IReadOnlyList<StoredCheckpoint> checkpoints, int maxCheckpoints = 20)
+    {
+        if (checkpoints.Count == 0)
+            return "当前会话还没有文件检查点：对话里改动文件后才会生成。";
+
+        var builder = new StringBuilder($"当前会话共有 {checkpoints.Count} 个文件检查点（编号 1 是最新的一轮）：");
+        var shown = Math.Min(checkpoints.Count, maxCheckpoints);
+        for (var index = 0; index < shown; index++)
+        {
+            var checkpoint = checkpoints[index];
+            builder.Append("\n  ").Append(index + 1).Append(". ")
+                .Append(checkpoint.Manifest.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"))
+                .Append(" · ").Append(checkpoint.Manifest.Files.Count).Append(" 个文件");
+        }
+
+        if (checkpoints.Count > shown)
+            builder.Append("\n  …（另有 ").Append(checkpoints.Count - shown)
+                .Append(" 个更早的检查点，编号继续递增；也可以 /rewind <检查点id>）");
+
+        builder.Append("\n用法：/rewind 1 回滚到该轮开始之前（会一并撤销更晚的改动）");
+        return builder.ToString();
+    }
+
+    /// <summary>
+    /// 把回滚结果转成给人看的文本：只回报文件数量，失败时列出原因。
+    /// <paramref name="ordinal" /> 非空时按「第 N 个检查点」表述（命令路径），否则用检查点 id（工具路径）。
+    /// </summary>
+    public static string FormatRestore(CheckpointRestoreResult result, string? path, int? ordinal = null)
     {
         if (result.CheckpointId is null) return result.SkippedReason ?? "没有可回滚的检查点。";
 
         var builder = new StringBuilder();
         if (path is { Length: > 0 })
             builder.Append("已把文件 ").Append(path).Append(" 回滚到检查点 ");
+        else if (ordinal is { } number)
+            builder.Append("已回滚到第 ").Append(number).Append(" 个检查点（");
         else
             builder.Append("已回滚到检查点 ");
-        builder.Append(result.CheckpointId)
-            .Append("（").Append(result.CreatedAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "时间未知")
+
+        if (path is { Length: > 0 } || ordinal is null)
+            builder.Append(result.CheckpointId).Append("（");
+
+        builder.Append(result.CreatedAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "时间未知")
             .Append("）之前：还原 ").Append(result.Restored.Count).Append(" 个文件，删除 ")
             .Append(result.Deleted.Count).Append(" 个文件。");
 

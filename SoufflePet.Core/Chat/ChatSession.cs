@@ -163,6 +163,12 @@ public sealed partial class ChatSession : IAsyncDisposable, ITurnContextGuard
 
     public string Id { get; }
 
+    /// <summary>
+    /// 会话落盘目录：检查点、tool-results 等会话级数据都写在这里，
+    /// 与轮次内 <c>ToolInvocationContext.SessionDirectory</c> 指向的目录一致。
+    /// </summary>
+    internal string SessionDirectory => _memory.SessionDirectory;
+
     public string Title
     {
         get

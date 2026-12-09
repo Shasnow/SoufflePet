@@ -4,6 +4,7 @@
 .workbuddy
 .verifybuild
 .vscode
+.commandcode
 obj
 bin
 tools

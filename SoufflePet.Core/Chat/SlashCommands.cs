@@ -62,8 +62,8 @@ public sealed record SlashCommandDefinition(
     /// <summary>别名（含命令本名之外的写法），没有别名时为空列表。</summary>
     public IReadOnlyList<string> AliasList => Aliases ?? [];
 
-    /// <summary>用法：无参数时是 <c>/stop</c>，有参数时是 <c>/model [模型名称/模型ID]</c>。</summary>
-    public string Usage => Argument == SlashCommandArgumentKind.None || string.IsNullOrEmpty(ArgumentLabel)
+    /// <summary>用法：没有参数占位时是 <c>/stop</c>，有参数时是 <c>/model [模型名称/模型ID]</c>。</summary>
+    public string Usage => string.IsNullOrEmpty(ArgumentLabel)
         ? ContractName
         : $"{ContractName} [{ArgumentLabel}]";
 
@@ -114,6 +114,17 @@ public static class SlashCommandCatalog
             SlashCommandArgumentKind.None,
             null,
             ["compress"]),
+        new(
+            "rewind",
+            "回滚文件到检查点之前",
+            "把工作区文件回滚到某一轮对话开始之前，撤销该轮及之后的所有文件改动；" +
+            "不带参数时列出本会话的检查点（编号 1 是最新的一轮），用 /rewind 2 或 /rewind <检查点id> 回滚。" +
+            "回滚前的状态会记成一个新检查点，因此再执行一次 /rewind 1 可以撤销本次回滚。",
+            SlashCommandArgumentKind.None,
+            "序号/检查点ID",
+            ["rollback", "checkpoint"],
+            // 回滚会静默改写用户工作区文件：只允许在桌面端执行
+            AllowFromPlatform: false),
         new(
             "help",
             "列出全部命令",
@@ -325,6 +336,8 @@ public static class SlashCommands
                 result = await StopAsync(session).ConfigureAwait(false);
             else if (command.Name == "compact")
                 result = await CompactAsync(session).ConfigureAwait(false);
+            else if (command.Name == "rewind")
+                result = Rewind(session, input.Argument);
             else if (command.Name == "help")
                 result = new SlashCommandResult(true, command.Name, SlashCommandCatalog.HelpText(fromPlatform));
             else
@@ -433,6 +446,57 @@ public static class SlashCommands
             // 无需压缩 / 用户取消：都不算失败，按提示呈现
             _ => new SlashCommandResult(false, "compact", outcome.Message, Skipped: true),
         };
+    }
+
+    /// <summary>
+    /// 手动回滚文件检查点：无参数时列出带编号的检查点；参数是序号（1 = 最新）或检查点 id。
+    /// 回滚前的状态记入一个新检查点，因此再执行一次 /rewind 可以撤销本次回滚。
+    /// </summary>
+    private static SlashCommandResult Rewind(ChatSession session, string argument)
+    {
+        // 正在跑的轮次会在回滚之后继续写文件：先让它停下，否则回滚结果会被覆盖
+        if (session.Snapshot.Generating)
+            return new SlashCommandResult(false, "rewind", "正在生成回复，先执行 /stop 再回滚文件。");
+
+        var directory = session.SessionDirectory;
+        var checkpoints = SessionCheckpoints.Load(directory);
+        if (checkpoints.Count == 0)
+            return new SlashCommandResult(false, "rewind",
+                "当前会话还没有文件检查点：对话里改动文件后才会生成。", Skipped: true);
+
+        var query = (argument ?? string.Empty).Trim();
+        if (query.Length == 0)
+            return new SlashCommandResult(false, "rewind",
+                SessionCheckpoints.FormatCommandList(checkpoints), Skipped: true);
+
+        var index = ResolveCheckpointIndex(checkpoints, query);
+        if (index < 0)
+            return new SlashCommandResult(false, "rewind",
+                $"没有「{query}」这个检查点，输入 /rewind 查看可用编号。");
+
+        // 与 restore_checkpoint 工具一致：回滚前把当前状态记进新检查点，紧接着再 /rewind 1 即可撤销
+        var undo = new TurnCheckpoint(directory, DateTimeOffset.Now);
+        var result = SessionCheckpoints.Restore(
+            directory, checkpoints[index].Id, null, path => undo.Record(path), CancellationToken.None);
+
+        return new SlashCommandResult(
+            result.CheckpointId is not null && result.Failures.Count == 0,
+            "rewind",
+            SessionCheckpoints.FormatRestore(result, null, ordinal: index + 1));
+    }
+
+    /// <summary>序号（1 = 最新）或完整 id → 检查点下标；都匹配不上返回 -1。</summary>
+    private static int ResolveCheckpointIndex(IReadOnlyList<StoredCheckpoint> checkpoints, string query)
+    {
+        if (int.TryParse(query, out var ordinal) && ordinal >= 1 && ordinal <= checkpoints.Count)
+            return ordinal - 1;
+
+        for (var index = 0; index < checkpoints.Count; index++)
+        {
+            if (string.Equals(checkpoints[index].Id, query, StringComparison.Ordinal)) return index;
+        }
+
+        return -1;
     }
 
     /// <summary>模型解析结果：成功时 <see cref="Model" /> 非空，失败时 <see cref="Error" /> 是可读原因。</summary>

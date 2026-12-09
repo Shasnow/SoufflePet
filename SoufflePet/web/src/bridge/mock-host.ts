@@ -106,6 +106,16 @@ const SLASH_COMMANDS: SlashCommandDto[] = [
     aliases: ['cancel'],
   },
   {
+    name: 'rewind',
+    usage: '/rewind [序号/检查点ID]',
+    summary: '回滚文件到检查点之前',
+    description:
+      '把工作区文件回滚到某一轮对话开始之前，撤销该轮及之后的所有文件改动；不带参数时列出带编号的检查点。',
+    argumentKind: 'none',
+    argumentLabel: '序号/检查点ID',
+    aliases: ['rollback', 'checkpoint'],
+  },
+  {
     name: 'help',
     usage: '/help',
     summary: '列出全部命令',
@@ -205,6 +215,13 @@ function executeMockCommand(
         : '已切换为 manual：工具调用前需要确认（全局默认，当前及之后新开的会话都生效）。',
       ops: [{ op: 'approval', mode }],
     }
+  }
+
+  if (command.name === 'rewind') {
+    // mock 宿主没有真实文件系统与检查点：只保证命令出现在面板，且文案与宿主一样不误导
+    return argument
+      ? { ok: false, message: `没有「${argument}」这个检查点，输入 /rewind 查看可用编号。` }
+      : { ok: false, skipped: true, message: '当前会话还没有文件检查点：对话里改动文件后才会生成。' }
   }
 
   return { ok: true, message: `${command.summary}。` }
