@@ -340,6 +340,8 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
       models: [
         { modelId: 'deepseek-chat', name: 'DeepSeek Chat', isActive: true, contextWindowTokens: 0 },
         { modelId: 'deepseek-reasoner', name: 'DeepSeek Reasoner', isActive: true, contextWindowTokens: 0 },
+        // 长标识用于验证设置页模型清单的换行显示
+        { modelId: 'deepseek-ai/DeepSeek-V3.2-Exp', isActive: false, contextWindowTokens: 0 },
       ],
     },
     {

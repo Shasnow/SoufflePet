@@ -16,6 +16,15 @@ const DESCRIPTIONS: Record<SettingsPanel, string> = {
   appearance: '强调色、预设与“跟随系统”由 OKLCH token 驱动。',
 }
 
+/** 对话模型页的模型表格需要更宽的内容区，其余面板维持原宽度。 */
+const CONTENT_WIDTH: Record<SettingsPanel, string> = {
+  persona: 'max-w-[760px]',
+  memory: 'max-w-[760px]',
+  llm: 'max-w-[1080px]',
+  models: 'max-w-[760px]',
+  appearance: 'max-w-[760px]',
+}
+
 function PanelBody({ panel }: { panel: SettingsPanel }) {
   switch (panel) {
     case 'persona':
@@ -58,7 +67,7 @@ export function SettingsPage({ panel }: { panel: SettingsPanel }) {
         ))}
       </nav>
       <div className="min-w-0 flex-1 overflow-y-auto p-6 @max-[719px]:p-4">
-        <div className="mx-auto max-w-[760px]">
+        <div className={`mx-auto ${CONTENT_WIDTH[panel]}`}>
           <div className="mb-[18px]">
             <div className="text-[20px] font-[680] tracking-[-0.01em]">{meta?.label ?? '设置'}</div>
             <div className="mt-1 text-[13px] leading-[1.6] text-text-3">{DESCRIPTIONS[panel]}</div>

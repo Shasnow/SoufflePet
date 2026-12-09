@@ -45,25 +45,27 @@ export function ModelPicker({ chat }: { chat: ChatSnapshotDto }) {
       {groups.size === 0 ? (
         <div className="sidebar-empty">还没有可用模型，先到「对话模型」里配置提供商。</div>
       ) : (
-        [...groups.entries()].map(([provider, models]) => (
-          <div key={provider}>
-            <div className="menu-label">{provider}</div>
-            {models.map((model) => (
-              <button
-                key={model.key}
-                type="button"
-                className="menu-item"
-                data-active={model.key === chat.selectedModelKey ? 'true' : 'false'}
-                onClick={() => void select(model.key)}
-              >
-                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {model.name}
-                </span>
-                {model.key === chat.selectedModelKey ? <Check size={14} className="menu-check" /> : null}
-              </button>
-            ))}
-          </div>
-        ))
+        <div className="model-picker-list">
+          {[...groups.entries()].map(([provider, models]) => (
+            <div key={provider}>
+              <div className="menu-label">{provider}</div>
+              {models.map((model) => (
+                <button
+                  key={model.key}
+                  type="button"
+                  className="menu-item"
+                  data-active={model.key === chat.selectedModelKey ? 'true' : 'false'}
+                  onClick={() => void select(model.key)}
+                >
+                  <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {model.name}
+                  </span>
+                  {model.key === chat.selectedModelKey ? <Check size={14} className="menu-check" /> : null}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
       )}
       <div className="menu-sep" />
       <button

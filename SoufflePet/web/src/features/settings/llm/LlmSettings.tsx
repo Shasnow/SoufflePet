@@ -169,6 +169,8 @@ export function LlmSettings() {
     setNewModel('')
   }
 
+  const activeCount = draft?.models.filter((model) => model.isActive).length ?? 0
+
   return (
     <div className="settings-stack">
       <SettingsError message={error} />
@@ -219,8 +221,8 @@ export function LlmSettings() {
                   setSelected(provider.name)
                 }}
               >
-                <span className="settings-list-title">{provider.name}</span>
-                <span className="settings-list-desc">{provider.baseUrl}</span>
+                <span className="settings-list-title" title={provider.name}>{provider.name}</span>
+                <span className="settings-list-desc" title={provider.baseUrl}>{provider.baseUrl}</span>
               </button>
             ))
           )}
@@ -232,7 +234,7 @@ export function LlmSettings() {
           ) : (
             <SettingsCard
               title={originalName ? `编辑「${originalName}」` : '新建提供商'}
-              desc="接口、密钥与该提供商下的模型清单；勾选的模型会出现在对话窗口。"
+              desc="接口与密钥；模型清单在下方单独管理。"
               actions={
                 originalName ? (
                   <button type="button" className="btn btn-sm btn-danger" onClick={() => setConfirmDelete(true)}>
@@ -271,23 +273,42 @@ export function LlmSettings() {
                     onChange={(event) => setDraft({ ...draft, apiKey: event.target.value })}
                   />
                 </div>
+              </div>
+            </SettingsCard>
+          )}
+        </div>
+      </div>
 
-                <div className="settings-subhead">
-                  <span>模型清单</span>
-                  <button type="button" className="btn btn-sm btn-ghost" disabled={fetching} onClick={() => void fetchModels()}>
-                    <RefreshCw size={13} /> {fetching ? '获取中…' : '获取模型'}
-                  </button>
-                </div>
-                {fetchStatus ? <div className="field-hint">{fetchStatus}</div> : null}
+      {draft ? (
+        <SettingsCard
+          title="模型清单"
+          desc={`共 ${draft.models.length} 个模型，已启用 ${activeCount} 个；勾选的模型会出现在对话窗口。`}
+          actions={
+            <button type="button" className="btn btn-sm btn-ghost" disabled={fetching} onClick={() => void fetchModels()}>
+              <RefreshCw size={13} /> {fetching ? '获取中…' : '获取模型'}
+            </button>
+          }
+        >
+          <div className="settings-form">
+            {fetchStatus ? <div className="field-hint">{fetchStatus}</div> : null}
 
-                <div className="settings-model-list flex flex-col gap-1.5 rounded-sm border border-line bg-surface-1 p-2">
-                  {draft.models.length === 0 ? (
-                    <div className="field-hint">暂无模型；可以手填模型标识，或从接口获取。</div>
-                  ) : (
-                    draft.models.map((model, index) => (
-                      <div className="settings-model-row flex min-w-0 items-center gap-2" key={`${model.modelId}-${index}`}>
+            <div className="settings-model-table">
+              <div className="settings-model-grid settings-model-head" aria-hidden="true">
+                <span />
+                <span>模型标识</span>
+                <span>显示名称</span>
+                <span>上下文窗口 (tokens)</span>
+                <span>操作</span>
+              </div>
+              <div className="settings-model-scroll">
+                {draft.models.length === 0 ? (
+                  <div className="field-hint px-3 py-4">暂无模型；可以手填模型标识，或从接口获取。</div>
+                ) : (
+                  <div className="settings-model-rows">
+                    {draft.models.map((model, index) => (
+                      <div className="settings-model-grid settings-model-row" key={`${model.modelId}-${index}`}>
                         <input
-                          className="checkbox"
+                          className="checkbox settings-model-check"
                           type="checkbox"
                           checked={model.isActive}
                           onChange={(event) => {
@@ -298,12 +319,13 @@ export function LlmSettings() {
                           }}
                           aria-label={`启用 ${model.modelId}`}
                         />
-                        <span className="settings-model-id min-w-0 flex-1 overflow-hidden text-[12.5px] text-ellipsis whitespace-nowrap text-text-1">
+                        <span className="settings-model-id min-w-0 break-all font-mono text-[12px] leading-[1.5] text-text-1">
                           {model.modelId}
                         </span>
                         <input
-                          className="input settings-model-name h-[30px] w-[160px] flex-none"
+                          className="input settings-model-name h-[30px] w-full min-w-0"
                           placeholder="显示名称（可选）"
+                          aria-label={`${model.modelId} 的显示名称`}
                           value={model.name ?? ''}
                           onChange={(event) => {
                             const models = draft.models.map((item, itemIndex) =>
@@ -313,11 +335,11 @@ export function LlmSettings() {
                           }}
                         />
                         <input
-                          className="input settings-model-context h-[30px] w-[116px] flex-none"
+                          className="input settings-model-context h-[30px] w-full min-w-0"
                           type="number"
                           min={65536}
                           step={1024}
-                          placeholder="上下文(默认)"
+                          placeholder="上下文（默认）"
                           value={model.contextWindowTokens ? String(model.contextWindowTokens) : ''}
                           onChange={(event) => {
                             const parsed = Number.parseInt(event.target.value, 10)
@@ -331,45 +353,46 @@ export function LlmSettings() {
                         />
                         <button
                           type="button"
-                          className="icon-btn"
+                          className="icon-btn settings-model-remove"
                           aria-label={`移除模型 ${model.modelId}`}
                           onClick={() => setDraft({ ...draft, models: draft.models.filter((_, itemIndex) => itemIndex !== index) })}
                         >
                           <Trash2 size={12} />
                         </button>
                       </div>
-                    ))
-                  )}
-                </div>
-
-                <div className="settings-inline">
-                  <input
-                    className="input"
-                    placeholder="手动添加模型标识，如 deepseek-chat"
-                    value={newModel}
-                    onChange={(event) => setNewModel(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        event.preventDefault()
-                        addModel()
-                      }
-                    }}
-                  />
-                  <button type="button" className="btn btn-sm" onClick={addModel}>
-                    添加
-                  </button>
-                </div>
-
-                <div className="settings-actions">
-                  <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>
-                    {busy ? '保存中…' : '保存配置'}
-                  </button>
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
-            </SettingsCard>
-          )}
-        </div>
-      </div>
+            </div>
+
+            <div className="settings-inline">
+              <input
+                className="input"
+                placeholder="手动添加模型标识，如 deepseek-chat"
+                value={newModel}
+                onChange={(event) => setNewModel(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    addModel()
+                  }
+                }}
+              />
+              <button type="button" className="btn btn-sm" onClick={addModel}>
+                添加
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="field-hint">保存后立即生效</span>
+              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>
+                {busy ? '保存中…' : '保存配置'}
+              </button>
+            </div>
+          </div>
+        </SettingsCard>
+      ) : null}
 
       <Dialog
         open={confirmDelete}

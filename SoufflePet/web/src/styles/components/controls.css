@@ -107,6 +107,13 @@
     min-width: 300px;
   }
 
+  /* 模型很多时只让列表滚动：弹层被限制在可视区域内，底部「管理模型」保持可见 */
+  .model-picker-list {
+    max-height: min(52vh, calc(var(--radix-popover-content-available-height, 100vh) - 84px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
   .menu-list {
     display: flex;
     flex-direction: column;
