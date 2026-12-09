@@ -45,6 +45,16 @@ describe('DiffCard', () => {
     expect(container.querySelector('.diff-hunk-head')?.textContent).toContain('@@ -1,3 +1,4 @@')
   })
 
+  it('长行自动换行，不再横向滚动', () => {
+    const { container } = render(<DiffCard diff={diff} />)
+    fireEvent.click(container.querySelector('.diff-head-button')!)
+
+    const line = container.querySelector('.diff-line') as HTMLElement
+    expect(line.className).toContain('whitespace-pre-wrap')
+    expect(line.className).toContain('wrap-anywhere')
+    expect(line.className).not.toContain('[&>code]:min-w-max')
+  })
+
   it('没有 hunk 的截断卡片直接提示，不渲染行', () => {
     const { container } = render(
       <DiffCard diff={{ path: 'big.txt', added: 0, removed: 0, truncated: true, hunks: [] }} />,

@@ -69,7 +69,7 @@ export function DiffCard({ diff }: { diff: FileDiffDto }) {
               </div>
               {hunk.lines.map((line, lineIndex) => (
                 <div
-                  className={`diff-line diff-${line.kind} flex items-baseline whitespace-pre [&>code]:min-w-max [&>code]:flex-1 [&>code]:pr-[9px] ${
+                  className={`diff-line diff-${line.kind} flex items-baseline whitespace-pre-wrap wrap-anywhere [&>code]:min-w-0 [&>code]:flex-1 [&>code]:pr-[9px] ${
                     line.kind === 'add' ? 'bg-success-soft' : line.kind === 'del' ? 'bg-danger-soft' : ''
                   }`}
                   key={lineIndex}
