@@ -211,7 +211,9 @@ public sealed partial class LlmChatService(
         var options = new OpenAIClientOptions
         {
             Endpoint = new Uri(endpoint),
-            NetworkTimeout = TimeSpan.FromMinutes(10)
+            NetworkTimeout = TimeSpan.FromMinutes(10),
+            // 请求头里带上桌宠标识，便于服务端区分调用方（不影响消息体与提示词缓存）
+            UserAgentApplicationId = OpenAiEndpoint.ApplicationId
         };
         var openAiClient = new ChatClient(
             model.ModelId,
@@ -248,7 +250,8 @@ public sealed partial class LlmChatService(
         {
             Endpoint = new Uri(endpoint),
             // 流式回复可能持续很久，放宽默认的 100 秒网络超时
-            NetworkTimeout = TimeSpan.FromMinutes(10)
+            NetworkTimeout = TimeSpan.FromMinutes(10),
+            UserAgentApplicationId = OpenAiEndpoint.ApplicationId
         };
         var openAiClient = new ChatClient(
             model.ModelId,

@@ -39,7 +39,8 @@ public sealed class LlmModelCatalog : ILlmModelCatalog
         var options = new OpenAIClientOptions
         {
             Endpoint = uri,
-            NetworkTimeout = TimeSpan.FromSeconds(30)
+            NetworkTimeout = TimeSpan.FromSeconds(30),
+            UserAgentApplicationId = OpenAiEndpoint.ApplicationId
         };
 
         var client = new OpenAIModelClient(new System.ClientModel.ApiKeyCredential(OpenAiEndpoint.ApiKey(apiKey)), options);
