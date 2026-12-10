@@ -171,7 +171,7 @@ jobs:
           ## 下载说明
 
           - **win-x64-self-contained**：自包含版本，已内置 .NET 10 运行时，解压后直接运行 `SoufflePet.exe`。
-          - **win-x64-framework-dependent**：依赖运行时版本，需先安装 .NET 10 运行时（https://dotnet.microsoft.com/download/dotnet/10.0）。
+          - **win-x64-framework-dependent**：依赖运行时版本，需先安装 [.NET 10 运行时](https://dotnet.microsoft.com/download/dotnet/10.0)
 
           两个主程序压缩包都已包含内置插件（`plugins/` 目录），无需单独安装。
 
