@@ -104,7 +104,7 @@
 ### 3.1 用户对话
 
 1. React `chat.send` → `WebBridgeServer` → `ChatRpc` → `ChatSessionManager`。
-2. `ChatSession` 串行生成一轮：拼装系统提示词（人设、技能、平台、记忆、`AGENTS.md`）→ `LlmChatService`。
+2. `ChatSession` 串行生成一轮：拼装系统提示词（人设、技能、平台、记忆、`AGENTS.md` / `SOUFFLE.md`）→ `LlmChatService`。
 3. `LlmChatService` 流式请求 LLM，合并本地工具、插件工具与 MCP 工具并执行工具循环。
 4. 正文经插件 `ResponsePipeline` 后处理，写入 `conversation.jsonl` 与 `state.json`。
 5. 通过 `ChatOp` 事件 → `ChatRpc` → 页面更新气泡；大载荷走 `LocalFileServer` 的 `/state` token。

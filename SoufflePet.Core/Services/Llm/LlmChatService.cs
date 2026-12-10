@@ -124,6 +124,9 @@ public sealed partial class LlmChatService(
     /// <summary>工作目录下的项目说明文件名：每轮对话完整注入系统提示词。</summary>
     private const string AgentsFileName = "AGENTS.md";
 
+    /// <summary>工作目录下的项目记忆文件名：每轮对话完整注入系统提示词。</summary>
+    private const string SouffleFileName = "SOUFFLE.md";
+
     public async IAsyncEnumerable<LlmStreamEvent> StreamAsync(
         ChatModelConfig model,
         IReadOnlyList<ChatMessage> history,
@@ -169,7 +172,7 @@ public sealed partial class LlmChatService(
     /// <summary>
     /// 拼装系统提示词。缓存友好：系统提示词处在整个请求的最前面，任何一处变化都会让服务端的
     /// 前缀缓存从变化处起全部失效。因此各块按「变化频率从低到高」排列——
-    /// 人设 → 工作区（AGENTS.md）→ 技能清单 → 子代理 → 消息平台 → 记忆系统；
+    /// 人设 → 工作区（AGENTS.md / SOUFFLE.md）→ 技能清单 → 子代理 → 消息平台 → 记忆系统；
     /// 随每轮提问变化的「当前时间」不写进系统提示词，改由 ChatSession 追加到本轮用户消息末尾
     /// 并随消息进入历史，让「系统提示词 + 历史对话」这段前缀逐字节稳定，后续提问可以持续命中缓存。
     /// 调整顺序前请先读这段注释。
@@ -180,7 +183,7 @@ public sealed partial class LlmChatService(
         systemPrompt.AppendLine("## 人设\n");
         systemPrompt.AppendLine(settings.ChatSystemPrompt);
 
-        // 工作区信息：工作目录下的 AGENTS.md：每次对话重新读取完整内容，改动后下一轮立即生效
+        // 工作区信息：工作目录下的 AGENTS.md 与 SOUFFLE.md：每次对话重新读取完整内容，改动后下一轮立即生效
         BuildWorkspaceBlock(systemPrompt);
         // 技能清单：每轮注入已启用技能的 frontmatter（名称+描述），正文由模型按需调用 read_skill 读取
         skills.BuildCatalog(systemPrompt);
@@ -258,7 +261,7 @@ public sealed partial class LlmChatService(
         //
         // 缓存友好：系统提示词处在整个请求的最前面，任何一处变化都会让服务端的前缀缓存
         // 从变化处起全部失效。因此各块按「变化频率从低到高」排列——
-        // 人设 → 工作区（AGENTS.md）→ 技能清单 → 消息平台 → 记忆系统；
+        // 人设 → 工作区（AGENTS.md / SOUFFLE.md）→ 技能清单 → 消息平台 → 记忆系统；
         // 随每轮提问变化的「当前时间」不写进系统提示词，改由 ChatSession
         // 追加到本轮用户消息末尾并随消息进入历史，让「系统提示词 + 历史对话」这段前缀
         // 逐字节稳定，后续提问可以持续命中缓存。调整顺序前请先读这段注释。

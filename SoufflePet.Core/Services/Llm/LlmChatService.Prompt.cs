@@ -70,33 +70,45 @@ public sealed partial class LlmChatService
     }
 
     /// <summary>
-    /// 把工作目录下 AGENTS.md 的完整内容包成系统提示块追加到 builder；不缓存，每次对话重新读盘，
-    /// 文件不存在、内容为空或读取失败时只输出工作区路径（失败只记日志，不影响本次对话）。
+    /// 把工作目录下 AGENTS.md 与 SOUFFLE.md 的完整内容包成系统提示块追加到 builder；不缓存，每次对话重新读盘，
+    /// 文件不存在、内容为空或读取失败时跳过（失败只记日志，不影响本次对话）。
     /// </summary>
-    private static void BuildWorkspaceBlock(StringBuilder builder)
+    internal static void BuildWorkspaceBlock(StringBuilder builder)
     {
         // 按当前会话的逻辑工作目录读取，不依赖进程 cwd：进程 cwd 可能已被另一个会话占用
         var current = WorkspaceContext.Current;
-        var path = Path.Combine(current, AgentsFileName);
         builder.AppendLine();
         builder.AppendLine("## 工作区");
         builder.AppendLine();
         builder.AppendLine($"当前工作区：'{current}'");
+
+        AppendWorkspaceFile(builder, current, AgentsFileName,
+            $"以下是工作区内 {AgentsFileName} 的内容，是本项目的约定与补充说明：");
+        AppendWorkspaceFile(builder, current, SouffleFileName,
+            $"以下是工作区内 {SouffleFileName} 的内容，是本项目的长期记忆与补充上下文：");
+    }
+
+    /// <summary>读取工作区内的单个说明文件并追加；不存在、为空或读取失败时不输出任何内容。</summary>
+    private static void AppendWorkspaceFile(
+        StringBuilder builder, string workspace, string fileName, string description)
+    {
+        var path = Path.Combine(workspace, fileName);
         try
         {
             if (!File.Exists(path)) return;
 
             var content = File.ReadAllText(path);
-            if (content.Trim().Length != 0)
-            {
-                builder.AppendLine($"以下是工作区内 {AgentsFileName} 的内容，是本项目的约定与补充说明：");
-                builder.AppendLine();
-                builder.AppendLine(content.TrimEnd());
-            }
+            if (content.Trim().Length == 0) return;
+
+            builder.AppendLine();
+            builder.AppendLine(description);
+            builder.AppendLine();
+            builder.AppendLine(content.TrimEnd());
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+            or NotSupportedException or ArgumentException)
         {
-            Logger.Warning(ex, "read {File} {Path} failed", AgentsFileName, path);
+            Logger.Warning(ex, "read {File} {Path} failed", fileName, path);
         }
     }
 
