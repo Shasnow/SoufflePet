@@ -26,9 +26,16 @@ public sealed class SessionState
     /// <summary>上次响应报告的实际输入 token；null 表示没有可用数据。</summary>
     public int? ContextInputTokens { get; set; }
 
+    /// <summary>
+    /// 当前摘要覆盖了多少个用户轮次（从会话开头数起）；null 表示未知（旧版本摘要），
+    /// 回滚时按未知处理、清除摘要。用于判断回滚后摘要前缀是否仍然完整。
+    /// </summary>
+    public int? SummaryCoveredTurns { get; set; }
+
     public bool IsEmpty => ParentSessionId is null
                            && WindowTurns is null
-                           && ContextInputTokens is null;
+                           && ContextInputTokens is null
+                           && SummaryCoveredTurns is null;
 }
 
 /// <summary>

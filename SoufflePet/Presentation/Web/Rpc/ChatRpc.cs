@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -279,6 +280,41 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
                     var session = await ResolveSessionAsync(parameters, cancellationToken).ConfigureAwait(false);
                     await session.StopAsync().ConfigureAwait(false);
                     return null;
+                }
+                case "chat.command.arguments":
+                {
+                    var session = await ResolveSessionAsync(parameters, cancellationToken).ConfigureAwait(false);
+                    var command = (GetString(parameters, "command") ?? string.Empty).Trim().TrimStart('/');
+                    return new SlashArgumentListDto(ResolveCommandArguments(session, command));
+                }
+                case "chat.rollback":
+                {
+                    var session = await ResolveSessionAsync(parameters, cancellationToken).ConfigureAwait(false);
+                    DateTimeOffset? turnTime = null;
+                    if (GetString(parameters, "turnTime") is { Length: > 0 } raw
+                        && DateTimeOffset.TryParse(raw, CultureInfo.InvariantCulture,
+                            DateTimeStyles.RoundtripKind, out var parsed))
+                        turnTime = parsed;
+
+                    var result = await session.RollbackToCheckpointAsync(
+                        GetString(parameters, "checkpointId"),
+                        turnTime,
+                        cancellationToken).ConfigureAwait(false);
+
+                    if (result.Status == SessionRollbackStatus.Conflict)
+                        throw new BridgeRpcException("conflict", result.Message);
+                    if (result.Status == SessionRollbackStatus.NotFound)
+                        throw new BridgeRpcException("not_found", result.Message);
+
+                    return new SessionRollbackDto(
+                        result.Draft ?? string.Empty,
+                        result.RemovedMessages,
+                        result.RemovedTurns,
+                        result.RestoredFiles,
+                        result.DeletedFiles,
+                        result.NoFileChanges,
+                        result.Failures ?? [],
+                        result.Message);
                 }
                 case "chat.draft":
                 {
@@ -736,6 +772,21 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
 
     private IReadOnlyList<object> MapOps(IReadOnlyList<ChatOp> ops) => [.. ops.Select(MapOp)];
 
+    /// <summary>
+    /// 命令参数候选的统一入口：参数列表由宿主按命令名决定，界面不为某条命令写特例。
+    /// 目前只有 `/rollback` 需要动态候选（检查点）；其他命令的候选由界面本地生成。
+    /// </summary>
+    private static IReadOnlyList<SlashArgumentDto> ResolveCommandArguments(ChatSession session, string command) =>
+        command.ToLowerInvariant() switch
+        {
+            "rollback" or "rewind" or "checkpoint" =>
+            [
+                .. session.ListRollbackCheckpoints().Select(item =>
+                    new SlashArgumentDto(item.Id, item.Label, item.Detail)),
+            ],
+            _ => [],
+        };
+
     private object MapOp(ChatOp op) => op switch
     {
         ChatOpMessageAdd add => new { op = "msg:add", msg = MapMessage(add.Msg) },
@@ -768,6 +819,14 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         ChatOpAsk ask => new { op = "ask", ask = MapAsk(ask.Ask) },
         ChatOpUsage usage => new { op = "usage", usage = MapUsage(usage.Usage) },
         ChatOpContextUsage context => new { op = "context", contextUsage = MapContextUsage(context.ContextUsage) },
+        ChatOpSessionReset reset => new
+        {
+            op = "session:reset",
+            draft = reset.Draft,
+            messages = reset.Messages.Select(MapMessage).ToList(),
+            usage = MapUsage(reset.Usage),
+            contextUsage = MapContextUsage(reset.ContextUsage),
+        },
         _ => new { op = "noop" },
     };
 

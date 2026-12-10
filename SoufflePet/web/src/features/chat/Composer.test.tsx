@@ -42,6 +42,15 @@ const SLASH_CATALOG: SlashCommandDto[] = [
     argumentLabel: 'manual/full',
     aliases: ['approve'],
   },
+  {
+    name: 'rollback',
+    usage: '/rollback [序号/检查点ID]',
+    summary: '回滚对话与文件到某一轮之前',
+    description: '把对话与工作区文件一起回滚到某一轮提问之前。',
+    argumentKind: 'text',
+    argumentLabel: '序号/检查点ID',
+    aliases: ['rewind'],
+  },
 ]
 
 const SLASH_SKILLS = [
@@ -272,6 +281,55 @@ describe('Composer', () => {
       await loadSlashCommands()
     })
 
+    it('自由文本参数的命令只补全到参数阶段，并在面板列出参数候选', async () => {
+      vi.mocked(invoke).mockImplementation(async (method: string) => {
+        if (method === 'chat.command.list') return { commands: SLASH_CATALOG }
+        if (method === 'chat.command.arguments') {
+          return {
+            suggestions: [
+              { value: 'cp-2', label: '1. 2026-12-10 10:00:00', detail: '2 个文件' },
+              { value: 'cp-1', label: '2. 2026-12-10 09:00:00', detail: '0 个文件' },
+            ],
+          }
+        }
+        if (method === 'chat.command.execute') return { ok: true, command: 'rollback', message: '已回滚。' }
+        return null
+      })
+
+      render(<Harness />)
+      const input = screen.getByLabelText('输入消息') as HTMLTextAreaElement
+
+      fireEvent.change(input, { target: { value: '/rollback' } })
+      await waitFor(() => {
+        expect(document.querySelector('.slash-usage')?.textContent).toBe('/rollback [序号/检查点ID]')
+      })
+
+      fireEvent.keyDown(input, { key: 'Tab', code: 'Tab' })
+
+      await waitFor(() => {
+        expect(useChatStore.getState().bySession.s1.draft).toBe('/rollback ')
+      })
+      // 补全后无需执行一次无参命令：参数候选已由宿主列表给出
+      await waitFor(() =>
+        expect(invoke).toHaveBeenCalledWith('chat.command.arguments', {
+          sessionId: 's1',
+          command: 'rollback',
+        }),
+      )
+      expect(await screen.findByText(/1\. 2026-12-10 10:00:00/)).toBeInTheDocument()
+      expect(invoke).not.toHaveBeenCalledWith('chat.command.execute', expect.anything(), expect.anything())
+
+      // 参数阶段回车执行当前内容，而不是再确认一次候选
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
+      await waitFor(() => {
+        expect(invoke).toHaveBeenCalledWith(
+          'chat.command.execute',
+          { sessionId: 's1', text: '/rollback' },
+          0,
+        )
+      })
+    })
+
     it('输入斜杠立即唤起命令与技能面板，并给出用法预览', async () => {
       render(<Harness />)
       const input = screen.getByLabelText('输入消息') as HTMLTextAreaElement
@@ -302,8 +360,8 @@ describe('Composer', () => {
       const titles = Array.from(document.querySelectorAll('.slash-group-title')).map((node) => node.textContent)
       expect(titles).toEqual(['命令', '技能'])
 
-      // 命令 3 项：按 3 次方向键跨过分组标题，落到第一个技能上
-      for (let step = 0; step < 3; step += 1) {
+      // 命令候选各按一次方向键跨过分组标题，落到第一个技能上
+      for (let step = 0; step < SLASH_CATALOG.length; step += 1) {
         fireEvent.keyDown(input, { key: 'ArrowDown', code: 'ArrowDown' })
       }
       const active = input.getAttribute('aria-activedescendant')

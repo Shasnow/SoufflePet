@@ -92,6 +92,19 @@ export function reduceChatOps(session: ChatSnapshotDto, ops: ChatOp[]): ChatSnap
         next = { ...next, contextUsage: op.contextUsage }
         break
       }
+      case 'session:reset': {
+        // 回滚后宿主整段替换状态：不再逐条增删，直接覆盖并清空本地分页状态
+        next = {
+          ...next,
+          messages: op.messages,
+          draft: op.draft,
+          usage: op.usage,
+          contextUsage: op.contextUsage,
+          generating: false,
+          hasMoreMessages: false,
+        }
+        break
+      }
       default: {
         const exhaustive: never = op
         void exhaustive

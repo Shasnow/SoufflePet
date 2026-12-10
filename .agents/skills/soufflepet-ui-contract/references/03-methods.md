@@ -36,6 +36,8 @@
 | --- | --- | --- |
 | `chat.send` | `{sessionId?,text,attachmentIds?:string[]}` | `null`；事件 `chat.ops` |
 | `chat.stop` | `{sessionId?}` | `null` |
+| `chat.rollback` | `{sessionId?,checkpointId?,turnTime?}` | `SessionRollbackDto`：`{draft,removedMessages,removedTurns,restoredFiles,deletedFiles,noFileChanges,failures,message}`；按 `turnTime`（用户消息气泡菜单，ISO 8601）或 `checkpointId` 回滚，删对话与还原文件一起执行，回滚后的状态通过 `chat.ops` 的 `session:reset` 整体下发。回滚无法撤销。生成/压缩/排队中返回 `conflict`，找不到目标轮次返回 `not_found` |
+| `chat.command.arguments` | `{sessionId?,command}` | `{suggestions:{value,label,detail,selected?}[]}`；参数阶段由宿主按命令名统一给出的候选（`/rollback` 为可回滚检查点，最近在前、最多 20 条），命令目录里任何 `argumentKind:'text'` 的命令都走这条链路，界面不写命令特例 |
 | `chat.draft` | `{sessionId?,text}` | `null`（100 ms 防抖） |
 | `chat.mention.search` | `{sessionId?,query}` | `{entries:{name,path,isDirectory}[]}`；`query` 形如 `tools/re` 先进入 `tools` 再按 `re` 过滤，文件夹优先、最多 50 条，`path` 相对工作区 |
 | `chat.attach.pick` | `{sessionId?}` | `{attachments:AttachmentDto[]}` |
@@ -45,7 +47,7 @@
 | `chat.attach.finish` | `{sessionId?,uploads:string[]}` | `{attachments:AttachmentDto[],added:number}`；宿主落盘到 `~/.souffle/attachments/<sessionId>` 后按普通附件登记 |
 | `chat.attach.remove` | `{sessionId?,id}` | `{attachments:AttachmentDto[]}` |
 | `chat.model.select` | `{sessionId?,key}` | `null` |
-| `chat.command.list` | `{}` | `{commands:SlashCommandDto[]}`；命令目录（`{name,usage,summary,description,argumentKind:'none'\|'model'\|'approval',argumentLabel?,aliases:string[]}`），命令定义由 Core 的 `SlashCommandCatalog` 提供 |
+| `chat.command.list` | `{}` | `{commands:SlashCommandDto[]}`；命令目录（`{name,usage,summary,description,argumentKind:'none'\|'model'\|'approval'\|'text',argumentLabel?,aliases:string[]}`）。`text` 表示可选自由文本参数：界面选中该命令只补全到「/命令 」而不立即执行；命令定义由 Core 的 `SlashCommandCatalog` 提供 |
 | `chat.skill.list` | `{sessionId?}` | `{skills:SlashSkillDto[]}`；目标会话工作区里**已启用**的技能（`{name,description}`），按 `WorkspaceContext` 扫描，供斜杠面板的「技能」分组使用 |
 | `chat.command.execute` | `{sessionId?,text}` | `SlashCommandResultDto`：`{ok,command,message,modelKey?,skipped?}`；`ok` 为 false 时 `message` 是可展示的原因；`skipped` 表示命令没做任何改动但也不是错误（列出模型、无需压缩、用户取消），界面按提示呈现而不是报错。命令结果会写进会话的通知气泡。**调用一律不设超时**（`/compact` 可能要跑几分钟）。**宿主不碰草稿**：界面在**提交命令的那一刻**就把输入框清空并同步 `chat.draft`（面板选中的候选与输入框草稿并不相等，例如草稿 `/hel` → 执行 `/help`，必须两端一致清空）；命令失败时界面若发现输入框还是空的就把命令文本填回去，方便改一下重试。长命令期间宿主不再清空草稿，用户输入的新内容不会被冲掉；从消息操作菜单 / 工具栏按钮执行（草稿是别的文字）时界面不清输入框 |
 | `chat.approval.mode` | `{sessionId?,mode:'manual'|'full'}` | `null` |
@@ -69,7 +71,7 @@
 - 执行：已知命令走 `chat.command.execute`（不进模型上下文，结果以通知气泡 + toast 呈现）。通知气泡只进会话内存、**不落盘**：页面刷新后仍在，会话关闭 / 空闲卸载或应用重启后不再出现。未知的 `/xxx` 仍然作为普通文本经 `chat.send` 发给模型。
 - 副作用：`/model` 在切换当前会话模型的同时把 `ChatModelKey` 记为默认模型（新会话沿用）；`/approval` 写入全局 `ToolApproval`（不是会话局部状态），切换后当前及之后新开的会话都生效。
 - 平台入口：插件上报的 `PlatformIncomingMessage.Content` 是**纯正文**（不含「[会话 id] 发送者：」这类前缀，也不含「@你」「引用消息」这类装饰——「@ 了你」与「引用」分别用 `MentionsSelf` / `Quote` 表达，宿主拼进 `<platform_message>` 的属性与通知气泡的展示行），所以正文以 `/` 开头的已知命令会走平台命令分支，不再转给模型。是否允许该发送者执行由平台插件决定（`IMessagePlatform.AllowsPlatformCommands(senderId)`，接口默认返回 false），管理员名单属于**插件自己的配置**，不在 `SoufflePet.json` 里；`/approval` 属于整机安全策略，平台侧一律拒绝；执行结果通过 `send_platform_message` 同款通道回执到原会话，被拒绝时也会在「平台消息」会话里留下通知气泡。
-- 现有命令：`/model [模型名称/模型ID]`（支持模型名称、模型标识、`提供商/标识`、列表序号与模糊匹配，执行后立即作用于该会话后续对话）、`/approval [manual|full]`（仅桌面端）、`/stop`、`/compact`（把较早历史压缩成摘要、按窗口预算保留最近原文；接近上下文窗口触发线时也会自动触发，可用 `/stop` 中断）、`/rewind [序号/检查点ID]`（把工作区文件回滚到某一轮之前，`argumentKind` 仍为 `none`：无参数列编号、参数按序号或 id 解析，仅桌面端）、`/help`。新增命令只需在 `SoufflePet.Core/Chat/SlashCommands.cs` 的目录里追加一条定义与执行分支，界面与平台入口自动跟上；平台可用性由定义的 `AllowFromPlatform` 控制。
+- 现有命令：`/model [模型名称/模型ID]`（支持模型名称、模型标识、`提供商/标识`、列表序号与模糊匹配，执行后立即作用于该会话后续对话）、`/approval [manual|full]`（仅桌面端）、`/stop`、`/compact`（把较早历史压缩成摘要、按窗口预算保留最近原文；接近上下文窗口触发线时也会自动触发，可用 `/stop` 中断）、`/rollback [序号/检查点ID]`（`argumentKind: 'text'`：Tab/回车先把命令补全为 `/rollback `，参数面板立即通过 `chat.command.arguments` 列出可回滚检查点；选中候选项只补全、再回车才执行，留空回车列出检查点。任何 `text` 命令都复用同一套宿主候选链路。把对话与文件一起回滚到某一轮提问之前，`rewind` / `checkpoint` 为别名，仅桌面端）、`/help`。新增命令只需在 `SoufflePet.Core/Chat/SlashCommands.cs` 的目录里追加一条定义与执行分支，界面与平台入口自动跟上；平台可用性由定义的 `AllowFromPlatform` 控制。
 
 #### 窗口
 

@@ -72,6 +72,56 @@ public sealed class ChatMemoryTests : IDisposable
     }
 
     [Fact]
+    public void RestoresContextWindowAndUsage()
+    {
+        var settings = new SouffleSettings { ChatMemoryEnabled = true };
+        var memory = new ChatMemory(settings, _root);
+        memory.SaveWindowTurns(5);
+        memory.SaveContextInputTokens(2048);
+
+        memory.RestoreContextWindow(3, 999);
+
+        Assert.Equal(3, memory.WindowTurns);
+        Assert.Equal(999, memory.ContextInputTokens);
+
+        var reloaded = new ChatMemory(settings, _root);
+        Assert.Equal(3, reloaded.WindowTurns);
+        Assert.Equal(999, reloaded.ContextInputTokens);
+
+        reloaded.RestoreContextWindow(0, null);
+        var cleared = new ChatMemory(settings, _root);
+        Assert.Equal(0, cleared.WindowTurns);
+        Assert.Null(cleared.ContextInputTokens);
+    }
+
+    [Fact]
+    public void SummaryCoverageSurvivesRollbackOnlyWhenPrefixRemains()
+    {
+        var settings = new SouffleSettings { ChatMemoryEnabled = true };
+        var memory = new ChatMemory(settings, _root);
+        memory.SaveSummary("要点");
+        memory.SaveSummaryCoverage(2);
+
+        // 摘要覆盖前 2 轮：回滚后仍剩 2 轮及以上时前缀完整，可以保留
+        Assert.True(memory.SummarySurvivesRollback(2));
+        Assert.True(memory.SummarySurvivesRollback(3));
+        Assert.False(memory.SummarySurvivesRollback(1));
+
+        var reloaded = new ChatMemory(settings, _root);
+        Assert.Equal(2, reloaded.SummaryCoveredTurns);
+        Assert.True(reloaded.SummarySurvivesRollback(2));
+
+        // 覆盖范围未知（旧版本摘要）时保守地不可保留，回滚会清除
+        reloaded.SaveSummaryCoverage(null);
+        Assert.False(reloaded.SummarySurvivesRollback(5));
+
+        reloaded.SaveSummaryCoverage(2);
+        reloaded.ClearSummary();
+        Assert.Null(reloaded.SummaryCoveredTurns);
+        Assert.False(new ChatMemory(settings, _root).SummarySurvivesRollback(5));
+    }
+
+    [Fact]
     public void RemembersAndForgetsProfileEntries()
     {
         var settings = new SouffleSettings { ChatMemoryEnabled = true };

@@ -363,7 +363,7 @@ public sealed partial class ChatSession
     }
 
     /// <summary>当前正在执行工具的会话 id；工具在子会话里运行，据此把子代理挂到正确的父会话下。</summary>
-    public static string? CurrentTurnId => CurrentTurn.Value?.Id;
+    public static string? CurrentSessionId => CurrentTurn.Value?.Id;
 
     /// <summary>最近一条有正文的助手消息，供子代理等待结束后回传结论。</summary>
     public string? LastAssistantText

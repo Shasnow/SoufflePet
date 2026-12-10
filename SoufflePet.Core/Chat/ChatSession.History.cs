@@ -339,6 +339,9 @@ public sealed partial class ChatSession
     {
         List<ChatMessage> all;
         List<ChatMessage> tail;
+        int discardedUserTurns;
+        int? previousCoverage;
+        bool hadSummary;
         lock (_gate)
         {
             // 摘要输入是完整历史（含要保留的部分），这样摘要能看到全貌；tail 只用于替换后的历史
@@ -347,6 +350,10 @@ public sealed partial class ChatSession
             if (keepFrom <= 0) return new CompactionOutcome(CompactionStatus.NothingToCompact, "当前上下文都落在保留预算内，无需压缩。");
 
             tail = all.Skip(keepFrom).ToList();
+            // 被摘要吞掉的用户消息数：旧摘要挂在首条用户消息上，它本身就代表之前已覆盖的前缀
+            discardedUserTurns = all.Take(keepFrom).Count(message => message.Role == ChatRole.User);
+            previousCoverage = _memory.SummaryCoveredTurns;
+            hadSummary = _memory.Summary is not null;
         }
 
         // 失败也要留下一条可见的结果气泡（否则「正在压缩…」会一直挂在界面上），
@@ -412,6 +419,10 @@ public sealed partial class ChatSession
 
         // 落盘只存正文（summary.md 是纯 Markdown，给人看的），标记由 ChatMemory 读写时补
         _memory.SaveSummary(summary);
+        // 记录摘要覆盖的轮次：旧摘要没有覆盖信息时保持未知，回滚会保守清除
+        _memory.SaveSummaryCoverage(previousCoverage is null && hadSummary
+            ? null
+            : (previousCoverage ?? 0) + discardedUserTurns);
         _memory.SaveWindowTurns(keptTurns);
         RaiseSummary();
 
@@ -654,7 +665,7 @@ public sealed partial class ChatSession
         {
             lock (_gate)
             {
-                return _generating || _processingPending || _pendingTurns.Count > 0
+                return _generating || _processingPending || _rollingBack || _pendingTurns.Count > 0
                     || _turnTask is { IsCompleted: false } || _pendingTask is { IsCompleted: false };
             }
         }

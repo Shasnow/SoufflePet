@@ -8,14 +8,14 @@ using Serilog;
 namespace SoufflePet.Core.Services.Tools;
 
 /// <summary>
-/// 会话目录下 <c>checkpoints/</c> 的读取、裁剪与回滚。检查点只记录内置文件工具的改动，
-/// 每个检查点对应一轮有文件改动的对话；回滚目标是「该轮开始之前」。
+/// 会话目录下 <c>checkpoints/</c> 的读取、裁剪与回滚。每个用户轮次开始都会创建一个检查点
+/// （记录轮次边界与懒记录的文件快照）；回滚目标统一是「该轮提问之前」，对话与文件一起还原。
 /// </summary>
 internal static class SessionCheckpoints
 {
     private static readonly ILogger Logger = Log.ForContext(typeof(SessionCheckpoints));
 
-    /// <summary>每个会话保留的检查点数；没有文件改动的轮次不会产生检查点。</summary>
+    /// <summary>每个会话保留的检查点数。</summary>
     public const int MaxRetained = 50;
 
     /// <summary>检查点目录名（相对会话目录）。</summary>
@@ -55,16 +55,23 @@ internal static class SessionCheckpoints
         return [.. result.OrderByDescending(checkpoint => checkpoint.Id, StringComparer.Ordinal)];
     }
 
+    /// <summary>按用户消息时间找到对应的轮次检查点；旧会话或已经被裁剪时返回 null。</summary>
+    public static StoredCheckpoint? FindByTurnTime(string sessionDirectory, DateTimeOffset turnTime) =>
+        Load(sessionDirectory).FirstOrDefault(checkpoint =>
+            checkpoint.Manifest.TurnTime == turnTime);
+
+    /// <summary>可回滚的检查点（带轮次时间），按时间倒序；旧版本生成、缺少 TurnTime 的检查点不列入。</summary>
+    public static IReadOnlyList<StoredCheckpoint> LoadRollbackable(string sessionDirectory) =>
+        [.. Load(sessionDirectory).Where(checkpoint => checkpoint.Manifest.TurnTime is not null)];
+
     /// <summary>
     /// 回滚到 <paramref name="checkpointId" /> 那一轮开始之前（撤销该轮及之后的所有文件改动）；
     /// id 为空时取最近一个检查点。<paramref name="fullPath" /> 非空时只回滚该文件。
-    /// <paramref name="onChanged" /> 在每个文件真正被改写/删除前调用一次，供调用方记录回滚前的状态。
     /// </summary>
     public static CheckpointRestoreResult Restore(
         string sessionDirectory,
         string? checkpointId,
         string? fullPath,
-        Action<string>? onChanged,
         CancellationToken cancellationToken)
     {
         var checkpoints = Load(sessionDirectory);
@@ -73,7 +80,7 @@ internal static class SessionCheckpoints
 
         var targetIndex = ResolveTargetIndex(checkpoints, checkpointId);
         if (targetIndex < 0)
-            return Skipped($"没有找到检查点 {checkpointId}，可先用 list_checkpoints 查看。");
+            return Skipped($"没有找到检查点 {checkpointId}，可先执行 /rollback 查看。");
 
         var target = checkpoints[targetIndex];
         var entries = SelectEntries(checkpoints, targetIndex, fullPath);
@@ -92,26 +99,26 @@ internal static class SessionCheckpoints
             cancellationToken.ThrowIfCancellationRequested();
             if (!TryReadChange(path, entry, failures, out var before, out var after)) continue;
             if (IsUnchanged(before, after)) continue;
-            ApplyChange(path, after, onChanged, restored, deleted, failures);
+            ApplyChange(path, after, restored, deleted, failures);
         }
 
-        return new CheckpointRestoreResult(target.Id, target.Manifest.CreatedAt, restored, deleted, failures);
+        return new CheckpointRestoreResult(target.Id, target.Manifest.TurnTime, restored, deleted, failures);
     }
 
-    /// <summary>把检查点列表转成给模型看的文本：只展示最近若干个检查点与少量文件路径，避免撑大上下文。</summary>
+    /// <summary>把检查点列表转成文本：只展示最近若干个检查点与少量文件路径。</summary>
     public static string FormatList(
         IReadOnlyList<StoredCheckpoint> checkpoints,
         int maxCheckpoints = 10,
         int maxFiles = 5)
     {
         if (checkpoints.Count == 0)
-            return "当前会话还没有文件检查点：对话中通过 write_file / edit_file 改动文件后才会生成。";
+            return "当前会话还没有检查点：开始一轮对话后才会生成。";
 
-        var builder = new StringBuilder($"当前会话共有 {checkpoints.Count} 个文件检查点（最新在前）：");
+        var builder = new StringBuilder($"当前会话共有 {checkpoints.Count} 个检查点（最新在前）：");
         foreach (var checkpoint in checkpoints.Take(maxCheckpoints))
         {
             builder.Append("\n- id=").Append(checkpoint.Id)
-                .Append(" 时间=").Append(checkpoint.Manifest.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"))
+                .Append(" 时间=").Append(checkpoint.Manifest.TurnTime?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "时间未知")
                 .Append(" 文件=").Append(checkpoint.Manifest.Files.Count);
 
             foreach (var file in checkpoint.Manifest.Files.Take(maxFiles))
@@ -130,29 +137,29 @@ internal static class SessionCheckpoints
     }
 
     /// <summary>
-    /// 给斜杠命令用的人类可读列表：带从 1 开始的编号（1 = 最新），便于 <c>/rewind 2</c> 这种写法。
+    /// 给斜杠命令用的人类可读列表：带从 1 开始的编号（1 = 最新），便于 <c>/rollback 2</c> 这种写法。
     /// 与 <see cref="FormatList" /> 不同，这里不夹带文件路径，只给命令使用者挑目标。
     /// </summary>
     public static string FormatCommandList(IReadOnlyList<StoredCheckpoint> checkpoints, int maxCheckpoints = 20)
     {
         if (checkpoints.Count == 0)
-            return "当前会话还没有文件检查点：对话里改动文件后才会生成。";
+            return "当前会话还没有检查点：开始一轮对话后才会生成。";
 
-        var builder = new StringBuilder($"当前会话共有 {checkpoints.Count} 个文件检查点（编号 1 是最新的一轮）：");
+        var builder = new StringBuilder($"当前会话共有 {checkpoints.Count} 个检查点（编号 1 是最新的一轮）：");
         var shown = Math.Min(checkpoints.Count, maxCheckpoints);
         for (var index = 0; index < shown; index++)
         {
             var checkpoint = checkpoints[index];
             builder.Append("\n  ").Append(index + 1).Append(". ")
-                .Append(checkpoint.Manifest.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"))
+                .Append(checkpoint.Manifest.TurnTime?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "时间未知")
                 .Append(" · ").Append(checkpoint.Manifest.Files.Count).Append(" 个文件");
         }
 
         if (checkpoints.Count > shown)
             builder.Append("\n  …（另有 ").Append(checkpoints.Count - shown)
-                .Append(" 个更早的检查点，编号继续递增；也可以 /rewind <检查点id>）");
+                .Append(" 个更早的检查点，编号继续递增；也可以 /rollback <检查点id>）");
 
-        builder.Append("\n用法：/rewind 1 回滚到该轮开始之前（会一并撤销更晚的改动）");
+        builder.Append("\n用法：/rollback 1 回滚到该轮提问之前（对话与文件一起还原）");
         return builder.ToString();
     }
 
@@ -175,7 +182,7 @@ internal static class SessionCheckpoints
         if (path is { Length: > 0 } || ordinal is null)
             builder.Append(result.CheckpointId).Append("（");
 
-        builder.Append(result.CreatedAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "时间未知")
+        builder.Append(result.TurnTime?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "时间未知")
             .Append("）之前：还原 ").Append(result.Restored.Count).Append(" 个文件，删除 ")
             .Append(result.Deleted.Count).Append(" 个文件。");
 
@@ -273,14 +280,12 @@ internal static class SessionCheckpoints
     private static void ApplyChange(
         string path,
         byte[]? after,
-        Action<string>? onChanged,
         List<string> restored,
         List<string> deleted,
         List<string> failures)
     {
         try
         {
-            onChanged?.Invoke(path);
             if (after is null)
             {
                 if (File.Exists(path)) File.Delete(path);

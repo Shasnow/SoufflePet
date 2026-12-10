@@ -29,6 +29,13 @@ public readonly record struct MemoryTurn(
     string? Label = null,
     IReadOnlyList<ChatFileDiffState>? Diffs = null);
 
+/// <summary>截断对话的结果：删除的记录数、目标轮用户文本（回填草稿）、是否未找到与截断后剩余的用户轮数。</summary>
+public readonly record struct MemoryCutResult(
+    int RemovedCount,
+    string? UserText,
+    bool NotFound,
+    int RemainingUserTurns = 0);
+
 /// <summary>
 /// 长期记忆：对话落盘与用户档案。
 /// 用户级数据统一保存在 <c>~/.souffle</c> 下（不随安装目录变化）：
@@ -63,6 +70,7 @@ public sealed partial class ChatMemory
     private List<MemoryEntry> _profile = [];
     private int _windowTurns;
     private string? _summary;
+    private int? _summaryCoveredTurns;
     private int? _contextInputTokens;
 
     /// <summary>

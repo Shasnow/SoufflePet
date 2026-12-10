@@ -200,6 +200,7 @@ public sealed record ChatMessagePatch(
 [JsonDerivedType(typeof(ChatOpAsk), "ask")]
 [JsonDerivedType(typeof(ChatOpUsage), "usage")]
 [JsonDerivedType(typeof(ChatOpContextUsage), "context")]
+[JsonDerivedType(typeof(ChatOpSessionReset), "session:reset")]
 public abstract record ChatOp;
 
 public sealed record ChatOpMessageAdd(ChatMessageState Msg) : ChatOp;
@@ -232,3 +233,13 @@ public sealed record ChatOpUsage(ChatUsageState? Usage) : ChatOp;
 
 /// <summary>上下文占用变化（收到响应用量后、压缩后、切换模型后）。</summary>
 public sealed record ChatOpContextUsage(ChatContextUsageState? ContextUsage) : ChatOp;
+
+/// <summary>
+/// 整段会话状态被替换（回滚）：界面用这些值整体覆盖消息、草稿、用量与上下文水位，
+/// 不再逐条增删消息。
+/// </summary>
+public sealed record ChatOpSessionReset(
+    string Draft,
+    IReadOnlyList<ChatMessageState> Messages,
+    ChatUsageState? Usage,
+    ChatContextUsageState? ContextUsage) : ChatOp;

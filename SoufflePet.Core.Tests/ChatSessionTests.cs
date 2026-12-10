@@ -11,6 +11,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using SoufflePet.Core.Chat;
+using SoufflePet.Core.Services.Tools;
 using Xunit;
 
 namespace SoufflePet.Core.Tests;
@@ -1573,10 +1574,116 @@ public sealed class ChatSessionTests : IAsyncLifetime
             new ChatOpMessagePatchOp("m1", new ChatMessagePatch(Expanded: true)), options);
         Assert.Contains("\"op\":\"msg:patch\"", json);
         Assert.Contains("\"expanded\":true", json);
+
+        var resetJson = JsonSerializer.Serialize<ChatOp>(
+            new ChatOpSessionReset("draft", [], null, null), options);
+        Assert.Contains("\"op\":\"session:reset\"", resetJson);
+        Assert.Contains("\"draft\":\"draft\"", resetJson);
     }
 
-    private static async Task<T> WaitForAsync<T>(Func<T?> probe, int timeoutMs = 5000) where T : class
+    [Fact]
+    public async Task RollbackClearingSummaryLoadsAllRemainingTurns()
     {
+        _settings.DefaultContextWindowTokens = 64 * 1024;
+        var llm = new FakeLlm((_, _, _) => Streams(new LlmTextDelta("回复")));
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+
+        var turnTimes = new List<DateTimeOffset>();
+        for (var i = 1; i <= 10; i++)
+        {
+            await session.SendAsync($"问题{i}", null, CancellationToken.None);
+            await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            turnTimes.Add(session.Snapshot.Messages
+                .Last(message => message.Kind == ChatMessageKinds.User).Time);
+        }
+
+        var id = session.Id;
+        var directory = _store.SessionDirectory(id);
+        // 模拟“旧摘要覆盖 8 轮、检查点却只捕获了 2 轮尾部窗口”的历史状态
+        var checkpoint = new TurnCheckpoint(directory, turnTimes[6],
+            windowTurns: 2, contextInputTokens: 42);
+
+        await manager.DisposeAsync();
+        _manager = null!;
+        File.WriteAllText(Path.Combine(directory, "summary.md"), "旧摘要");
+        SessionStateFile.Update(directory, state =>
+        {
+            state.SummaryCoveredTurns = 8;
+            state.WindowTurns = 2;
+            state.ContextInputTokens = 999;
+        });
+
+        var reopenedManager = new ChatSessionManager(_settings, _factory, _store);
+        try
+        {
+            var reopened = await reopenedManager.OpenAsync(id, CancellationToken.None);
+            var result = await reopened.RollbackToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
+
+            Assert.True(result.Success);
+            Assert.Equal("问题7", result.Draft);
+            // 摘要覆盖 8 轮 > 剩余 6 轮，摘要被清除；此时必须加载全部剩余 6 轮，而不是检查点的窄窗口 2 轮
+            Assert.Equal(6, reopened.Snapshot.Messages.Count(message => message.Kind == ChatMessageKinds.User));
+            Assert.Contains(reopened.Snapshot.Messages, message => message.Text == "问题1");
+            Assert.Equal(42, reopened.Snapshot.ContextUsage?.InputTokens);
+            Assert.False(File.Exists(Path.Combine(directory, "summary.md")));
+        }
+        finally
+        {
+            await reopenedManager.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task RollbackBlocksSendAndQueuesSystemTurns()
+    {
+        var llm = new FakeLlm((_, _, _) => Streams(new LlmTextDelta("回复")));
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+
+        await session.SendAsync("第一轮", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        var turnTime = session.Snapshot.Messages
+            .Last(message => message.Kind == ChatMessageKinds.User).Time;
+        var checkpoint = new TurnCheckpoint(session.SessionDirectory, turnTime);
+
+        ChatSessionException? conflict = null;
+        var resetSeen = false;
+        var systemStartedDuringRollback = false;
+        void OnOps(ChatOpBatch batch)
+        {
+            if (!batch.Ops.OfType<ChatOpSessionReset>().Any()) return;
+
+            resetSeen = true;
+            try
+            {
+                session.SendAsync("并发发送", null, CancellationToken.None).GetAwaiter().GetResult();
+            }
+            catch (ChatSessionException ex)
+            {
+                conflict = ex;
+            }
+
+            session.EnqueueSystemTurnAsync("系统消息", "系统消息", isPlatformNotice: true);
+            systemStartedDuringRollback = session.Snapshot.Generating;
+        }
+
+        session.OpsProduced += OnOps;
+        var result = await session.RollbackToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
+        session.OpsProduced -= OnOps;
+
+        Assert.True(result.Success);
+        Assert.True(resetSeen);
+        Assert.NotNull(conflict);
+        Assert.Equal("conflict", conflict!.Code);
+        Assert.False(systemStartedDuringRollback);
+
+        // 回滚结束后，回滚期间排队的系统轮次才启动
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Contains(session.Snapshot.Messages, message => message.Kind == ChatMessageKinds.Notice);
+    }
+
+    private static async Task<T> WaitForAsync<T>(Func<T?> probe, int timeoutMs = 5000) where T : class    {
         var started = DateTime.UtcNow;
         while (DateTime.UtcNow - started < TimeSpan.FromMilliseconds(timeoutMs))
         {

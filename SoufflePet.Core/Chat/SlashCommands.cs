@@ -20,11 +20,14 @@ public enum SlashCommandArgumentKind
 
     /// <summary>参数是工具审批模式（manual / full）。</summary>
     ApprovalMode = 2,
+
+    /// <summary>可选自由文本参数：没有候选，选中命令只补全到「/命令 」由用户继续输入。</summary>
+    Text = 3,
 }
 
 /// <summary>
 /// 参数类型的线名：与 React 侧 <c>SlashCommandArgumentKind</c> 的字面量
-///（<c>'none' | 'model' | 'approval'</c>）一字不差，由 <c>chat.command.list</c> 原样交给界面。
+///（<c>'none' | 'model' | 'approval' | 'text'</c>）一字不差，由 <c>chat.command.list</c> 原样交给界面。
 /// </summary>
 public static class SlashCommandArgumentKinds
 {
@@ -38,6 +41,7 @@ public static class SlashCommandArgumentKinds
         SlashCommandArgumentKind.None => "none",
         SlashCommandArgumentKind.Model => "model",
         SlashCommandArgumentKind.ApprovalMode => "approval",
+        SlashCommandArgumentKind.Text => "text",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "未知的命令参数类型"),
     };
 }
@@ -115,15 +119,15 @@ public static class SlashCommandCatalog
             null,
             ["compress"]),
         new(
-            "rewind",
-            "回滚文件到检查点之前",
-            "把工作区文件回滚到某一轮对话开始之前，撤销该轮及之后的所有文件改动；" +
-            "不带参数时列出本会话的检查点（编号 1 是最新的一轮），用 /rewind 2 或 /rewind <检查点id> 回滚。" +
-            "回滚前的状态会记成一个新检查点，因此再执行一次 /rewind 1 可以撤销本次回滚。",
-            SlashCommandArgumentKind.None,
+            "rollback",
+            "回滚对话与文件到某一轮之前",
+            "把对话与工作区文件一起回滚到某一轮提问之前：删除该轮及之后的消息并还原文件，" +
+            "被回滚的提问文本会回填到输入框。不带参数时列出本会话的检查点（编号 1 是最新的一轮），" +
+            "用 /rollback 2 或 /rollback <检查点id> 回滚。rewind / checkpoint 是它的别名。",
+            SlashCommandArgumentKind.Text,
             "序号/检查点ID",
-            ["rollback", "checkpoint"],
-            // 回滚会静默改写用户工作区文件：只允许在桌面端执行
+            ["rewind", "checkpoint"],
+            // 回滚会删除对话并静默改写用户工作区文件：只允许在桌面端执行
             AllowFromPlatform: false),
         new(
             "help",
@@ -336,8 +340,8 @@ public static class SlashCommands
                 result = await StopAsync(session).ConfigureAwait(false);
             else if (command.Name == "compact")
                 result = await CompactAsync(session).ConfigureAwait(false);
-            else if (command.Name == "rewind")
-                result = Rewind(session, input.Argument);
+            else if (command.Name == "rollback")
+                result = await RollbackAsync(session, input.Argument).ConfigureAwait(false);
             else if (command.Name == "help")
                 result = new SlashCommandResult(true, command.Name, SlashCommandCatalog.HelpText(fromPlatform));
             else
@@ -449,41 +453,38 @@ public static class SlashCommands
     }
 
     /// <summary>
-    /// 手动回滚文件检查点：无参数时列出带编号的检查点；参数是序号（1 = 最新）或检查点 id。
-    /// 回滚前的状态记入一个新检查点，因此再执行一次 /rewind 可以撤销本次回滚。
+    /// 统一回滚：无参数时列出带编号的检查点；参数是序号（1 = 最新）或检查点 id。
+    /// 每次回滚都会同时还原对话与文件。
     /// </summary>
-    private static SlashCommandResult Rewind(ChatSession session, string argument)
+    private static async Task<SlashCommandResult> RollbackAsync(ChatSession session, string argument)
     {
-        // 正在跑的轮次会在回滚之后继续写文件：先让它停下，否则回滚结果会被覆盖
-        if (session.Snapshot.Generating)
-            return new SlashCommandResult(false, "rewind", "正在生成回复，先执行 /stop 再回滚文件。");
+        var query = (argument ?? string.Empty).Trim();
 
         var directory = session.SessionDirectory;
-        var checkpoints = SessionCheckpoints.Load(directory);
+        var checkpoints = SessionCheckpoints.LoadRollbackable(directory);
         if (checkpoints.Count == 0)
-            return new SlashCommandResult(false, "rewind",
-                "当前会话还没有文件检查点：对话里改动文件后才会生成。", Skipped: true);
+        {
+            return new SlashCommandResult(false, "rollback",
+                "当前会话还没有检查点：开始一轮对话后才会生成。", Skipped: true);
+        }
 
-        var query = (argument ?? string.Empty).Trim();
         if (query.Length == 0)
-            return new SlashCommandResult(false, "rewind",
+            return new SlashCommandResult(false, "rollback",
                 SessionCheckpoints.FormatCommandList(checkpoints), Skipped: true);
 
         var index = ResolveCheckpointIndex(checkpoints, query);
         if (index < 0)
-            return new SlashCommandResult(false, "rewind",
-                $"没有「{query}」这个检查点，输入 /rewind 查看可用编号。");
+            return new SlashCommandResult(false, "rollback",
+                $"没有「{query}」这个检查点，输入 /rollback 查看可用编号。");
 
-        // 与 restore_checkpoint 工具一致：回滚前把当前状态记进新检查点，紧接着再 /rewind 1 即可撤销
-        var undo = new TurnCheckpoint(directory, DateTimeOffset.Now);
-        var result = SessionCheckpoints.Restore(
-            directory, checkpoints[index].Id, null, path => undo.Record(path), CancellationToken.None);
-
-        return new SlashCommandResult(
-            result.CheckpointId is not null && result.Failures.Count == 0,
-            "rewind",
-            SessionCheckpoints.FormatRestore(result, null, ordinal: index + 1));
+        var result = await session
+            .RollbackToCheckpointAsync(checkpoints[index].Id, null, CancellationToken.None)
+            .ConfigureAwait(false);
+        return ToRollbackResult("rollback", result);
     }
+
+    private static SlashCommandResult ToRollbackResult(string command, SessionRollbackResult result) =>
+        new(result.Success, command, result.Message);
 
     /// <summary>序号（1 = 最新）或完整 id → 检查点下标；都匹配不上返回 -1。</summary>
     private static int ResolveCheckpointIndex(IReadOnlyList<StoredCheckpoint> checkpoints, string query)

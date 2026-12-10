@@ -106,14 +106,14 @@ const SLASH_COMMANDS: SlashCommandDto[] = [
     aliases: ['cancel'],
   },
   {
-    name: 'rewind',
-    usage: '/rewind [序号/检查点ID]',
-    summary: '回滚文件到检查点之前',
+    name: 'rollback',
+    usage: '/rollback [序号/检查点ID]',
+    summary: '回滚对话与文件到某一轮之前',
     description:
-      '把工作区文件回滚到某一轮对话开始之前，撤销该轮及之后的所有文件改动；不带参数时列出带编号的检查点。',
-    argumentKind: 'none',
+      '把对话与工作区文件一起回滚到某一轮提问之前；不带参数时列出带编号的检查点。',
+    argumentKind: 'text',
     argumentLabel: '序号/检查点ID',
-    aliases: ['rollback', 'checkpoint'],
+    aliases: ['rewind', 'checkpoint'],
   },
   {
     name: 'help',
@@ -217,11 +217,11 @@ function executeMockCommand(
     }
   }
 
-  if (command.name === 'rewind') {
-    // mock 宿主没有真实文件系统与检查点：只保证命令出现在面板，且文案与宿主一样不误导
+  if (command.name === 'rollback') {
+    // mock 宿主没有真实文件系统与检查点：命令面板里只给出可用入口与用法
     return argument
-      ? { ok: false, message: `没有「${argument}」这个检查点，输入 /rewind 查看可用编号。` }
-      : { ok: false, skipped: true, message: '当前会话还没有文件检查点：对话里改动文件后才会生成。' }
+      ? { ok: false, message: `没有「${argument}」这个检查点，输入 /rollback 查看可用编号。` }
+      : { ok: false, skipped: true, message: '当前会话还没有检查点（mock 宿主支持消息气泡上的回滚）。' }
   }
 
   return { ok: true, message: `${command.summary}。` }
@@ -1003,6 +1003,35 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
     emit({ v: 1, type: 'snapshot', rev, data: snapshot })
   }
 
+  /** mock 回滚后的界面重建：与宿主一致，用 session:reset 整体覆盖消息、草稿与用量。 */
+  function applyMockReset(sessionId: string, chat: ChatSnapshotDto): void {
+    emitOps(sessionId, [{
+      op: 'session:reset',
+      draft: chat.draft,
+      messages: chat.messages,
+      usage: chat.usage,
+      contextUsage: chat.contextUsage ?? null,
+    }])
+    const summary = getSessionSummary(sessionId)
+    if (summary) {
+      summary.messageCount = chat.messages.length
+      summary.updatedAt = iso()
+      emitSessions()
+    }
+  }
+
+  function performMockRollback(sessionId: string, chat: ChatSnapshotDto, turnTime: string): boolean {
+    const index = chat.messages.findIndex((message) => message.kind === 'user' && message.time === turnTime)
+    if (index < 0) return false
+
+    const userText = chat.messages[index].text
+    chat.messages = chat.messages.slice(0, index)
+    chat.draft = userText
+    chat.generating = false
+    applyMockReset(sessionId, chat)
+    return true
+  }
+
   function response(id: number, result: unknown): void {
     emit({ v: 1, id, ok: true, result })
   }
@@ -1314,6 +1343,57 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
             const chat = activeId ? getSessionChat(activeId) : undefined
             if (chat) chat.draft = String(payload.text ?? '')
             response(id, null)
+            return
+          }
+          case 'chat.command.arguments': {
+            const sessionId = targetSessionId(payload)
+            const chat = sessionId ? getSessionChat(sessionId) : undefined
+            const command = String(payload.command ?? '').replace(/^\//, '').toLowerCase()
+            const isRollback = command === 'rollback' || command === 'rewind' || command === 'checkpoint'
+            const suggestions = chat && isRollback
+              ? chat.messages
+                  .filter((message) => message.kind === 'user')
+                  .slice()
+                  .reverse()
+                  .map((message, index) => {
+                    const preview = message.text.replace(/\s+/g, ' ').trim()
+                    const label = preview.length > 28 ? `${preview.slice(0, 28)}…` : preview
+                    return {
+                      value: message.time,
+                      label: `${index + 1}. ${label || '（该轮提问已不可用）'}`,
+                      detail: `${message.time} · 0 个文件（mock）`,
+                    }
+                  })
+              : []
+            response(id, { suggestions })
+            return
+          }
+          case 'chat.rollback': {
+            const sessionId = targetSessionId(payload)
+            const chat = sessionId ? getSessionChat(sessionId) : undefined
+            if (!sessionId || !chat) {
+              fail(id, 'not_found', '会话不存在')
+              return
+            }
+
+            const turnTime = typeof payload.turnTime === 'string' ? payload.turnTime : ''
+            const before = chat.messages.length
+            if (!turnTime || !performMockRollback(sessionId, chat, turnTime)) {
+              fail(id, 'not_found', '没有找到该轮的用户消息，无法回滚。')
+              return
+            }
+
+            const removed = before - chat.messages.length
+            response(id, {
+              draft: chat.draft,
+              removedMessages: removed,
+              removedTurns: removed,
+              restoredFiles: 0,
+              deletedFiles: 0,
+              noFileChanges: true,
+              failures: [],
+              message: `已回滚到该轮提问之前（mock）：删除 ${removed} 条消息。`,
+            })
             return
           }
           case 'chat.attach.pick':

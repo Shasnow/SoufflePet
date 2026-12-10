@@ -19,9 +19,10 @@ public sealed partial class ChatSession
         ChatModelConfig model,
         string messageText,
         string displayText,
-        bool isPlatformNotice)
+        bool isPlatformNotice,
+        DateTimeOffset turnTime)
     {
-        _turnTask = Task.Run(() => RunTurnSafelyAsync(model, messageText, displayText, isPlatformNotice));
+        _turnTask = Task.Run(() => RunTurnSafelyAsync(model, messageText, displayText, isPlatformNotice, turnTime));
     }
 
     /// <summary>兜底：RunTurn 在进入自身 try/finally 之前出错时，不能让会话永远停在「生成中」。</summary>
@@ -29,11 +30,12 @@ public sealed partial class ChatSession
         ChatModelConfig model,
         string messageText,
         string? displayText,
-        bool isPlatformNotice)
+        bool isPlatformNotice,
+        DateTimeOffset turnTime)
     {
         try
         {
-            await RunTurnAsync(model, messageText, displayText, isPlatformNotice).ConfigureAwait(false);
+            await RunTurnAsync(model, messageText, displayText, isPlatformNotice, turnTime).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -70,9 +72,9 @@ public sealed partial class ChatSession
         ChatModelConfig model,
         string messageText,
         string? displayText,
-        bool isPlatformNotice)
+        bool isPlatformNotice,
+        DateTimeOffset turnTime)
     {
-        var turnStartedAt = DateTimeOffset.Now;
         var segment = string.Empty;
         string? pendingToolText = null;
         var roundReasoning = new StringBuilder();
@@ -91,7 +93,7 @@ public sealed partial class ChatSession
             var requestText = BuildUserRequestText(messageText);
             _history.Add(new ChatMessage(ChatRole.User, requestText));
             _memory.AddTurn(ChatMemory.UserRole, messageText, display: displayText,
-                isPlatformNotice: isPlatformNotice, requestText: requestText);
+                isPlatformNotice: isPlatformNotice, requestText: requestText, time: turnTime);
 
             reply = NewMessage(ChatMessageKinds.Assistant, string.Empty);
             _reply = reply;
@@ -198,9 +200,11 @@ public sealed partial class ChatSession
             using var sessionScope = ToolInvocationContext.EnterSession(Id);
             // 会话目录：文件检查点与 tool-results 都写到本轮会话目录
             using var sessionDirectoryScope = ToolInvocationContext.EnterSessionDirectory(_memory.SessionDirectory);
-            // 本轮文件检查点：编辑工具首次改文件前把旧内容快照到 checkpoints/，供 restore_checkpoint 回滚
+            // 本轮统一检查点：开始时即创建（记录轮次边界与当前上下文档位，供对话回滚），
+            // 编辑工具首次改文件前再把旧内容快照到 checkpoints/（懒记录）
             using var checkpointScope = ToolInvocationContext.EnterCheckpoint(
-                new TurnCheckpoint(_memory.SessionDirectory, turnStartedAt));
+                new TurnCheckpoint(_memory.SessionDirectory, turnTime,
+                    _memory.WindowTurns, _memory.ContextInputTokens));
             // 上下文水位：以上一次响应返回的实际输入量判断，达到窗口 90% 时先把较早历史压成摘要。
             // 请求前不做本地估算：界面与压缩触发都只使用服务端报告的真实用量。
             int? usedTokens;
@@ -387,7 +391,7 @@ public sealed partial class ChatSession
             {
                 if (!committed)
                 {
-                    _memory.AttachUsageToLastTurn(turnStartedAt, usage.InputTokens, usage.OutputTokens,
+                    _memory.AttachUsageToLastTurn(turnTime, usage.InputTokens, usage.OutputTokens,
                         usage.CachedInputTokens, FormatModelLabel(model));
                 }
 
@@ -440,7 +444,8 @@ public sealed partial class ChatSession
     {
         lock (_gate)
         {
-            if (_disposed || _processingPending || _generating || _compacting || _pendingTurns.Count == 0) return;
+            if (_disposed || _processingPending || _generating || _compacting || _rollingBack
+                || _pendingTurns.Count == 0) return;
             _processingPending = true;
         }
 
@@ -454,9 +459,10 @@ public sealed partial class ChatSession
             while (true)
             {
                 PendingTurn turn;
+                DateTimeOffset turnTime;
                 lock (_gate)
                 {
-                    if (_disposed || _generating || _compacting || _pendingTurns.Count == 0) break;
+                    if (_disposed || _generating || _compacting || _rollingBack || _pendingTurns.Count == 0) break;
                     turn = _pendingTurns.Dequeue();
                     _generating = true;
                     // 复用上一轮尚未完成的等待状态：等待者（子代理 wait_agent / 测试）要一直等到
@@ -467,7 +473,10 @@ public sealed partial class ChatSession
                     _cts = new CancellationTokenSource();
                     EmitLocked(new ChatOpTurn(true));
 
-                    var notice = NewMessage(ChatMessageKinds.Notice, turn.Display, rawText: turn.Prompt);
+                    // 出队时才取时间：入队时刻可能早于上一轮记录，用入队时间当边界会误伤更早的轮次
+                    turnTime = DateTimeOffset.Now;
+                    var notice = NewMessage(ChatMessageKinds.Notice, turn.Display, rawText: turn.Prompt,
+                        time: turnTime);
                     _messages.Add(notice);
                     EmitLocked(new ChatOpMessageAdd(notice.ToState()));
                 }
@@ -487,7 +496,8 @@ public sealed partial class ChatSession
                     continue;
                 }
 
-                await RunTurnSafelyAsync(model, turn.Prompt, turn.Display, turn.IsPlatformNotice).ConfigureAwait(false);
+                await RunTurnSafelyAsync(model, turn.Prompt, turn.Display, turn.IsPlatformNotice, turnTime)
+                    .ConfigureAwait(false);
             }
         }
         finally

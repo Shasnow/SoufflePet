@@ -4,7 +4,14 @@
 import { Paperclip } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { invoke } from '@/bridge/client'
-import type { AttachmentDto, ChatHistoryPageDto, ChatSnapshotDto, ContextUsageDto } from '@/bridge/contracts'
+import type {
+  AttachmentDto,
+  ChatHistoryPageDto,
+  ChatMessageDto,
+  ChatSnapshotDto,
+  ContextUsageDto,
+  SessionRollbackDto,
+} from '@/bridge/contracts'
 import { useAppStore } from '@/stores/appStore'
 import { useChatStore } from '@/stores/chatStore'
 import { useSessionStore } from '@/stores/sessionStore'
@@ -98,6 +105,7 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
   const upsertSnapshot = useChatStore((state) => state.upsertSnapshot)
   const applyOps = useChatStore((state) => state.applyOps)
   const prependMessages = useChatStore((state) => state.prependMessages)
+  const setDraft = useChatStore((state) => state.setDraft)
   const usage = useAppStore((state) => state.usage)
   const pushToast = useToastStore((state) => state.push)
   const [loading, setLoading] = useState(false)
@@ -108,6 +116,9 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
   const loadingOlderSessionRef = useRef<string | null>(null)
   const [dragging, setDragging] = useState(false)
   const dragDepth = useRef(0)
+  /** 等待确认回滚的用户消息；null 表示没有弹窗。 */
+  const [rollbackTarget, setRollbackTarget] = useState<ChatMessageDto | null>(null)
+  const [rollingBack, setRollingBack] = useState(false)
   // 已经向宿主确认过的会话：切换会话必须重新 open 一次，让宿主的活动会话与路由一致；
   // 用 ref 去重，避免 upsertSnapshot 引起的重渲染再次触发 open。
   const openedRef = useRef<string | null>(null)
@@ -288,6 +299,29 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
     void addDroppedFiles(Array.from(event.dataTransfer.files))
   }
 
+  const confirmRollback = async () => {
+    const target = rollbackTarget
+    if (!target) return
+
+    setRollingBack(true)
+    try {
+      const result = await invoke<SessionRollbackDto>('chat.rollback', {
+        sessionId: chat.sessionId,
+        turnTime: target.time,
+      })
+      setRollbackTarget(null)
+      setDraft(chat.sessionId, result.draft)
+      pushToast({ level: 'success', text: result.message })
+    } catch (error) {
+      pushToast({
+        level: 'error',
+        text: `回滚失败：${error instanceof Error ? error.message : String(error)}`,
+      })
+    } finally {
+      setRollingBack(false)
+    }
+  }
+
   return (
     <div
       className="relative flex min-h-0 flex-1 flex-col"
@@ -321,6 +355,7 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
             hasMore={chat.hasMoreMessages ?? false}
             loadingOlder={loadingOlder}
             onLoadOlder={loadOlder}
+            onRollback={setRollbackTarget}
           />
           <Composer key={`composer-${chat.sessionId}`} chat={chat} />
           <div className="mx-auto flex w-full max-w-(--composer-max) items-center justify-center gap-3 px-6 pt-1.5 pb-2.5 text-[11px] text-text-3">
@@ -329,6 +364,42 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
           </div>
         </>
       )}
+      {rollbackTarget ? (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[color-mix(in_oklch,var(--surface-0)_60%,transparent)] p-6 backdrop-blur-[2px]">
+          <div
+            className="w-full max-w-[380px] rounded-lg border border-line bg-surface-2 p-4 text-text-1 shadow-2"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="rollback-title"
+          >
+            <div id="rollback-title" className="text-[14px] font-semibold">
+              回滚到此处？
+            </div>
+            <div className="mt-1.5 text-[12.5px] leading-relaxed text-text-2">
+              会删除这条消息及其之后的所有对话，并把工作区文件还原到该轮提问之前；
+              这条提问的文本会回填到输入框。回滚无法撤销。
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={rollingBack}
+                onClick={() => setRollbackTarget(null)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={rollingBack}
+                onClick={() => void confirmRollback()}
+              >
+                {rollingBack ? '回滚中…' : '回滚'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }

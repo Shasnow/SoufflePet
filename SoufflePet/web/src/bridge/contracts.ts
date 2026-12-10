@@ -381,8 +381,8 @@ export interface WindowStateDto {
   alwaysOnTop: boolean
 }
 
-/** 命令的参数类型：none 无参数，model / approval 由界面给出候选。 */
-export type SlashCommandArgumentKind = 'none' | 'model' | 'approval'
+/** 命令的参数类型：none 无参数，model / approval 由界面给出候选，text 为可选自由文本。 */
+export type SlashCommandArgumentKind = 'none' | 'model' | 'approval' | 'text'
 
 /** 一条命令的定义（由宿主 chat.command.list 提供，界面据此渲染菜单与预览）。 */
 export interface SlashCommandDto {
@@ -444,6 +444,33 @@ export type ChatOp =
   | { op: 'ask'; ask: AskStateDto | null }
   | { op: 'usage'; usage: UsageDto | null }
   | { op: 'context'; contextUsage: ContextUsageDto | null }
+  | {
+      op: 'session:reset'
+      draft: string
+      messages: ChatMessageDto[]
+      usage: UsageDto | null
+      contextUsage: ContextUsageDto | null
+    }
+
+/** chat.rollback 的结果：draft 回填输入框。 */
+export interface SessionRollbackDto {
+  draft: string
+  removedMessages: number
+  removedTurns: number
+  restoredFiles: number
+  deletedFiles: number
+  noFileChanges: boolean
+  failures: string[]
+  message: string
+}
+
+/** chat.command.arguments 的一条参数候选；由宿主按命令名统一给出。 */
+export interface SlashArgumentDto {
+  value: string
+  label: string
+  detail: string
+  selected?: boolean
+}
 
 export interface ChatOpsPayload {
   sessionId: string

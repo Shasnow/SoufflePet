@@ -253,15 +253,6 @@ public sealed partial class ChatTools
                 "edit_file",
                 "编辑文本文件：把一段旧文本替换成新文本；返回改动摘要"),
             AIFunctionFactory.Create(
-                ListCheckpoints,
-                "list_checkpoints",
-                "列出本会话的文件检查点（每轮改动文件前的快照）"),
-            AIFunctionFactory.Create(
-                RestoreCheckpoint,
-                "restore_checkpoint",
-                "回滚文件到指定检查点之前（该轮及之后的改动都会撤销）；"
-                + "留空 checkpointId 回滚最近一轮，传 path 只回滚该文件"),
-            AIFunctionFactory.Create(
                 Grep,
                 "grep",
                 "用 .NET 正则搜索文件内容，按文件分组返回匹配行与行号；区分大小写，忽略大小写请写 (?i) 前缀，"

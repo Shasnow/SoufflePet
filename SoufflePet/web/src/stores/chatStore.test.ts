@@ -62,4 +62,23 @@ describe('chat store 历史分页', () => {
     expect(merged.messages.map((item) => item.id)).toEqual(['new'])
     expect(merged.hasMoreMessages).toBe(true)
   })
+
+  it('session:reset 整体覆盖消息、草稿、用量与上下文', () => {
+    const next = reduceChatOps(snapshot([message('old')], true), [
+      {
+        op: 'session:reset',
+        draft: '第一轮',
+        messages: [message('m1', '第一轮')],
+        usage: { inputTokens: 10, outputTokens: 2, cachedInputTokens: 0 },
+        contextUsage: { inputTokens: null, windowTokens: 100, triggerTokens: 80 },
+      },
+    ])
+
+    expect(next.messages.map((item) => item.id)).toEqual(['m1'])
+    expect(next.draft).toBe('第一轮')
+    expect(next.usage?.inputTokens).toBe(10)
+    expect(next.contextUsage?.windowTokens).toBe(100)
+    expect(next.generating).toBe(false)
+    expect(next.hasMoreMessages).toBe(false)
+  })
 })

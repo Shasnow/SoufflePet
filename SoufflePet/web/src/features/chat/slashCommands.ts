@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from 'react'
 import { invoke } from '@/bridge/client'
-import type { ChatSnapshotDto, SlashCommandDto, SlashSkillDto } from '@/bridge/contracts'
+import type { ChatSnapshotDto, SlashArgumentDto, SlashCommandDto, SlashSkillDto } from '@/bridge/contracts'
 
 /** 命令的触发字符：输入以它开头即进入命令模式。 */
 export const SLASH_TRIGGER = '/'
@@ -185,6 +185,21 @@ export function argumentSuggestions(command: SlashCommandDto, chat: ChatSnapshot
   }
 
   return []
+}
+
+/** 宿主提供的参数候选（如 `/rollback` 的检查点）：映射成补全项并按已输入参数过滤。 */
+export function hostArgumentSuggestions(
+  argumentsList: SlashArgumentDto[],
+  query: string,
+): SlashSuggestion[] {
+  const args: SlashSuggestion[] = argumentsList.map((argument) => ({
+    kind: 'argument' as const,
+    value: argument.value,
+    label: argument.label,
+    detail: argument.detail,
+    selected: argument.selected,
+  }))
+  return rankSuggestions(args, query, (arg) => [arg.label, arg.value, arg.detail])
 }
 
 /**

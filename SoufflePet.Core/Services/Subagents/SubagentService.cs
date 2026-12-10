@@ -60,7 +60,7 @@ public sealed class SubagentService(SouffleSettings settings, Func<ChatSessionMa
         var prompt = request.Prompt?.Trim() ?? string.Empty;
         if (prompt.Length == 0) return "子代理提示词为空，未创建子代理。";
 
-        if (ChatSession.CurrentTurnId is not { Length: > 0 } parentId)
+        if (ChatSession.CurrentSessionId is not { Length: > 0 } parentId)
             return "当前没有可挂载的会话，无法创建子代理。";
 
         var manager = sessionManager();
@@ -117,7 +117,7 @@ public sealed class SubagentService(SouffleSettings settings, Func<ChatSessionMa
 
     public async Task<string> WaitAsync(string? agent, int timeoutSeconds, CancellationToken cancellationToken)
     {
-        if (ChatSession.CurrentTurnId is not { Length: > 0 } parentId)
+        if (ChatSession.CurrentSessionId is not { Length: > 0 } parentId)
             return "当前没有可等待的子代理。";
 
         var manager = sessionManager();
@@ -165,7 +165,7 @@ public sealed class SubagentService(SouffleSettings settings, Func<ChatSessionMa
         message = message?.Trim() ?? string.Empty;
         if (message.Length == 0) return "消息不能为空。";
 
-        if (ChatSession.CurrentTurnId is not { Length: > 0 } parentId)
+        if (ChatSession.CurrentSessionId is not { Length: > 0 } parentId)
             return "当前没有可发送消息的子代理。";
 
         if (string.IsNullOrWhiteSpace(agent)) return "请用子代理名称或会话 id 指定发送目标。";

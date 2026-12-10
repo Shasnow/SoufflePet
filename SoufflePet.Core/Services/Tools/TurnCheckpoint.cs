@@ -7,19 +7,47 @@ using Serilog;
 namespace SoufflePet.Core.Services.Tools;
 
 /// <summary>
-/// 一轮对话的文件检查点：编辑工具第一次改文件前创建，把每个文件改动前的原始字节快照到
-/// 会话目录的 <c>checkpoints/&lt;id&gt;/</c> 下。同一轮内的多个文件共用一个检查点。
+/// 统一检查点写入器：一轮对话开始时创建目录与 manifest（记录该轮用户消息的精确时间），
+/// 文件快照随后由编辑工具在改动前通过 <see cref="Record" /> 懒追加。
 /// </summary>
-internal sealed class TurnCheckpoint(string sessionDirectory, DateTimeOffset createdAt)
+internal sealed class TurnCheckpoint
 {
     private static readonly ILogger Logger = Log.ForContext<TurnCheckpoint>();
 
     private readonly Lock _gate = new();
     private readonly HashSet<string> _recorded = new(StringComparer.OrdinalIgnoreCase);
+    private readonly string _sessionDirectory;
+    private readonly DateTimeOffset _turnTime;
+    private readonly int _windowTurns;
+    private readonly int? _contextInputTokens;
     private string? _directory;
     private CheckpointManifest? _manifest;
 
-    /// <summary>检查点 id；本轮还没有文件改动时为 null。</summary>
+    /// <param name="turnTime">该轮用户消息的精确时间；同时用作检查点的创建时间与目录 id 前缀。</param>
+    public TurnCheckpoint(
+        string sessionDirectory,
+        DateTimeOffset turnTime,
+        int windowTurns = 0,
+        int? contextInputTokens = null)
+    {
+        _sessionDirectory = sessionDirectory;
+        _turnTime = turnTime;
+        _windowTurns = windowTurns;
+        _contextInputTokens = contextInputTokens;
+
+        try
+        {
+            EnsureCreated();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+            or NotSupportedException or ArgumentException)
+        {
+            // 检查点失败不能影响正常对话：只是这一轮无法回滚
+            Logger.Warning(ex, "create checkpoint failed session={Session}", sessionDirectory);
+        }
+    }
+
+    /// <summary>检查点 id；创建失败时为 null。</summary>
     public string? Id
     {
         get
@@ -35,12 +63,11 @@ internal sealed class TurnCheckpoint(string sessionDirectory, DateTimeOffset cre
         {
             lock (_gate)
             {
-                if (!_recorded.Add(fullPath)) return;
+                if (_manifest is null || !_recorded.Add(fullPath)) return;
 
-                EnsureCreatedLocked();
                 var existed = File.Exists(fullPath);
                 var blob = existed ? SaveBlobLocked(fullPath) : null;
-                _manifest!.Files.Add(new CheckpointFile(fullPath, existed, blob));
+                _manifest.Files.Add(new CheckpointFile(fullPath, existed, blob));
                 SaveManifestLocked();
             }
         }
@@ -49,23 +76,22 @@ internal sealed class TurnCheckpoint(string sessionDirectory, DateTimeOffset cre
         {
             // 检查点失败不能影响正常写盘：只是这一轮无法回滚该文件
             Logger.Warning(ex, "record checkpoint failed path={Path} session={Session}",
-                fullPath, sessionDirectory);
+                fullPath, _sessionDirectory);
         }
     }
 
-    private void EnsureCreatedLocked()
+    private void EnsureCreated()
     {
-        if (_manifest is not null) return;
-
-        var root = Path.Combine(sessionDirectory, SessionCheckpoints.RootDirectoryName);
+        var root = Path.Combine(_sessionDirectory, SessionCheckpoints.RootDirectoryName);
         Directory.CreateDirectory(root);
 
-        var id = $"{createdAt.ToLocalTime():yyyyMMdd-HHmmss-fff}-{Guid.NewGuid().ToString("N")[..8]}";
+        var id = $"{_turnTime.ToLocalTime():yyyyMMdd-HHmmss-fff}-{Guid.NewGuid().ToString("N")[..8]}";
         var directory = Path.Combine(root, id);
         Directory.CreateDirectory(directory);
 
         _directory = directory;
-        _manifest = new CheckpointManifest(id, createdAt, []);
+        _manifest = new CheckpointManifest(
+            id, [], _turnTime, _windowTurns, _contextInputTokens);
         PruneLocked(root, id);
         SaveManifestLocked();
     }

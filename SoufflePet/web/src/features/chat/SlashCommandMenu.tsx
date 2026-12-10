@@ -187,10 +187,12 @@ export function SlashCommandMenu({
               ? `按回车执行「${view.skill?.name ?? ''}」`
               : `输入任务描述后按回车执行「${view.skill?.name ?? ''}」`
             : view.command
-              ? `没有匹配「${view.query}」的参数`
+              ? view.command.argumentKind === 'text'
+                ? '输入参数后按回车执行；留空直接回车也可'
+                : `没有匹配「${view.query}」的参数`
               : '没有匹配的命令或技能'}
           <span className="slash-empty-hint text-[11px] opacity-80">
-            {view.freeText ? 'Esc 关闭面板' : '按回车按当前内容执行或发送'}
+            {view.freeText || view.command?.argumentKind === 'text' ? 'Esc 关闭面板' : '按回车按当前内容执行或发送'}
           </span>
         </div>
       ) : null}

@@ -156,4 +156,29 @@ describe('MessageItem', () => {
     fireEvent.click(button)
     expect(useSlashPaletteStore.getState().request?.sessionId).toBe('s8')
   })
+
+  it('用户消息显示回滚入口并上抛消息', () => {
+    const onRollback = vi.fn()
+    const { container } = render(
+      <MessageItem
+        sessionId="s9"
+        message={userMessage}
+        streaming={false}
+        generating={false}
+        onRollback={onRollback}
+      />,
+    )
+
+    const button = container.querySelector('[aria-label="回滚到此处"]') as HTMLButtonElement
+    expect(button).not.toBeNull()
+    fireEvent.click(button)
+    expect(onRollback).toHaveBeenCalledWith(userMessage)
+  })
+
+  it('生成中不显示回滚入口', () => {
+    const generating = render(
+      <MessageItem sessionId="s9" message={userMessage} streaming={false} generating onRollback={vi.fn()} />,
+    )
+    expect(generating.container.querySelector('[aria-label="回滚到此处"]')).toBeNull()
+  })
 })

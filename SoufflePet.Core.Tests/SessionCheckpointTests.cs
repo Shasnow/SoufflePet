@@ -9,7 +9,7 @@ using Xunit;
 
 namespace SoufflePet.Core.Tests;
 
-/// <summary>文件检查点：按轮快照、整轮/单文件回滚、保留数量与可撤销性。</summary>
+/// <summary>文件检查点：按轮快照、整轮/单文件回滚与保留数量。</summary>
 public sealed class SessionCheckpointTests : IDisposable
 {
     private static readonly DateTimeOffset Start = new(2026, 11, 30, 10, 0, 0, TimeSpan.FromHours(8));
@@ -60,7 +60,7 @@ public sealed class SessionCheckpointTests : IDisposable
         second.Record(file);
         Write(file, "v3");
 
-        var result = SessionCheckpoints.Restore(_session, null, null, null, CancellationToken.None);
+        var result = SessionCheckpoints.Restore(_session, null, null, CancellationToken.None);
 
         Assert.Equal(second.Id, result.CheckpointId);
         Assert.Equal("v2", File.ReadAllText(file));
@@ -86,7 +86,7 @@ public sealed class SessionCheckpointTests : IDisposable
         third.Record(file);
         Write(file, "v4");
 
-        var result = SessionCheckpoints.Restore(_session, first.Id, null, null, CancellationToken.None);
+        var result = SessionCheckpoints.Restore(_session, first.Id, null, CancellationToken.None);
 
         Assert.Equal(first.Id, result.CheckpointId);
         Assert.Equal("v1", File.ReadAllText(file));
@@ -101,7 +101,7 @@ public sealed class SessionCheckpointTests : IDisposable
         turn.Record(file); // 此时文件还不存在
         Write(file, "new");
 
-        var result = SessionCheckpoints.Restore(_session, null, null, null, CancellationToken.None);
+        var result = SessionCheckpoints.Restore(_session, null, null, CancellationToken.None);
 
         Assert.False(File.Exists(file));
         Assert.Single(result.Deleted);
@@ -121,7 +121,7 @@ public sealed class SessionCheckpointTests : IDisposable
         turn.Record(file);
         File.WriteAllText(file, "changed", Encoding.Unicode);
 
-        SessionCheckpoints.Restore(_session, null, null, null, CancellationToken.None);
+        SessionCheckpoints.Restore(_session, null, null, CancellationToken.None);
 
         Assert.Equal(original, File.ReadAllBytes(file));
     }
@@ -138,7 +138,7 @@ public sealed class SessionCheckpointTests : IDisposable
         Write(a, "a2");
         Write(b, "b2");
 
-        var result = SessionCheckpoints.Restore(_session, turn.Id, a, null, CancellationToken.None);
+        var result = SessionCheckpoints.Restore(_session, turn.Id, a, CancellationToken.None);
 
         Assert.Equal("a1", File.ReadAllText(a));
         Assert.Equal("b2", File.ReadAllText(b));
@@ -161,7 +161,7 @@ public sealed class SessionCheckpointTests : IDisposable
         second.Record(a);
         Write(a, "a3");
 
-        var result = SessionCheckpoints.Restore(_session, first.Id, a, null, CancellationToken.None);
+        var result = SessionCheckpoints.Restore(_session, first.Id, a, CancellationToken.None);
 
         Assert.Equal("a1", File.ReadAllText(a));
         Assert.Equal("b2", File.ReadAllText(b));
@@ -178,33 +178,11 @@ public sealed class SessionCheckpointTests : IDisposable
         turn.Record(a);
         Write(a, "a2");
 
-        var result = SessionCheckpoints.Restore(_session, turn.Id, b, null, CancellationToken.None);
+        var result = SessionCheckpoints.Restore(_session, turn.Id, b, CancellationToken.None);
 
         Assert.Null(result.CheckpointId);
         Assert.Contains("没有改动记录", result.SkippedReason);
         Assert.Equal("b1", File.ReadAllText(b));
-    }
-
-    [Fact]
-    public void RestoreRecordsCurrentStateSoItCanBeUndone()
-    {
-        var file = Write(Path.Combine(_workspace, "a.txt"), "v1");
-
-        var first = NewTurn(Start);
-        first.Record(file);
-        Write(file, "v2");
-
-        // 模拟在下一轮回滚：回滚前把当前状态记入本轮检查点
-        var second = NewTurn(Start.AddMinutes(1));
-        var restore = SessionCheckpoints.Restore(
-            _session, null, null, path => second.Record(path), CancellationToken.None);
-        Assert.NotNull(restore.CheckpointId);
-        Assert.Equal("v1", File.ReadAllText(file));
-
-        // 对最新检查点再回滚一次，撤销刚才的回滚
-        var undo = SessionCheckpoints.Restore(_session, null, null, null, CancellationToken.None);
-        Assert.Equal(second.Id, undo.CheckpointId);
-        Assert.Equal("v2", File.ReadAllText(file));
     }
 
     [Fact]
@@ -241,7 +219,7 @@ public sealed class SessionCheckpointTests : IDisposable
         Write(a, "a2");
         Write(created, "new");
 
-        var result = SessionCheckpoints.Restore(_session, null, null, null, CancellationToken.None);
+        var result = SessionCheckpoints.Restore(_session, null, null, CancellationToken.None);
         var text = SessionCheckpoints.FormatRestore(result, null);
 
         Assert.True(result.Changed);
@@ -273,13 +251,37 @@ public sealed class SessionCheckpointTests : IDisposable
     }
 
     [Fact]
+    public void TurnCheckpointStartsWithTurnTimeAndNoFiles()
+    {
+        var turnTime = Start.AddSeconds(1);
+        var turn = new TurnCheckpoint(_session, turnTime);
+
+        Assert.NotNull(turn.Id);
+        var stored = Assert.Single(SessionCheckpoints.Load(_session));
+        Assert.Equal(turnTime, stored.Manifest.TurnTime);
+        Assert.Empty(stored.Manifest.Files);
+        Assert.Equal(stored.Id, SessionCheckpoints.FindByTurnTime(_session, turnTime)!.Id);
+    }
+
+    [Fact]
+    public void TurnCheckpointRecordsContextWindowAtStart()
+    {
+        var turn = new TurnCheckpoint(_session, Start.AddSeconds(1), windowTurns: 7, contextInputTokens: 1234);
+
+        Assert.NotNull(turn.Id);
+        var stored = Assert.Single(SessionCheckpoints.Load(_session));
+        Assert.Equal(7, stored.Manifest.WindowTurns);
+        Assert.Equal(1234, stored.Manifest.ContextInputTokens);
+    }
+
+    [Fact]
     public void UnknownCheckpointReturnsReadableError()
     {
         var file = Write(Path.Combine(_workspace, "a.txt"), "v1");
         var turn = NewTurn(Start);
         turn.Record(file);
 
-        var result = SessionCheckpoints.Restore(_session, "not-exist", null, null, CancellationToken.None);
+        var result = SessionCheckpoints.Restore(_session, "not-exist", null, CancellationToken.None);
 
         Assert.Null(result.CheckpointId);
         Assert.Contains("没有找到", result.SkippedReason);
@@ -288,12 +290,12 @@ public sealed class SessionCheckpointTests : IDisposable
     [Fact]
     public void EmptySessionReturnsReadableError()
     {
-        var result = SessionCheckpoints.Restore(_session, null, null, null, CancellationToken.None);
+        var result = SessionCheckpoints.Restore(_session, null, null, CancellationToken.None);
 
         Assert.Null(result.CheckpointId);
-        Assert.Contains("还没有文件检查点", result.SkippedReason);
+        Assert.Contains("还没有", result.SkippedReason);
         Assert.Equal(
-            "当前会话还没有文件检查点：对话中通过 write_file / edit_file 改动文件后才会生成。",
+            "当前会话还没有检查点：开始一轮对话后才会生成。",
             SessionCheckpoints.FormatList(SessionCheckpoints.Load(_session)));
     }
 }

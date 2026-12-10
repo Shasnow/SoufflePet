@@ -83,6 +83,7 @@ interface ChatMessageDto {
     outcome?: 'approved' | 'rejected' | 'cancelled'
   }
   rawText?: string               // display 文本背后的原始内容；与 text 不同时气泡可展开查看
+  // 回滚以消息 time 为边界：用户消息气泡直接传该时间，不再有 turnId 字段
 }
 
 interface ChatSnapshotDto {

@@ -32,6 +32,7 @@ type ChatOp =
   | { op: 'ask'; ask: AskStateDto | null }
   | { op: 'usage'; usage: UsageDto | null }
   | { op: 'context'; contextUsage: { inputTokens?: number | null; windowTokens: number; triggerTokens: number } | null }
+  | { op: 'session:reset'; draft: string; messages: ChatMessageDto[]; usage: UsageDto | null; contextUsage: object | null }
 ```
 
 约束：
@@ -40,4 +41,5 @@ type ChatOp =
 - `msg:text` 纯追加用 `append`，占位替换/中断/错误追加用 `set`。
 - `msg:patch` 只允许 `expanded/pending/reasoningDone/tool/approval/usage/text?`；`text` 用 `msg:text` 更省。
 - 同一 session 的 op 顺序即消息顺序；页面不得按索引定位消息，索引用 `id`。
+- `session:reset` 表示整段会话被替换（回滚）：界面直接覆盖 `messages`、`draft`、`usage`、`contextUsage`，并清空本地分页状态（`hasMoreMessages=false`），不要再逐条增删。
 - 事件按 sessionId 过滤；切会话时不丢其他会话已缓存的 op（页面按会话存）。

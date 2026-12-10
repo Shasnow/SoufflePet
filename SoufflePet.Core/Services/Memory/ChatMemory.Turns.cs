@@ -41,7 +41,8 @@ public sealed partial class ChatMemory
         long? cachedInputTokens = null,
         string? model = null,
         string? toolLabel = null,
-        IReadOnlyList<ChatFileDiffState>? diffs = null)
+        IReadOnlyList<ChatFileDiffState>? diffs = null,
+        DateTimeOffset? time = null)
     {
         // 正文统一去空白：纯空白视作无正文，只有存在思考内容时才继续落库
         text = text.Trim();
@@ -49,7 +50,7 @@ public sealed partial class ChatMemory
 
         var turn = new Turn
         {
-            Time = DateTimeOffset.Now,
+            Time = time ?? DateTimeOffset.Now,
             Role = role,
             Text = text,
             RequestText = string.IsNullOrWhiteSpace(requestText) ? null : requestText,
@@ -64,7 +65,7 @@ public sealed partial class ChatMemory
             OutputTokens = outputTokens,
             CachedInputTokens = cachedInputTokens,
             Model = string.IsNullOrWhiteSpace(model) ? null : model,
-            Label = string.IsNullOrWhiteSpace(toolLabel) ? null : toolLabel.Trim()
+            Label = string.IsNullOrWhiteSpace(toolLabel) ? null : toolLabel.Trim(),
         };
         lock (_gate)
         {
@@ -188,6 +189,117 @@ public sealed partial class ChatMemory
     }
 
     /// <summary>
+    /// 按用户消息时间取该轮的展示文本（命令面板的回滚候选用）；找不到返回 null。
+    /// 与 <see cref="CutFromTime" /> 一致，优先用 <c>Display</c>（平台消息才有可读标签）。
+    /// </summary>
+    public string? FindUserTurnText(DateTimeOffset turnTime)
+    {
+        lock (_gate)
+        {
+            var turn = _turns.FirstOrDefault(item => IsUserRole(item.Role) && item.Time == turnTime);
+            return turn is null ? null : turn.Display ?? turn.Text;
+        }
+    }
+
+    /// <summary>
+    /// 删除 <paramref name="turnTime" /> 那一轮用户提问及其后的全部记录（含工具记录与 diff 文件），
+    /// 原子重写 <c>conversation.jsonl</c> 并同步内存缓存。
+    /// 只按用户消息时间做精确匹配（DateTimeOffset 按 UTC 瞬间比较），找不到时 <see cref="MemoryCutResult.NotFound" /> 为 true。
+    /// </summary>
+    public MemoryCutResult CutFromTime(DateTimeOffset turnTime)
+    {
+        lock (_gate)
+        {
+            try
+            {
+                if (!File.Exists(_conversationsPath)) return new MemoryCutResult(0, null, true);
+
+                var lines = File.ReadAllLines(_conversationsPath);
+                var turns = new List<Turn?>(lines.Length);
+                var cutIndex = -1;
+                for (var i = 0; i < lines.Length; i++)
+                {
+                    Turn? turn = null;
+                    if (!string.IsNullOrWhiteSpace(lines[i]))
+                    {
+                        try
+                        {
+                            turn = JsonSerializer.Deserialize<Turn>(lines[i], SouffleJson.LinePascal);
+                        }
+                        catch (JsonException)
+                        {
+                            // 损坏行原样保留，不让它影响截断定位
+                        }
+                    }
+
+                    turns.Add(turn);
+                    if (cutIndex < 0 && turn is not null && IsUserRole(turn.Role) && turn.Time == turnTime)
+                        cutIndex = i;
+                }
+
+                if (cutIndex < 0) return new MemoryCutResult(0, null, true);
+
+                var userText = turns[cutIndex]?.Display ?? turns[cutIndex]?.Text;
+                var removed = 0;
+                var diffFiles = new List<string>();
+                for (var i = cutIndex; i < turns.Count; i++)
+                {
+                    if (turns[i] is not { } turn) continue;
+                    removed++;
+                    if (turn.DiffFile is { Length: > 0 } probe) diffFiles.Add(probe);
+                }
+
+                var kept = lines.Take(cutIndex).Where(line => !string.IsNullOrWhiteSpace(line)).ToList();
+                var content = kept.Count == 0 ? string.Empty : string.Join(Environment.NewLine, kept) + Environment.NewLine;
+                SouffleFileIo.WriteAtomic(_conversationsPath, content);
+                ReloadFromDiskLocked();
+
+                // 对话文件已成功重写后再删 diff：写失败时不会留下“diff 已删、对话未截断”的状态
+                foreach (var file in diffFiles) DeleteDiffFileLocked(file);
+                var remainingUserTurns = turns.Take(cutIndex)
+                    .Count(turn => turn is not null && IsUserRole(turn.Role));
+                return new MemoryCutResult(removed, userText, false, remainingUserTurns);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Logger.Warning(ex, "cut conversation from turn failed turnTime={TurnTime}", turnTime);
+                return new MemoryCutResult(0, null, true);
+            }
+        }
+    }
+
+    /// <summary>重新读取 <c>conversation.jsonl</c>，覆盖内存缓存（回滚恢复对话后使用）。</summary>
+    public void ReloadFromDisk()
+    {
+        lock (_gate) ReloadFromDiskLocked();
+    }
+
+    private void ReloadFromDiskLocked()
+    {
+        _turns.Clear();
+        LoadTurns();
+
+        // 回滚恢复对话时会整体覆盖 summary.md：同时刷新摘要，界面重建历史时才能挂回正确的前缀
+        _summary = null;
+        LoadSummary();
+    }
+
+    private void DeleteDiffFileLocked(string? fileName)
+    {
+        if (fileName is not { Length: > 0 } || fileName != Path.GetFileName(fileName)) return;
+
+        try
+        {
+            var path = Path.Combine(_root, "diffs", fileName);
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Logger.Warning(ex, "delete conversation diff failed file={File}", fileName);
+        }
+    }
+
+    /// <summary>
     /// 上次会话最后一次请求使用的窗口轮数（0 表示没有记录）。
     /// 重启后按同一轮数恢复历史窗口，第一次请求才能和上次请求的前缀对上、继续命中服务端缓存；
     /// 若固定按最大窗口恢复，首轮请求会把窗口裁短、前缀全变，缓存直接失效。
@@ -203,12 +315,13 @@ public sealed partial class ChatMemory
         SessionStateFile.Update(_root, state => state.WindowTurns = turns);
     }
 
-    /// <summary>从会话目录的 state.json 恢复窗口轮数与上下文水位。</summary>
+    /// <summary>从会话目录的 state.json 恢复窗口轮数、上下文水位与摘要覆盖范围。</summary>
     private void LoadState()
     {
         var state = SessionStateFile.Read(_root);
         _windowTurns = state.WindowTurns ?? 0;
         _contextInputTokens = state.ContextInputTokens;
+        _summaryCoveredTurns = state.SummaryCoveredTurns;
     }
 
     /// <summary>
@@ -216,6 +329,29 @@ public sealed partial class ChatMemory
     /// 重启后据此重建请求历史的前缀，避免摘要丢失。落盘的是纯 Markdown 正文，标记在读写时补上。
     /// </summary>
     public string? Summary => _summary;
+
+    /// <summary>
+    /// 当前摘要覆盖的用户轮次数（从会话开头数起）；null 表示未知（旧版本摘要）。
+    /// </summary>
+    public int? SummaryCoveredTurns => _summaryCoveredTurns;
+
+    /// <summary>记录/清除摘要的覆盖轮次；null 表示未知，回滚时按需要清除摘要处理。</summary>
+    public void SaveSummaryCoverage(int? coveredTurns)
+    {
+        if (_summaryCoveredTurns == coveredTurns) return;
+
+        _summaryCoveredTurns = coveredTurns;
+        SessionStateFile.Update(_root, state => state.SummaryCoveredTurns = coveredTurns);
+    }
+
+    /// <summary>
+    /// 回滚后是否仍可保留摘要：摘要覆盖的是会话开头连续的若干个用户轮次，
+    /// 只有回滚后剩下的轮次数不少于覆盖范围，被摘要的前缀才没有被删掉。
+    /// </summary>
+    public bool SummarySurvivesRollback(int remainingUserTurns) =>
+        !string.IsNullOrWhiteSpace(_summary)
+        && _summaryCoveredTurns is { } covered
+        && remainingUserTurns >= covered;
 
     /// <summary>
     /// 写入/覆盖压缩摘要（<c>summary.md</c>）：传模型写出的正文，文件里存的就是这段 Markdown 原文
@@ -242,10 +378,11 @@ public sealed partial class ChatMemory
         }
     }
 
-    /// <summary>清除压缩摘要（同时删除 summary.md）。</summary>
+    /// <summary>清除压缩摘要（同时删除 summary.md 与摘要覆盖范围）。</summary>
     public void ClearSummary()
     {
         lock (_gate) _summary = null;
+        SaveSummaryCoverage(null);
         try
         {
             if (File.Exists(_summaryPath)) File.Delete(_summaryPath);
@@ -268,6 +405,25 @@ public sealed partial class ChatMemory
         {
             Logger.Warning(ex, "load context summary failed");
         }
+    }
+
+    /// <summary>
+    /// 回滚时把窗口轮数与实际输入 token 恢复成检查点记录的值（0 / null 表示当时没有记录），
+    /// 让历史窗口与界面水位都回到该轮开始前的状态。
+    /// </summary>
+    public void RestoreContextWindow(int windowTurns, int? contextInputTokens)
+    {
+        lock (_gate)
+        {
+            _windowTurns = windowTurns;
+            _contextInputTokens = contextInputTokens;
+        }
+
+        SessionStateFile.Update(_root, state =>
+        {
+            state.WindowTurns = windowTurns > 0 ? windowTurns : null;
+            state.ContextInputTokens = contextInputTokens;
+        });
     }
 
     /// <summary>

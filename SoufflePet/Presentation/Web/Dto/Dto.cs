@@ -122,6 +122,25 @@ public sealed record ChatSnapshotDto(
 /// <summary>一页更早的历史消息；HasMore 表示往前还有更早的内容。</summary>
 public sealed record ChatHistoryPageDto(IReadOnlyList<ChatMessageDto> Messages, bool HasMore);
 
+/// <summary>
+/// chat.rollback 的结果：回滚后输入框应回填的草稿与文件/消息统计。
+/// </summary>
+public sealed record SessionRollbackDto(
+    string Draft,
+    int RemovedMessages,
+    int RemovedTurns,
+    int RestoredFiles,
+    int DeletedFiles,
+    bool NoFileChanges,
+    IReadOnlyList<string> Failures,
+    string Message);
+
+/// <summary>命令参数阶段的一条候选（由宿主 `chat.command.arguments` 统一给出）。</summary>
+public sealed record SlashArgumentDto(string Value, string Label, string Detail, bool Selected = false);
+
+/// <summary>某条命令在当前会话下的参数候选列表。</summary>
+public sealed record SlashArgumentListDto(IReadOnlyList<SlashArgumentDto> Suggestions);
+
 public sealed record SessionSummaryDto(
     string Id,
     string Title,

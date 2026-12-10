@@ -4,7 +4,13 @@
 import { FileText, Image as ImageIcon, Paperclip, Send, Square, Terminal, X } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { invoke } from '@/bridge/client'
-import type { AttachmentDto, ChatSnapshotDto, SlashCommandDto, SlashCommandResultDto } from '@/bridge/contracts'
+import type {
+  AttachmentDto,
+  ChatSnapshotDto,
+  SlashArgumentDto,
+  SlashCommandDto,
+  SlashCommandResultDto,
+} from '@/bridge/contracts'
 import { useAppStore } from '@/stores/appStore'
 import { useChatStore } from '@/stores/chatStore'
 import { useSlashPaletteStore } from '@/stores/slashPaletteStore'
@@ -23,6 +29,7 @@ import {
   findCommand,
   findSkill,
   handleSlashKey,
+  hostArgumentSuggestions,
   parseSlashInput,
   resolveSlashView,
   skillInvocationText,
@@ -168,7 +175,7 @@ export function Composer({ chat, hero = false }: ComposerProps) {
     setDetached({ command: null })
   }, [paletteRequest, sessionId, clearPaletteRequest])
 
-  const slashView = useMemo<SlashView | null>(() => {
+  const baseSlashView = useMemo<SlashView | null>(() => {
     if (detached) {
       return detached.command
         ? argumentView(commands, detached.command, chat)
@@ -177,6 +184,39 @@ export function Composer({ chat, hero = false }: ComposerProps) {
     if (slashDismissed) return null
     return resolveSlashView(commands, chat, chat.draft, skills)
   }, [detached, slashDismissed, commands, skills, chat])
+
+  // 自由文本参数的命令（目前是 /rollback）：参数候选统一由宿主 `chat.command.arguments` 给出。
+  // 任何命令只要声明 argumentKind = text，就自动走这条通用链路，界面不需要为某条命令写特例。
+  const [hostArguments, setHostArguments] = useState<SlashArgumentDto[]>([])
+  const hostArgumentCommand = baseSlashView?.command?.argumentKind === 'text'
+    ? baseSlashView.command.name
+    : null
+  useEffect(() => {
+    if (!hostArgumentCommand) return
+
+    let cancelled = false
+    void invoke<{ suggestions: SlashArgumentDto[] }>('chat.command.arguments', {
+      sessionId,
+      command: hostArgumentCommand,
+    })
+      .then((result) => {
+        if (!cancelled) setHostArguments(result?.suggestions ?? [])
+      })
+      .catch(() => {
+        if (!cancelled) setHostArguments([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [hostArgumentCommand, sessionId])
+
+  const slashView = useMemo<SlashView | null>(() => {
+    if (!baseSlashView || baseSlashView.command?.argumentKind !== 'text') return baseSlashView
+    return {
+      ...baseSlashView,
+      suggestions: hostArgumentSuggestions(hostArguments, baseSlashView.query),
+    }
+  }, [baseSlashView, hostArguments])
 
   /**
    * @ 面板与命令面板浮在同一位置（.composer 的 left/right/bottom 完全一致），
@@ -341,12 +381,28 @@ export function Composer({ chat, hero = false }: ComposerProps) {
         return
       }
 
+      // 自由文本参数没有候选：只补全到「/命令 」，把焦点交回输入框继续写参数
+      if (target.argumentKind === 'text') {
+        setDetached(null)
+        syncDraft(draftAfterPick(target, suggestion))
+        textareaRef.current?.focus()
+        return
+      }
+
       if (detached) {
         setDetached({ command: target })
         return
       }
 
       syncDraft(draftAfterPick(target, suggestion))
+      return
+    }
+
+    // 自由文本命令的参数候选只负责补全：写回输入框，回车再执行，避免一步直接回滚
+    if (suggestion.kind === 'argument' && command?.argumentKind === 'text') {
+      setDetached(null)
+      syncDraft(commandText(command, suggestion))
+      textareaRef.current?.focus()
       return
     }
 
@@ -615,13 +671,17 @@ export function Composer({ chat, hero = false }: ComposerProps) {
             }
             // 命令面板可见时（showMention=false）跳过上面的 @ 分支，键盘统一交给斜杠面板处理
             if (slashView && !composing.current) {
-              const action = handleSlashKey(event, slashView, slashIndex)
-              if (action) {
-                event.preventDefault()
-                if (action.type === 'move') setSlashIndex(action.index)
-                else if (action.type === 'pick') pickSlash(action.suggestion)
-                else closeSlash()
-                return
+              // 自由文本参数的命令：参数阶段回车直接执行当前内容，Tab 仍用于补全候选
+              const textArgumentEnter = event.key === 'Enter' && slashView.command?.argumentKind === 'text'
+              if (!textArgumentEnter) {
+                const action = handleSlashKey(event, slashView, slashIndex)
+                if (action) {
+                  event.preventDefault()
+                  if (action.type === 'move') setSlashIndex(action.index)
+                  else if (action.type === 'pick') pickSlash(action.suggestion)
+                  else closeSlash()
+                  return
+                }
               }
             }
             if (event.key === 'Enter' && !event.shiftKey && !composing.current) {

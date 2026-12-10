@@ -16,6 +16,8 @@ interface MessageListProps {
   hasMore?: boolean
   loadingOlder?: boolean
   onLoadOlder?: () => void
+  /** 用户消息的回滚入口（以消息时间为边界）。 */
+  onRollback?: (message: ChatMessageDto) => void
 }
 
 export function MessageList({
@@ -25,6 +27,7 @@ export function MessageList({
   hasMore = false,
   loadingOlder = false,
   onLoadOlder,
+  onRollback,
 }: MessageListProps) {
   const parentRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -195,6 +198,8 @@ export function MessageList({
                   <MessageItem
                     sessionId={sessionId}
                     message={message}
+                    generating={generating}
+                    onRollback={onRollback}
                     streaming={generating && item.index === messages.length - 1 && message.kind === 'assistant'}
                   />
                 </div>

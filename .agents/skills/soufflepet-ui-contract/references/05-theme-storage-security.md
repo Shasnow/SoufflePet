@@ -19,10 +19,10 @@
   sessions\
     index.json                       # 会话索引
     <workspace-group>\<id>\conversation.jsonl
-    <workspace-group>\<id>\state.json        # 父会话 / 窗口轮数 / 上下文水位
+    <workspace-group>\<id>\state.json        # 父会话 / 窗口轮数 / 上下文水位 / 摘要覆盖轮次（summaryCoveredTurns）
     <workspace-group>\<id>\summary.md
     <workspace-group>\<id>\diffs\<id>.json
-    <workspace-group>\<id>\checkpoints\<id>\manifest.json  # 每轮改动文件前的快照清单（原始字节在 files/）
+    <workspace-group>\<id>\checkpoints\<id>\manifest.json  # 统一检查点：用户消息时间 + 改动前快照清单（原始字节在 files/）
     <workspace-group>\<id>\tool-results\<工具>-<时间>-<随机>.txt
     .deleted\<id>-<timestamp>\
     <workspace-group>\workspace.txt  # 分组对应的工作区全路径（重建索引用）

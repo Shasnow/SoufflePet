@@ -106,7 +106,7 @@ SoufflePet.sln
 - **配置落盘位置**：用户级数据统一在 `~/.souffle`（`SOUFFLEPET_DATA_DIR` 可覆盖根目录）：
   - 应用配置 `SoufflePet.json`（首次运行生成）、MCP `mcp.json`、长期记忆 `memory.json`、统计 `statistics.json`、调度日志 `scheduled-tasks.log`、主窗口几何 `ui-window.json`、技能 `skills/`；
   - 附件 `attachments/`、Live2D 模型 `models/`（`ModelsDirectory` 控制子目录名）、插件 `plugins/<id>`、插件运行期数据 `plugin-data/<id>`、插件配置 `plugin-configs/<id>.json`（用户保存值，覆盖 `plugin.json` 的 `config` 默认段，独立存放以免重建插件时被清单覆盖）；
-  - 会话 `sessions/`：`index.json` + 按工作区分组 `<workspace-group>/<id>/`，含 `conversation.jsonl`（JSONL 只存引用）、`state.json`（父会话、窗口轮数、上下文水位）、`diffs/`（编辑 diff）、`checkpoints/`（每轮改动前快照，保留最近 50 个，供 restore_checkpoint）、`tool-results/`（grep/glob 超限的完整结果）。
+  - 会话 `sessions/`：`index.json` + 按工作区分组 `<workspace-group>/<id>/`，含 `conversation.jsonl`（JSONL 只存引用，每条记录带高精度时间 `Time`）、`state.json`（父会话、窗口轮数、上下文水位、摘要覆盖轮次）、`diffs/`（编辑 diff）、`checkpoints/`（每轮逐轮生成的统一检查点：轮次用户消息时间 + 改动前文件快照；保留最近 50 个，供 `/rollback` 与用户消息菜单）、`tool-results/`（grep/glob 超限的完整结果）。
   - 不要把 MCP / 记忆写进 `SoufflePet.json`。
 - **验收/测试隔离用户数据**：设 `SOUFFLEPET_DATA_DIR` 可把用户数据根目录指向临时目录；不设时为 `~/.souffle`。
 - **UI 架构**：React SPA 是唯一对话/设置界面；桌宠只有 `NativePetWindow` 一个原生渲染窗口。WebView2 初始化失败记录错误并弹一次系统提示，**不回退旧 Avalonia 窗口**；`--legacy-ui`、`--react-ui`、`--webview` 等迁移期开关已删除。

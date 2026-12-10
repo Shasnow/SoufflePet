@@ -109,6 +109,10 @@
 4. 正文经插件 `ResponsePipeline` 后处理，写入 `conversation.jsonl` 与 `state.json`。
 5. 通过 `ChatOp` 事件 → `ChatRpc` → 页面更新气泡；大载荷走 `LocalFileServer` 的 `/state` token。
 
+### 3.1.1 会话回滚
+
+每一轮开始都会在会话目录 `checkpoints/` 生成一个统一检查点，记录该轮用户消息的精确时间与当时的窗口轮数、上下文水位，编辑工具改动文件前再把旧字节懒记进去。用户消息气泡的「回滚到此处」或 `/rollback`（别名 `rewind` / `checkpoint`）→ `ChatSession.RollbackToCheckpointAsync`：按检查点还原文件、按用户消息时间精确截断对话，并把窗口轮数/水位恢复成检查点时的值（界面水位与提示词前缀都回到该轮开始前）；摘要只在目标轮落入其覆盖范围时才清空，回滚到摘要之后的目标会保留摘要；重建后的整段状态通过 `session:reset` 一次性下发。回滚无法撤销，检查点也不再作为模型工具暴露。
+
 ### 3.2 平台消息
 
 插件 `IMessagePlatform.OnMentioned` → `PlatformService`（按 `MessageId` 去重）→ `ChatTriggerRouter` → 固定「平台消息」会话 → 模型调用 `send_platform_message` → `PlatformService` → 插件发送。

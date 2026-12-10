@@ -100,6 +100,8 @@ public sealed partial class ChatSession : IAsyncDisposable, ITurnContextGuard
     private bool _processingPending;
     /// <summary>正在压缩上下文：期间的发送/排队轮次一律延后，避免与历史替换交错。</summary>
     private bool _compacting;
+    /// <summary>正在回滚：期间禁止发送与启动排队轮次，避免与历史截断/重建交错。</summary>
+    private bool _rollingBack;
     /// <summary>手动压缩的取消源：压缩期间没有活动 turn，`/stop` 要靠它才能中断摘要生成。</summary>
     private CancellationTokenSource? _compactCts;
     private bool _disposed;
@@ -223,6 +225,7 @@ public sealed partial class ChatSession : IAsyncDisposable, ITurnContextGuard
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 if (_generating) throw new ChatSessionException("conflict", "正在生成回复，请先停止当前回复");
                 if (_compacting) throw new ChatSessionException("conflict", "正在压缩上下文，请稍候再发送");
+                if (_rollingBack) throw new ChatSessionException("conflict", "正在回滚会话，请稍候再发送");
                 if (SelectedModelLocked() is not { } found)
                     throw new ChatSessionException("invalid_argument", "请先选择模型");
                 if (!IsUsable(found))
@@ -238,11 +241,13 @@ public sealed partial class ChatSession : IAsyncDisposable, ITurnContextGuard
 
             string requestText;
             string displayText;
+            DateTimeOffset turnTime;
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 if (_generating) throw new ChatSessionException("conflict", "正在生成回复，请先停止当前回复");
                 if (_compacting) throw new ChatSessionException("conflict", "正在压缩上下文，请稍候再发送");
+                if (_rollingBack) throw new ChatSessionException("conflict", "正在回滚会话，请稍候再发送");
 
                 // 附件气泡列出文件名；发给模型的正文统一附加 @绝对路径
                 var attachmentLines = string.Join("\n", selected.Select(a => $"[附件] {a.Name}"));
@@ -252,7 +257,8 @@ public sealed partial class ChatSession : IAsyncDisposable, ITurnContextGuard
                         ? text
                         : $"{text}\n{attachmentLines}";
 
-                var userMessage = NewMessage(ChatMessageKinds.User, displayText);
+                turnTime = DateTimeOffset.Now;
+                var userMessage = NewMessage(ChatMessageKinds.User, displayText, time: turnTime);
                 _messages.Add(userMessage);
 
                 // 选中的附件随消息消费；未选中的（理论上页面上没有）继续留在草稿区
@@ -270,7 +276,7 @@ public sealed partial class ChatSession : IAsyncDisposable, ITurnContextGuard
             }
 
             _statistics.AddConversation();
-            StartTurn(model, requestText, displayText, isPlatformNotice: false);
+            StartTurn(model, requestText, displayText, isPlatformNotice: false, turnTime);
             RaiseSummary();
         }
         finally
