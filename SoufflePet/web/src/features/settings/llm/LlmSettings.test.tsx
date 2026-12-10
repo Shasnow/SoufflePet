@@ -67,6 +67,25 @@ describe('LlmSettings', () => {
     expect((contextInput as HTMLInputElement).value).toBe('')
   })
 
+  it('API 密钥可切换明文并复制', async () => {
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText')
+    render(<LlmSettings />)
+
+    const keyInput = (await screen.findByLabelText('API 密钥')) as HTMLInputElement
+    expect(keyInput.type).toBe('password')
+    expect(keyInput.value).toBe('sk-test')
+
+    fireEvent.click(screen.getByRole('button', { name: '显示 API 密钥' }))
+    expect(keyInput.type).toBe('text')
+
+    fireEvent.click(screen.getByRole('button', { name: '复制 API 密钥' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('sk-test'))
+
+    fireEvent.click(screen.getByRole('button', { name: '隐藏 API 密钥' }))
+    expect(keyInput.type).toBe('password')
+    writeText.mockRestore()
+  })
+
   it('手动添加模型后保存会把新模型一起提交', async () => {
     render(<LlmSettings />)
     await waitFor(() => {

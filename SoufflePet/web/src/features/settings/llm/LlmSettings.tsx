@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-import { Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Check, Copy, Eye, EyeOff, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { invoke } from '@/bridge/client'
 import type { ChatModelDto, ProviderDto } from '@/bridge/contracts'
@@ -32,6 +32,8 @@ export function LlmSettings() {
   const [error, setError] = useState<string | null>(null)
   const [fetchStatus, setFetchStatus] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [showKey, setShowKey] = useState(false)
+  const [keyCopied, setKeyCopied] = useState(false)
 
   const load = useCallback(
     async (selectName?: string) => {
@@ -72,6 +74,9 @@ export function LlmSettings() {
     setOriginalName(provider?.name ?? null)
     setFetchStatus('')
     setNewModel('')
+    // 切换提供商时重新隐藏密钥，避免上一个提供商的明文留在界面上
+    setShowKey(false)
+    setKeyCopied(false)
     // creating 是新建态：此时 selected 为 null，不能把刚填的草稿清掉。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, selected, creating])
@@ -88,6 +93,8 @@ export function LlmSettings() {
     setCreating(true)
     setDraft({ name, baseUrl: '', apiKey: '', models: [] })
     setFetchStatus('')
+    setShowKey(false)
+    setKeyCopied(false)
     setError(null)
   }
 
@@ -167,6 +174,17 @@ export function LlmSettings() {
 
     setDraft({ ...draft, models: [...draft.models, { modelId, isActive: true }] })
     setNewModel('')
+  }
+
+  const copyApiKey = async () => {
+    if (!draft?.apiKey) return
+    try {
+      await navigator.clipboard.writeText(draft.apiKey)
+      setKeyCopied(true)
+      window.setTimeout(() => setKeyCopied(false), 1200)
+    } catch {
+      pushToast({ level: 'error', text: '复制失败，请显示密钥后手动复制' })
+    }
   }
 
   const activeCount = draft?.models.filter((model) => model.isActive).length ?? 0
@@ -265,13 +283,36 @@ export function LlmSettings() {
                 </div>
                 <div className="field">
                   <label className="field-label" htmlFor="llm-key">API 密钥</label>
-                  <input
-                    id="llm-key"
-                    className="input"
-                    type="password"
-                    value={draft.apiKey}
-                    onChange={(event) => setDraft({ ...draft, apiKey: event.target.value })}
-                  />
+                  <div className="settings-inline">
+                    <input
+                      id="llm-key"
+                      className="input min-w-0 flex-1"
+                      type={showKey ? 'text' : 'password'}
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={draft.apiKey}
+                      onChange={(event) => setDraft({ ...draft, apiKey: event.target.value })}
+                    />
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={showKey ? '隐藏 API 密钥' : '显示 API 密钥'}
+                      title={showKey ? '隐藏' : '显示'}
+                      onClick={() => setShowKey((value) => !value)}
+                    >
+                      {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label="复制 API 密钥"
+                      title="复制"
+                      disabled={!draft.apiKey}
+                      onClick={() => void copyApiKey()}
+                    >
+                      {keyCopied ? <Check size={14} /> : <Copy size={14} />}
+                    </button>
+                  </div>
                 </div>
               </div>
             </SettingsCard>
@@ -319,11 +360,11 @@ export function LlmSettings() {
                           }}
                           aria-label={`启用 ${model.modelId}`}
                         />
-                        <span className="settings-model-id min-w-0 break-all font-mono text-[12px] leading-[1.5] text-text-1">
+                        <span className="settings-model-id min-w-0 break-all font-mono text-[12px] leading-normal text-text-1">
                           {model.modelId}
                         </span>
                         <input
-                          className="input settings-model-name h-[30px] w-full min-w-0"
+                          className="input settings-model-name h-7.5 w-full min-w-0"
                           placeholder="显示名称（可选）"
                           aria-label={`${model.modelId} 的显示名称`}
                           value={model.name ?? ''}
@@ -335,7 +376,7 @@ export function LlmSettings() {
                           }}
                         />
                         <input
-                          className="input settings-model-context h-[30px] w-full min-w-0"
+                          className="input settings-model-context h-7.5 w-full min-w-0"
                           type="number"
                           min={65536}
                           step={1024}
