@@ -52,7 +52,7 @@ public sealed partial class ChatTools
     private const int ReadFileMaxLines = 8000;
 
     /// <summary>单行过长时的截断字符数，防止压缩代码 / 单行 JSON 一次占满上下文。</summary>
-    private const int ReadFileMaxLineChars = 16384;
+    internal const int ReadFileMaxLineChars = 16384;
 
     /// <summary>读取其他会话记录时默认与允许的最大轮数。</summary>
     private const int SessionHistoryDefaultTurns = 20;

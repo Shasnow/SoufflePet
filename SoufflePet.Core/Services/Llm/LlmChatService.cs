@@ -34,7 +34,14 @@ public sealed record LlmToolCallStartedEvent(string CallId, string Name, string 
 
 /// <summary>一次工具调用已执行结束（CallId 与 Started 事件对应），附带参数与结果。</summary>
 /// <param name="Label">气泡标题；与 Started 事件一致。</param>
-public sealed record LlmToolCallEvent(string CallId, string Name, string Arguments, string Result, string? Label = null)
+/// <param name="Reference">结果正文所在文件的引用（read_file）；非空时会话只保存预览，完整内容按引用重读。</param>
+public sealed record LlmToolCallEvent(
+    string CallId,
+    string Name,
+    string Arguments,
+    string Result,
+    string? Label = null,
+    ChatToolRefState? Reference = null)
     : LlmStreamEvent;
 
 /// <summary>
@@ -466,10 +473,13 @@ public sealed partial class LlmChatService(
 
                 // 工具返回 AIContent 集合（截图、read_file 的图片/音频、MCP 返回的媒体等）：
                 // 文本作为工具结果，媒体内容作为独立用户消息附加，让支持多模态的模型真正看到画面、听到声音。
+                ChatToolRefState? reference = null;
                 if (result is IEnumerable<AIContent> contents)
                 {
                     var list = contents as IList<AIContent> ?? [.. contents];
                     var text = ExtractText(list);
+                    // 结果来自文件内容（read_file）时带上引用：会话只保存预览，展开时按引用重读
+                    reference = ToolFileReference.Find(list);
                     var media = list.OfType<DataContent>().ToList();
                     if (media.Count > 0)
                     {
@@ -477,7 +487,7 @@ public sealed partial class LlmChatService(
                         messages.Add(new ChatMessage(ChatRole.Tool,
                             [new FunctionResultContent(call.CallId, summary)]));
                         messages.Add(new ChatMessage(ChatRole.User, [.. media]));
-                        yield return new LlmToolCallEvent(call.CallId, call.Name, arguments, summary, label);
+                        yield return new LlmToolCallEvent(call.CallId, call.Name, arguments, summary, label, reference);
                         continue;
                     }
 
@@ -486,7 +496,8 @@ public sealed partial class LlmChatService(
                 }
 
                 messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent(call.CallId, result)]));
-                yield return new LlmToolCallEvent(call.CallId, call.Name, arguments, FormatResult(result), label);
+                yield return new LlmToolCallEvent(call.CallId, call.Name, arguments, FormatResult(result), label,
+                    reference);
             }
         }
     }

@@ -652,7 +652,8 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         message.Pending,
         message.ReasoningDone,
         message.Tool is { } tool
-            ? new ToolDetailDto(tool.Name, tool.Args, tool.Result, tool.Label, MapDiffs(tool.Diffs))
+            ? new ToolDetailDto(tool.Name, tool.Args, tool.Result, tool.Label, MapDiffs(tool.Diffs),
+                MapToolRef(tool.Ref))
             : null,
         MapUsage(message.Usage),
         MapAttachment(message.Attachment),
@@ -660,6 +661,11 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
             ? new ApprovalDetailDto(approval.ToolName, approval.Detail, approval.Pending, approval.Outcome)
             : null,
         message.RawText);
+
+    private static ToolRefDto? MapToolRef(ChatToolRefState? reference) => reference is null
+        ? null
+        : new ToolRefDto(reference.Path, reference.Offset, reference.Limit, reference.Size,
+            reference.ContentHash);
 
     private static IReadOnlyList<FileDiffDto>? MapDiffs(IReadOnlyList<ChatFileDiffState>? diffs)
     {
@@ -840,7 +846,7 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         if (patch.ReasoningDone is { } reasoningDone) result["reasoningDone"] = reasoningDone;
         if (patch.Tool is { } tool)
             result["tool"] = new ToolDetailDto(tool.Name, tool.Args, tool.Result, tool.Label,
-                MapDiffs(tool.Diffs));
+                MapDiffs(tool.Diffs), MapToolRef(tool.Ref));
         if (patch.Usage is { } usage) result["usage"] = MapUsage(usage);
         if (patch.Attachment is { } attachment) result["attachment"] = MapAttachment(attachment);
         if (patch.Approval is { } approval)
@@ -1190,8 +1196,8 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
     }
 
     /// <summary>
-    /// 只允许打开该会话已登记的附件，或该会话工作区内的文件。
-    /// 这是网页层唯一能触发本机 ShellExecute 的入口，必须比 settings/文件选择收得更窄。
+    /// 只允许打开该会话已登记的附件、该会话工作区内的文件，或该会话里 read_file 气泡引用过的文件。
+    /// 实际打开交给系统默认程序；可执行/脚本扩展名一律拦截。
     /// </summary>
     private void OpenFile(ChatSession session, string path)
     {
@@ -1206,7 +1212,7 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         }
 
         if (!IsOpenablePath(session, full))
-            throw new BridgeRpcException("forbidden", "只能打开当前会话的附件或工作区内的文件");
+            throw new BridgeRpcException("forbidden", "只能打开当前会话的附件、工作区内的文件，或本会话读取过的文件");
         if (BlockedOpenExtensions.Contains(Path.GetExtension(full)))
             throw new BridgeRpcException("forbidden", "出于安全考虑，不能直接打开可执行/脚本文件");
         if (!File.Exists(full)) throw new BridgeRpcException("not_found", "文件不存在");
@@ -1231,6 +1237,9 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         foreach (var message in snapshot.Messages)
         {
             if (message.Attachment is { } attachment && SamePath(full, attachment.Path)) return true;
+            // read_file 的气泡本身就是文件链接：允许打开模型读过的那个文件
+            // （可执行文件仍由扩展名黑名单拦截）
+            if (message.Tool?.Ref is { } reference && SamePath(full, reference.Path)) return true;
         }
 
         if (snapshot.Workspace is { } current && IsUnder(full, current.Path)) return true;

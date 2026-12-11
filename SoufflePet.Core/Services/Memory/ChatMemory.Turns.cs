@@ -42,6 +42,7 @@ public sealed partial class ChatMemory
         string? model = null,
         string? toolLabel = null,
         IReadOnlyList<ChatFileDiffState>? diffs = null,
+        ChatToolRefState? reference = null,
         DateTimeOffset? time = null)
     {
         // 正文统一去空白：纯空白视作无正文，只有存在思考内容时才继续落库
@@ -66,6 +67,7 @@ public sealed partial class ChatMemory
             CachedInputTokens = cachedInputTokens,
             Model = string.IsNullOrWhiteSpace(model) ? null : model,
             Label = string.IsNullOrWhiteSpace(toolLabel) ? null : toolLabel.Trim(),
+            Ref = reference,
         };
         lock (_gate)
         {

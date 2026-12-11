@@ -70,9 +70,16 @@ interface ChatMessageDto {
   tool?: {
     name: string
     args: string
-    result: string
+    result: string               // 结果预览；有 ref 时只是前 2000 字符（界面不展示，用于回退）
     label?: string               // 气泡标题，如「运行命令 · npm test」；无时回退到「调用工具：name」
     diffs?: FileDiffDto[]        // 编辑工具产生的文件差异；有值时气泡内显示 diff 卡片
+    ref?: {                      // 结果正文所在文件的引用（read_file）：气泡渲染成文件链接
+      path: string               //   点击用 chat.file.open 交给系统默认程序打开原生文件
+      offset: number
+      limit: number
+      size: number
+      contentHash: string        // 读取正文的 SHA-256 摘要，重读时据此判断内容是否被改动
+    }
   }
   usage?: UsageDto
   attachment?: AttachmentDto

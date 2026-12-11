@@ -49,7 +49,7 @@
 3. 路径参数（附件/打开文件/工作区/模型/导入）在宿主 `Path.GetFullPath` 后校验：
    - 文件必须存在；
    - 目录必须存在；
-   - `chat.file.open` 只允许当前会话已登记的附件或会话工作区内的文件，并拒绝 `.exe/.bat/.ps1/.dll/.lnk` 等可执行/脚本扩展名；
+   - `chat.file.open` 只允许当前会话已登记的附件、会话工作区内的文件，或本会话 `read_file` 气泡引用过的文件，并拒绝 `.exe/.bat/.ps1/.dll/.lnk` 等可执行/脚本扩展名；
    - `chat.workspace.open` 只允许打开 `WorkspacePaths` 中已登记的工作区目录或当前活动工作区（`ActiveWorkspacePath`）；
    - 模型导入只允许用户数据目录下的 `models`（`ModelsDirectory`）与用户选择的源目录；
    - 不暴露任意文件读取。

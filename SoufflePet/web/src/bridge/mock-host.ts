@@ -583,6 +583,8 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
           args: '{"path":"D:/notes/table.csv"}',
           result: '日期,输入,缓存命中,输出\n11-03,12480,12300,640\n11-04,15020,14880,720',
           label: '读取 · table.csv',
+          // 文件内容的工具结果只下发预览，展开时按 ref 重读；mock 直接用同一段文本
+          ref: { path: 'D:/notes/table.csv', offset: 1, limit: 2000, size: 96, contentHash: 'mock' },
         },
       },
       {

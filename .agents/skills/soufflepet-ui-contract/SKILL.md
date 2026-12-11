@@ -34,6 +34,6 @@ description: SoufflePet React SPA 与宿主之间的 v1 桥接契约（JSON-RPC 
 
 - 页面不直接读本地文件、不进数据库、不发任意外网请求；一切状态读写走白名单方法。
 - 主题色只用 tokens（`check:colors` 会校验），不要写死颜色值。
-- 本地文件只经 `/local-file?token=` 或 `chat.file.open`（限会话附件 / 工作区内文件，拒绝可执行扩展名）。
+- 本地文件只经 `/local-file?token=` 或 `chat.file.open`（限会话附件 / 工作区内文件 / 本会话 read_file 引用过的文件，拒绝可执行扩展名）。
 - 外部链接只允许 `http/https`；`file:///` 链接转本地路径后走 `chat.file.open`。
 - 页面崩溃或刷新只靠 `hello → snapshot` + `rev` 重同步恢复。

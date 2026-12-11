@@ -76,6 +76,8 @@ public sealed partial class ChatSession : IAsyncDisposable, ITurnContextGuard
     private readonly List<MessageState> _messages = [];
     private readonly List<AttachmentEntry> _attachments = [];
     private readonly List<ChatMessage> _history = [];
+    /// <summary>恢复历史时暂存的预览工具结果：等真正要发请求前再按引用重读完整正文。</summary>
+    private readonly List<PendingToolResult> _pendingToolResults = [];
     private readonly Queue<PendingTurn> _pendingTurns = new();
     /// <summary>工具执行期间产生的文件差异：先按 callId 缓冲，等工具结束事件到达时并入气泡。</summary>
     private readonly Dictionary<string, IReadOnlyList<ChatFileDiffState>> _pendingDiffs = new(StringComparer.Ordinal);

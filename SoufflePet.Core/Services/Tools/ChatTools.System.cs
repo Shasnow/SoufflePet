@@ -110,60 +110,16 @@ public sealed partial class ChatTools
         offset = Math.Max(offset, 1);
         limit = Math.Clamp(limit, 1, ReadFileMaxLines);
 
-        // 文本按行流式读取：跳过起始行之前的内容，读取 limit 行，再多读一行判断是否还有后续内容
-        var builder = new StringBuilder();
-        var lineNumber = 0;
-        var lastLine = 0;
-        var appended = 0;
-        var hasMore = false;
-        try
-        {
-            using var stream = new FileStream(info.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            using var reader = new StreamReader(stream, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
-
-            while (lineNumber < offset - 1)
-            {
-                if (reader.ReadLine() is null) break;
-                lineNumber++;
-            }
-
-            while (true)
-            {
-                var line = reader.ReadLine();
-                if (line is null) break;
-
-                lineNumber++;
-                if (lineNumber > offset + limit - 1)
-                {
-                    hasMore = true;
-                    break;
-                }
-
-                if (appended > 0) builder.Append('\n');
-                if (line.Length > ReadFileMaxLineChars)
-                    builder.Append(line, 0, ReadFileMaxLineChars).Append("…（该行过长已截断）");
-                else
-                    builder.Append(line);
-                appended++;
-                lastLine = lineNumber;
-            }
-        }
-        catch (DecoderFallbackException)
-        {
-            return [new TextContent($"「{info.Name}」是二进制文件（{FormatSize(info.Length)}），无法按文本读取。")];
-        }
-
-        if (builder.ToString().Contains('\0'))
+        // 正文由 ToolFileReference 统一读取与排版：气泡与会话记录只留预览，完整内容按引用重读，
+        // 不在磁盘或内存里另存一份读到的文件内容
+        var read = ToolFileReference.ReadText(info, offset, limit);
+        if (read is not { } text)
             return [new TextContent($"「{info.Name}」是二进制文件（{FormatSize(info.Length)}），无法按文本读取。")];
 
-        if (appended == 0)
-            return [new TextContent($"已到文件末尾：「{info.Name}」共 {lineNumber} 行，第 {offset} 行之后没有内容。")];
+        if (text.Text.Length == 0)
+            return [new TextContent($"已到文件末尾：「{info.Name}」共 {text.LastLine} 行，第 {offset} 行之后没有内容。")];
 
-        var header = $"文件 {info.FullName}（{FormatSize(info.Length)}，第 {offset}–{lastLine} 行）：";
-        if (hasMore)
-            builder.Append($"\n…（已截断，本次返回第 {offset}–{lastLine} 行；可传 offset={lastLine + 1} 继续读取）");
-
-        return [new TextContent($"{header}\n{builder}")];
+        return [ToolFileReference.Attach(text.Text, info.FullName, offset, limit, info.Length)];
     }
 
     /// <summary>图片归一化结果：<see cref="Data" /> 是要发送的字节，<see cref="Converted" /> 表示已取帧重编码为 PNG。</summary>
@@ -249,7 +205,7 @@ public sealed partial class ChatTools
         _ => "文件"
     };
 
-    private static string FormatSize(long bytes) => bytes switch
+    internal static string FormatSize(long bytes) => bytes switch
     {
         >= 1024 * 1024 => $"{bytes / 1024d / 1024d:0.#} MB",
         >= 1024 => $"{bytes / 1024d:0.#} KB",

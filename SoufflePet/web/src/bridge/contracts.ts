@@ -85,6 +85,15 @@ export interface FileDiffDto {
   hunks: DiffHunkDto[]
 }
 
+/** 工具结果的引用（read_file）：气泡渲染成文件链接，点击用 chat.file.open 交给系统默认程序打开。 */
+export interface ToolRefDto {
+  path: string
+  offset: number
+  limit: number
+  size: number
+  contentHash: string
+}
+
 export interface ToolDetailDto {
   name: string
   args: string
@@ -93,6 +102,8 @@ export interface ToolDetailDto {
   label?: string
   /** 编辑工具产生的文件差异；有值时显示 diff 卡片。 */
   diffs?: FileDiffDto[]
+  /** 结果正文的文件引用；有值时气泡作为文件链接打开原文件，不再回传正文。 */
+  ref?: ToolRefDto
 }
 
 export interface ApprovalDetailDto {

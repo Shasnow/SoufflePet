@@ -20,7 +20,7 @@ public sealed partial class ChatMemory
         turn.Time, turn.Role, turn.Text, turn.CallId, turn.ToolName, turn.Arguments, turn.Result,
         turn.Reasoning, turn.Display, turn.IsPlatformNotice, turn.RequestText,
         turn.InputTokens, turn.OutputTokens, turn.CachedInputTokens, turn.Model, turn.Label,
-        turn.DiffFile is { Length: > 0 } file ? LoadDiffFile(file) : null);
+        turn.DiffFile is { Length: > 0 } file ? LoadDiffFile(file) : null, turn.Ref);
 
     /// <summary>把完整 diff 写到会话目录的 <c>diffs/</c>，返回 JSONL 里保存的文件名（调用方须持有锁）。</summary>
     private string? SaveDiffFileLocked(IReadOnlyList<ChatFileDiffState> diffs)

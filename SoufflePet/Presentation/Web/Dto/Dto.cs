@@ -73,12 +73,23 @@ public sealed record FileDiffDto(
     bool Truncated,
     IReadOnlyList<DiffHunkDto> Hunks);
 
+/// <summary>
+/// 工具结果的引用（read_file）：气泡里只有预览，气泡本身作为文件链接交给系统查看器打开。
+/// </summary>
+public sealed record ToolRefDto(
+    string Path,
+    int Offset,
+    int Limit,
+    long Size,
+    string ContentHash);
+
 public sealed record ToolDetailDto(
     string Name,
     string Args,
     string Result,
     string? Label = null,
-    IReadOnlyList<FileDiffDto>? Diffs = null);
+    IReadOnlyList<FileDiffDto>? Diffs = null,
+    ToolRefDto? Ref = null);
 
 public sealed record ApprovalDetailDto(
     string ToolName,

@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  ExternalLink,
   FileText,
   Info,
   RotateCcw,
@@ -17,6 +18,7 @@ import { invoke } from '@/bridge/client'
 import type { ChatMessageDto } from '@/bridge/contracts'
 import { DiffCard } from '@/features/chat/DiffCard'
 import { useSlashPaletteStore } from '@/stores/slashPaletteStore'
+import { useToastStore } from '@/stores/toastStore'
 import { RenderMarkdown } from '@/ui/Markdown'
 import { UsageCapsule } from '@/ui/Usage'
 import { firstLine, formatMessageTime, latestLine } from '@/ui/format'
@@ -43,6 +45,14 @@ const collapseBodyClass =
 const toolLabelClass = 'tool-label mb-0.5 text-[11px] tracking-[0.05em] text-text-3 uppercase'
 const toolCodeClass =
   'tool-code m-0 max-h-[240px] overflow-auto rounded-xs bg-surface-0 px-2.5 py-2 font-mono text-[12px] leading-[1.55] whitespace-pre-wrap text-text-2 [overflow-wrap:anywhere]'
+
+/** 打开本机文件失败时的轻量反馈：文件被删除、移动或路径未获授权都给出可见提示。 */
+function reportOpenFailure(error: unknown): void {
+  useToastStore.getState().push({
+    level: 'error',
+    text: `无法打开文件：${error instanceof Error && error.message ? error.message : String(error)}`,
+  })
+}
 
 /**
  * 从消息上下文直接唤起命令面板：不占用输入框，也不改动当前草稿，
@@ -186,6 +196,33 @@ function MessageItemInner({ sessionId, message, streaming, generating = false, o
 
     case 'tool': {
       const diffs = message.tool?.diffs ?? []
+      // 读取文件的结果就是原文件内容：气泡直接作为文件链接（点击交给系统默认程序打开），
+      // 不再把全文取回界面，既省掉重复读取，也不让文件内容常驻内存
+      if (message.tool?.ref) {
+        const path = message.tool.ref.path
+        return (
+          <div className="message-row group/row flex flex-col items-start py-1.5" data-kind="tool">
+            <div className="bubble bubble-tool relative max-w-[min(90%,720px)] overflow-hidden rounded-lg border border-line bg-surface-1 p-0 text-text-1 wrap-anywhere">
+              <button
+                type="button"
+                className={collapseHeadClass}
+                title={`${path}\n点击用系统默认程序打开`}
+                onClick={() => {
+                  void invoke('chat.file.open', { sessionId, path }).catch(reportOpenFailure)
+                }}
+              >
+                <FileText size={13} />
+                <span className={`${collapseTitleClass} hover:underline`}>
+                  {message.tool.label ?? path}
+                </span>
+                <ExternalLink size={12} className="flex-none text-text-3" />
+              </button>
+            </div>
+            {meta}
+          </div>
+        )
+      }
+
       return (
         <div className="message-row group/row flex flex-col items-start py-1.5" data-kind="tool">
           <div className="bubble bubble-tool relative max-w-[min(90%,720px)] overflow-hidden rounded-lg border border-line bg-surface-1 p-0 text-text-1 wrap-anywhere">
@@ -353,7 +390,7 @@ function MessageItemInner({ sessionId, message, streaming, generating = false, o
               className="attachment-card flex max-w-full min-w-0 items-center gap-2.5 border-0 bg-transparent p-0 text-left"
               onClick={() => {
                 if (message.attachment?.path) {
-                  void invoke('chat.file.open', { sessionId, path: message.attachment.path }).catch(() => undefined)
+                  void invoke('chat.file.open', { sessionId, path: message.attachment.path }).catch(reportOpenFailure)
                 }
               }}
               title={message.attachment?.path}

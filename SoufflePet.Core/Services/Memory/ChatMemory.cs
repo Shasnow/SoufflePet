@@ -27,7 +27,8 @@ public readonly record struct MemoryTurn(
     long? CachedInputTokens = null,
     string? Model = null,
     string? Label = null,
-    IReadOnlyList<ChatFileDiffState>? Diffs = null);
+    IReadOnlyList<ChatFileDiffState>? Diffs = null,
+    ChatToolRefState? Ref = null);
 
 /// <summary>截断对话的结果：删除的记录数、目标轮用户文本（回填草稿）、是否未找到与截断后剩余的用户轮数。</summary>
 public readonly record struct MemoryCutResult(
@@ -290,8 +291,14 @@ public sealed partial class ChatMemory
         /// <summary>工具参数 JSON（仅 tool 记录）。</summary>
         public string? Arguments { get; set; }
 
-        /// <summary>工具完整结果（仅 tool 记录）。</summary>
+        /// <summary>工具完整结果（仅 tool 记录）；结果来自文件内容时这里只有预览，完整正文按 <see cref="Ref" /> 重读。</summary>
         public string? Result { get; set; }
+
+        /// <summary>
+        /// 结果正文所在文件的引用（仅 tool 记录）：read_file 的正文不另存一份，
+        /// 重启恢复请求历史时按引用重读，文件已改动则退回预览。
+        /// </summary>
+        public ChatToolRefState? Ref { get; set; }
 
         /// <summary>工具气泡标题（仅 tool 记录），如「运行命令 · npm test」。</summary>
         public string? Label { get; set; }

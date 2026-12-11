@@ -18,6 +18,7 @@ public sealed partial class ChatSession
     /// <summary>启动时把最近几轮对话（含工具调用记录）恢复到界面与请求历史里。</summary>
     private void LoadRecentHistory()
     {
+        _pendingToolResults.Clear();
         var recent = _memory.RecentTurns(RestoreWindowTurns(), includeTools: true);
         if (recent.Count == 0)
         {
@@ -49,8 +50,12 @@ public sealed partial class ChatSession
 
             if (string.Equals(turn.Role, ChatMemory.ToolRole, StringComparison.OrdinalIgnoreCase))
             {
-                AddToolHistory(turn.CallId, turn.ToolName, turn.Arguments, turn.Result, turn.Text, turn.Reasoning,
-                    pendingAssistantText);
+                // 结果来自文件内容时内存里只有预览：请求历史先放预览，
+                // 真正要发请求前再按引用重读完整正文（ResolveLazyToolResults），避免打开会话时同步读盘
+                var toolMessage = AddToolHistory(turn.CallId, turn.ToolName, turn.Arguments,
+                    turn.Result ?? string.Empty, turn.Text, turn.Reasoning, pendingAssistantText);
+                if (turn.Ref is not null && toolMessage is not null && !string.IsNullOrEmpty(turn.CallId))
+                    _pendingToolResults.Add(new PendingToolResult(toolMessage, turn.CallId, turn));
                 pendingAssistantText = null;
                 AddReasoning(turn.Reasoning, turn.Time);
 
@@ -62,7 +67,7 @@ public sealed partial class ChatSession
                     tool: new ChatToolState(turn.ToolName ?? string.Empty, turn.Arguments ?? string.Empty,
                         turn.Result ?? string.Empty,
                         turn.Label ?? ToolDisplay.Describe(turn.ToolName, turn.Arguments),
-                        turn.Diffs));
+                        turn.Diffs, turn.Ref));
                 if (turn.InputTokens is { } toolInput)
                     bubble.Usage = new ChatUsageState(toolInput, turn.OutputTokens ?? 0,
                         turn.CachedInputTokens ?? 0, turn.Model, turn.Time);
@@ -337,6 +342,8 @@ public sealed partial class ChatSession
         bool announceResult,
         CancellationToken cancellationToken)
     {
+        // 压缩前先把懒加载的预览工具结果补齐，摘要输入才是完整正文
+        ResolveLazyToolResults();
         List<ChatMessage> all;
         List<ChatMessage> tail;
         int discardedUserTurns;
@@ -461,7 +468,46 @@ public sealed partial class ChatSession
         PublishContextUsage(null);
     }
 
-    private void AddToolHistory(
+    /// <summary>
+    /// 恢复一条工具记录的完整结果：有文件引用时按引用重读（长度与内容哈希一致才采用），
+    /// 文件已变化或无法读取时退回预览并注明，避免把过时的内容当成当时的读取结果。
+    /// </summary>
+    private static string RestoreToolResult(MemoryTurn turn)
+    {
+        var preview = turn.Result ?? string.Empty;
+        if (turn.Ref is not { } reference) return preview;
+        return ToolFileReference.Read(reference) ?? $"{preview}\n（原文件已变化或不可读，无法还原完整结果）";
+    }
+
+    /// <summary>一条待重读的工具结果：恢复历史时先放预览，等真正要发请求前再按引用刷新为完整正文。</summary>
+    private readonly record struct PendingToolResult(ChatMessage Message, string CallId, MemoryTurn Turn);
+
+    /// <summary>
+    /// 把恢复历史时留下的预览占位替换成按引用重读的完整正文（在真正发请求前调用）。
+    /// 读盘放锁外，只有替换消息内容时才短暂持锁，避免阻塞界面读快照。
+    /// </summary>
+    private void ResolveLazyToolResults()
+    {
+        PendingToolResult[] pending;
+        lock (_gate)
+        {
+            if (_pendingToolResults.Count == 0) return;
+            pending = [.. _pendingToolResults];
+            _pendingToolResults.Clear();
+        }
+
+        foreach (var item in pending)
+        {
+            var text = RestoreToolResult(item.Turn);
+            lock (_gate)
+            {
+                item.Message.Contents.Clear();
+                item.Message.Contents.Add(new FunctionResultContent(item.CallId, text));
+            }
+        }
+    }
+
+    private ChatMessage? AddToolHistory(
         string? callId,
         string? name,
         string? arguments,
@@ -474,7 +520,7 @@ public sealed partial class ChatSession
         {
             if (!string.IsNullOrEmpty(assistantText)) _history.Add(new ChatMessage(ChatRole.Assistant, assistantText));
             _history.Add(new ChatMessage(ChatRole.Assistant, fallbackText));
-            return;
+            return null;
         }
 
         List<AIContent> contents = [];
@@ -482,7 +528,9 @@ public sealed partial class ChatSession
         if (!string.IsNullOrEmpty(assistantText)) contents.Add(new TextContent(assistantText));
         contents.Add(new FunctionCallContent(callId, name, ParseArguments(arguments)));
         _history.Add(new ChatMessage(ChatRole.Assistant, contents));
-        _history.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent(callId, result)]));
+        var toolMessage = new ChatMessage(ChatRole.Tool, [new FunctionResultContent(callId, result)]);
+        _history.Add(toolMessage);
+        return toolMessage;
     }
 
     private static Dictionary<string, object?>? ParseArguments(string? json)

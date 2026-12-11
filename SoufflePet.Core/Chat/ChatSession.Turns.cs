@@ -75,6 +75,8 @@ public sealed partial class ChatSession
         bool isPlatformNotice,
         DateTimeOffset turnTime)
     {
+        // 恢复历史时留下的预览工具结果，在真正发请求前补齐完整正文（懒加载，避免打开会话时同步读盘）
+        ResolveLazyToolResults();
         var segment = string.Empty;
         string? pendingToolText = null;
         var roundReasoning = new StringBuilder();
@@ -287,12 +289,18 @@ public sealed partial class ChatSession
                         var toolText = FormatToolCall(call);
                         var toolLabel = call.Label ?? ToolDisplay.Describe(call.Name, call.Arguments);
                         var toolDiffs = TakePendingDiffs(call.CallId);
+                        // 结果来自文件内容（read_file）时只在气泡与会话记录里留预览，
+                        // 完整正文由请求历史持有（模型需要它），界面气泡直接链到原文件
+                        var toolReference = call.Reference;
+                        var toolResult = toolReference is null
+                            ? call.Result
+                            : ToolFileReference.Preview(call.Result);
                         if (toolBubbles.Remove(call.CallId, out var completed))
                         {
                             completed.Text = toolText;
                             // 执行中气泡可能已经由 Started 事件算过标题，事件没带标题时优先保留它
-                            completed.Tool = new ChatToolState(call.Name, call.Arguments, call.Result,
-                                call.Label ?? completed.Tool?.Label ?? toolLabel, toolDiffs);
+                            completed.Tool = new ChatToolState(call.Name, call.Arguments, toolResult,
+                                call.Label ?? completed.Tool?.Label ?? toolLabel, toolDiffs, toolReference);
                             Emit(new ChatOpMessageText(completed.Id, "set", toolText));
                             Emit(new ChatOpMessagePatchOp(completed.Id,
                                 new ChatMessagePatch(Tool: completed.Tool)));
@@ -302,7 +310,8 @@ public sealed partial class ChatSession
                             var late = NewMessage(
                                 ChatMessageKinds.Tool,
                                 toolText,
-                                tool: new ChatToolState(call.Name, call.Arguments, call.Result, toolLabel, toolDiffs));
+                                tool: new ChatToolState(call.Name, call.Arguments, toolResult, toolLabel, toolDiffs,
+                                    toolReference));
                             late.Expanded = false;
                             AddToolBubble(late);
                         }
@@ -314,7 +323,8 @@ public sealed partial class ChatSession
                         var assistantText = pendingToolText;
                         pendingToolText = null;
                         _memory.AddTurn(ChatMemory.ToolRole, toolText, call.CallId, call.Name, call.Arguments,
-                            call.Result, toolReasoning, toolLabel: toolLabel, diffs: toolDiffs);
+                            toolResult, toolReasoning, toolLabel: toolLabel, diffs: toolDiffs,
+                            reference: toolReference);
                         AddToolHistory(call.CallId, call.Name, call.Arguments, call.Result, toolText,
                             toolReasoning, assistantText);
                         break;
