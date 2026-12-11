@@ -43,7 +43,8 @@ public interface IAppWindowService
 }
 
 /// <summary>
-/// React 主窗口服务：首次呼出时创建 <see cref="AppWebWindow" /> 并复用（关闭只隐藏）。
+/// React 主窗口服务：首次呼出时创建 <see cref="AppWebWindow" /> 并复用（关闭只隐藏，
+/// 隐藏期间 WebView2 由窗口侧挂起渲染、不销毁，呼出即恢复原页面）。
 /// 热键实现与 PowerNotificationService 一致——桌宠窗口的 WndProc 由 Avalonia 接管，
 /// 用 Win32Properties.AddWndProcHookCallback 挂进钩子链拦截 WM_HOTKEY，
 /// 因此直接复用桌宠窗口句柄注册热键，无需自建消息窗口。

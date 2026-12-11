@@ -20,7 +20,8 @@ using SoufflePet.Utils;
 namespace SoufflePet.Presentation.Windows.Web;
 
 /// <summary>
-/// React SPA 主窗口：唯一常驻的 WebView2 窗口，关闭只隐藏。
+/// React SPA 主窗口：唯一常驻的 WebView2 窗口，关闭只隐藏；
+/// 隐藏期间挂起 WebView2 渲染（不销毁），呼出即恢复原页面。
 /// 只负责窗口外观/几何/拖拽缩放/焦点与 WebView 生命周期；业务状态全部经 WebBridgeServer。
 /// </summary>
 public sealed class AppWebWindow : Window, IAppWindowCommands
@@ -56,6 +57,9 @@ public sealed class AppWebWindow : Window, IAppWindowCommands
     private readonly WebBridgeServer _bridge;
     private readonly ChatRpc _rpc;
     private Uri? _appOrigin;
+
+    /// <summary>WebView2 适配器句柄（取 ICoreWebView2Controller 用）；适配器重建时刷新。</summary>
+    private IPlatformHandle? _webViewHandle;
 
     private bool _allowClose;
     private bool _positioned;
@@ -108,6 +112,8 @@ public sealed class AppWebWindow : Window, IAppWindowCommands
             : Color.FromRgb(0x1B, 0x1C, 0x1E));
 
         _view = new NativeWebView { Background = Background };
+        _view.AdapterCreated += OnAdapterCreated;
+        _view.AdapterDestroyed += OnAdapterDestroyed;
         _view.EnvironmentRequested += OnEnvironmentRequested;
         _view.NavigationStarted += OnNavigationStarted;
         _view.NewWindowRequested += OnNewWindowRequested;
@@ -158,6 +164,7 @@ public sealed class AppWebWindow : Window, IAppWindowCommands
 
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        SetWebViewVisible(true);
         BringToForeground();
         FocusInput();
         _bridge.RefreshSnapshot();
@@ -197,6 +204,8 @@ public sealed class AppWebWindow : Window, IAppWindowCommands
     {
         CaptureNormalGeometry();
         SaveGeometry();
+        // 窗口隐藏后 WebView2 不该继续出帧：挂起渲染，呼出时再恢复（页面与状态保留）。
+        SetWebViewVisible(false);
         Hide();
         PublishWindowState();
     }
@@ -531,12 +540,31 @@ public sealed class AppWebWindow : Window, IAppWindowCommands
     {
         _theme.Changed -= OnThemeChanged;
         _settings.PropertyChanged -= OnSettingsChanged;
+        _view.AdapterCreated -= OnAdapterCreated;
+        _view.AdapterDestroyed -= OnAdapterDestroyed;
+        _view.EnvironmentRequested -= OnEnvironmentRequested;
         _view.NavigationStarted -= OnNavigationStarted;
         _view.NewWindowRequested -= OnNewWindowRequested;
         _bridge.PageReady -= OnPageReady;
         _bridge.Dispose();
         _rpc.Dispose();
     }
+
+    /// <summary>
+    /// 适配器重建（首次挂载 / WebView2 恢复）后刷新句柄，并按当前窗口可见性重新应用挂起状态：
+    /// 进程崩溃恢复出的新控制器默认可见，窗口仍隐藏时必须再置为不可见。
+    /// </summary>
+    private void OnAdapterCreated(object? sender, WebViewAdapterEventArgs e)
+    {
+        _webViewHandle = e.TryGetPlatformHandle();
+        SetWebViewVisible(IsVisible);
+    }
+
+    private void OnAdapterDestroyed(object? sender, WebViewAdapterEventArgs e) => _webViewHandle = null;
+
+    /// <summary>只对 WebView2 后端生效；句柄缺失或后端不同（其它平台）时跳过，句柄类型异常首次告警。</summary>
+    private void SetWebViewVisible(bool visible) =>
+        WebView2Visibility.SetVisible(_webViewHandle ?? _view.TryGetPlatformHandle(), visible);
 
     /// <summary>人设面板改了称呼后同步任务栏/Alt-Tab 标题；属性变更可能来自 RPC 线程，需切回 UI 线程。</summary>
     private void OnSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

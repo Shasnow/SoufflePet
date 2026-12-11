@@ -93,7 +93,7 @@ dotnet test SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj            
 
 ## Agent
 
-`Ctrl+Alt+Space`、左键单击桌宠或托盘菜单「主窗口」呼出 React 主窗口（再次触发收起）。窗口为单例，关闭只隐藏、内容保留，输入区的停止按钮可中断当前一轮生成。对话、设置与会话管理都在同一个单页应用里。
+`Ctrl+Alt+Space`、左键单击桌宠或托盘菜单「主窗口」呼出 React 主窗口（再次触发收起）。窗口为单例，关闭只隐藏、内容保留，隐藏期间暂停 WebView2 渲染以省 CPU/GPU，呼出即恢复原页面。输入区的停止按钮可中断当前一轮生成。对话、设置与会话管理都在同一个单页应用里。
 
 ### 对话模型
 

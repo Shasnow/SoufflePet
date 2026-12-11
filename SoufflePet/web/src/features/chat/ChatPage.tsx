@@ -124,9 +124,13 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
   const openedRef = useRef<string | null>(null)
 
   const targetId = sessionId ?? activeId ?? null
-  const chat = useChatStore((state) =>
+  const storedChat = useChatStore((state) =>
     targetId ? state.bySession[targetId] ?? null : null,
   )
+  // 切走的会话只留轻量壳（消息已释放）：按未加载处理，等 session.open 的快照回来再渲染，
+  // 避免闪出空对话或把上一份消息当成本次的
+  const evicted = useChatStore((state) => (targetId ? Boolean(state.evicted[targetId]) : false))
+  const chat = evicted ? null : storedChat
 
   useEffect(() => {
     if (!targetId) return

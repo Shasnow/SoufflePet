@@ -150,6 +150,11 @@ export function mergeChatSnapshot(
 
 interface ChatState {
   bySession: Record<string, ChatSnapshotDto>
+  /**
+   * 消息已释放的会话：切走时清空消息列表，切回时以宿主的 session.open 快照为准。
+   * 只保留壳（草稿、附件、待回答提问等轻量状态），避免每个打开过的会话都常驻一份完整消息。
+   */
+  evicted: Record<string, true>
   activeId: string | null
   setActive: (id: string | null) => void
   setSnapshot: (session: ChatSnapshotDto | null, activeId: string | null) => void
@@ -161,10 +166,38 @@ interface ChatState {
   removeSession: (id: string) => void
 }
 
+/** 从标记表里去掉某个会话（收到新快照时调用）；本来就没有时返回原对象，避免多余渲染。 */
+function clearEvicted(evicted: Record<string, true>, id: string): Record<string, true> {
+  if (!evicted[id]) return evicted
+  const next = { ...evicted }
+  delete next[id]
+  return next
+}
+
 export const useChatStore = create<ChatState>()((set) => ({
   bySession: {},
+  evicted: {},
   activeId: null,
-  setActive: (activeId) => set({ activeId }),
+  setActive: (activeId) =>
+    set((state) => {
+      if (state.activeId === activeId) return { activeId }
+
+      // 切走的会话不再渲染：释放消息正文。草稿 / 附件 / 待回答提问等轻量状态保留，
+      // 侧栏的「有待回答提问」判断与后台会话的草稿仍然可用。
+      let bySession = state.bySession
+      let evicted = state.evicted
+      for (const [id, session] of Object.entries(state.bySession)) {
+        if (id === activeId || session.messages.length === 0) continue
+        if (bySession === state.bySession) {
+          bySession = { ...state.bySession }
+          evicted = { ...state.evicted }
+        }
+        bySession[id] = { ...session, messages: [], hasMoreMessages: false }
+        evicted[id] = true
+      }
+
+      return { activeId, bySession, evicted }
+    }),
   setSnapshot: (session, activeId) =>
     set((state) => ({
       activeId,
@@ -174,6 +207,7 @@ export const useChatStore = create<ChatState>()((set) => ({
             [session.sessionId]: mergeChatSnapshot(state.bySession[session.sessionId], session),
           }
         : state.bySession,
+      evicted: session ? clearEvicted(state.evicted, session.sessionId) : state.evicted,
     })),
   upsertSnapshot: (session) =>
     set((state) => ({
@@ -181,17 +215,31 @@ export const useChatStore = create<ChatState>()((set) => ({
         ...state.bySession,
         [session.sessionId]: mergeChatSnapshot(state.bySession[session.sessionId], session),
       },
+      evicted: clearEvicted(state.evicted, session.sessionId),
     })),
   applyOps: (sessionId, ops) =>
     set((state) => {
       const current = state.bySession[sessionId]
       if (!current) return state
-      return { bySession: { ...state.bySession, [sessionId]: reduceChatOps(current, ops) } }
+
+      const applied = reduceChatOps(current, ops)
+      // 消息已释放的会话只同步轻量状态（提问、附件、生成中、草稿等），消息增量直接丢弃：
+      // 切回时会重新取快照，没必要让后台会话再把消息堆起来
+      if (!state.evicted[sessionId]) {
+        return { bySession: { ...state.bySession, [sessionId]: applied } }
+      }
+
+      return {
+        bySession: {
+          ...state.bySession,
+          [sessionId]: { ...applied, messages: [], hasMoreMessages: false },
+        },
+      }
     }),
   prependMessages: (sessionId, messages, hasMoreMessages) =>
     set((state) => {
       const current = state.bySession[sessionId]
-      if (!current) return state
+      if (!current || state.evicted[sessionId]) return state
       const known = new Set(current.messages.map((message) => message.id))
       const older = messages.filter((message) => !known.has(message.id))
       return {
@@ -220,7 +268,7 @@ export const useChatStore = create<ChatState>()((set) => ({
     set((state) => {
       const bySession = { ...state.bySession }
       delete bySession[id]
-      return { bySession }
+      return { bySession, evicted: clearEvicted(state.evicted, id) }
     }),
 }))
 
