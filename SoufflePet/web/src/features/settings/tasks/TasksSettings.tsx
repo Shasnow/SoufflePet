@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Shasnow
 
 import { Clock, Play, Plus, Trash2 } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { invoke } from '@/bridge/client'
 import type { ChatModelDto, ScheduledTaskLogDto, TaskDto, TaskInputDto } from '@/bridge/contracts'
@@ -73,6 +74,16 @@ function scheduleText(task: TaskDto): string {
     default:
       return task.kind
   }
+}
+
+/** 弹窗内的分组标题：把任务、调度、投递分开，避免字段从头到尾挤成一列。 */
+function FormSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-3">
+      <h3 className="m-0 text-[11.5px] font-[650] tracking-[0.1em] text-text-3">{title}</h3>
+      {children}
+    </section>
+  )
 }
 
 /** 卡片底部右侧的下次执行时间。 */
@@ -334,13 +345,52 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
         }}
         title={editing?.id ? '编辑定时任务' : '新建定时任务'}
         description="任务内容会作为提示词交给桌宠；启用后由调度器到点触发。"
-        className="max-w-[min(760px,calc(100vw-48px))]"
+        size="wide"
+        footer={
+          editing ? (
+            <div className="flex w-full flex-col gap-2">
+              <SettingsError message={error} />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {editing.id ? (
+                  <div className="flex items-center gap-2">
+                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => void runNow()}>
+                      <Play size={13} /> 立即执行
+                    </button>
+                    <button type="button" className="btn btn-sm btn-danger" onClick={() => setConfirmDelete(true)}>
+                      <Trash2 size={13} /> 删除
+                    </button>
+                  </div>
+                ) : (
+                  <span className="field-hint">保存后会按所选计划自动触发。</span>
+                )}
+                <div className="flex items-center gap-2">
+                  <button type="button" className="btn btn-ghost" onClick={closeEditor}>
+                    取消
+                  </button>
+                  <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>
+                    {busy ? '保存中…' : '保存'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : null
+        }
       >
         {editing ? (
-          <div className="settings-form" style={{ marginTop: 14 }}>
-            <SettingsError message={error} />
+          <div className="grid items-stretch gap-5 min-[900px]:grid-cols-[minmax(0,1fr)_340px]">
+            <section className="flex min-h-[360px] flex-col gap-3">
+              <h3 className="m-0 text-[11.5px] font-[650] tracking-[0.1em] text-text-3">任务内容</h3>
+              <textarea
+                id="task-content"
+                className="textarea min-h-[300px] flex-1"
+                placeholder="例如：提醒我起来喝水，并关心一下我的状态"
+                value={editing.content}
+                onChange={(event) => update({ content: event.target.value })}
+              />
+              <p className="field-hint">到点后作为提示词发给桌宠；写清目标、范围和期望结果，执行会更稳定。</p>
+            </section>
 
-            <div className="settings-grid-2">
+            <div className="flex min-w-0 flex-col gap-4">
               <div className="field">
                 <label className="field-label" htmlFor="task-name">名称</label>
                 <input
@@ -350,231 +400,225 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
                   onChange={(event) => update({ name: event.target.value })}
                 />
               </div>
-              <div className="field">
-                <label className="field-label" htmlFor="task-kind">调度方式</label>
-                <select
-                  id="task-kind"
-                  className="select"
-                  value={editing.kind}
-                  onChange={(event) => {
-                    const kind = event.target.value as TaskInputDto['kind']
-                    const today = new Date()
-                    const onceDate =
-                      kind === 'once' && !editing.onceDate
-                        ? `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
-                        : editing.onceDate
-                    update({ kind, onceDate, timeOfDay: editing.timeOfDay ?? '09:00' })
-                  }}
-                >
-                  <option value="once">单次</option>
-                  <option value="daily">每日</option>
-                  <option value="weekly">每周</option>
-                  <option value="monthly">每月</option>
-                  <option value="interval">固定间隔</option>
-                </select>
-              </div>
-            </div>
 
-            <div className="field">
-              <label className="field-label" htmlFor="task-content">任务内容</label>
-              <textarea
-                id="task-content"
-                className="textarea"
-                rows={4}
-                placeholder="例如：提醒我起来喝水，并关心一下我的状态"
-                value={editing.content}
-                onChange={(event) => update({ content: event.target.value })}
-              />
-            </div>
+              <FormSection title="调度">
+                <div className="field">
+                  <label className="field-label" htmlFor="task-kind">调度方式</label>
+                  <select
+                    id="task-kind"
+                    className="select"
+                    value={editing.kind}
+                    onChange={(event) => {
+                      const kind = event.target.value as TaskInputDto['kind']
+                      const today = new Date()
+                      const onceDate =
+                        kind === 'once' && !editing.onceDate
+                          ? `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+                          : editing.onceDate
+                      update({ kind, onceDate, timeOfDay: editing.timeOfDay ?? '09:00' })
+                    }}
+                  >
+                    <option value="once">单次</option>
+                    <option value="daily">每日</option>
+                    <option value="weekly">每周</option>
+                    <option value="monthly">每月</option>
+                    <option value="interval">固定间隔</option>
+                  </select>
+                </div>
 
-            {editing.kind === 'once' ? (
-              <div className="settings-grid-2">
-                <div className="field">
-                  <label className="field-label" htmlFor="task-once-date">日期</label>
-                  <input
-                    id="task-once-date"
-                    className="input"
-                    type="date"
-                    value={editing.onceDate ?? ''}
-                    onChange={(event) => update({ onceDate: event.target.value })}
-                  />
-                </div>
-                <div className="field">
-                  <label className="field-label" htmlFor="task-once-time">时间</label>
-                  <input
-                    id="task-once-time"
-                    className="input"
-                    type="time"
-                    value={editing.timeOfDay ?? '09:00'}
-                    onChange={(event) => update({ timeOfDay: event.target.value })}
-                  />
-                </div>
-              </div>
-            ) : editing.kind === 'interval' ? (
-              <div className="field" style={{ maxWidth: 220 }}>
-                <label className="field-label" htmlFor="task-interval">间隔（分钟）</label>
-                <input
-                  id="task-interval"
-                  className="input"
-                  type="number"
-                  min={1}
-                  max={43200}
-                  value={editing.intervalMinutes}
-                  onChange={(event) => update({ intervalMinutes: Number(event.target.value) || 60 })}
-                />
-              </div>
-            ) : (
-              <>
-                <div className="field" style={{ maxWidth: 220 }}>
-                  <label className="field-label" htmlFor="task-time">触发时间</label>
-                  <input
-                    id="task-time"
-                    className="input"
-                    type="time"
-                    value={editing.timeOfDay ?? '09:00'}
-                    onChange={(event) => update({ timeOfDay: event.target.value })}
-                  />
-                </div>
-                {editing.kind === 'monthly' ? (
-                  <div className="field" style={{ maxWidth: 220 }}>
-                    <label className="field-label" htmlFor="task-month-day">每月日期</label>
+                {editing.kind === 'once' ? (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="field">
+                      <label className="field-label" htmlFor="task-once-date">日期</label>
+                      <input
+                        id="task-once-date"
+                        className="input"
+                        type="date"
+                        value={editing.onceDate ?? ''}
+                        onChange={(event) => update({ onceDate: event.target.value })}
+                      />
+                    </div>
+                    <div className="field">
+                      <label className="field-label" htmlFor="task-once-time">时间</label>
+                      <input
+                        id="task-once-time"
+                        className="input"
+                        type="time"
+                        value={editing.timeOfDay ?? '09:00'}
+                        onChange={(event) => update({ timeOfDay: event.target.value })}
+                      />
+                    </div>
+                  </div>
+                ) : editing.kind === 'interval' ? (
+                  <div className="field">
+                    <label className="field-label" htmlFor="task-interval">间隔（分钟）</label>
                     <input
-                      id="task-month-day"
+                      id="task-interval"
                       className="input"
                       type="number"
                       min={1}
-                      max={31}
-                      value={editing.dayOfMonth}
-                      onChange={(event) =>
-                        update({ dayOfMonth: Math.min(31, Math.max(1, Number(event.target.value) || 1)) })
-                      }
+                      max={43200}
+                      value={editing.intervalMinutes}
+                      onChange={(event) => update({ intervalMinutes: Number(event.target.value) || 60 })}
                     />
-                    <p className="field-hint">当月没有该日期时按当月最后一天执行。</p>
+                    <p className="field-hint">最小 1 分钟，最大 43200 分钟（30 天）。</p>
                   </div>
-                ) : null}
-                {editing.kind === 'weekly' ? (
-                  <div className="field">
-                    <div className="field-label">星期</div>
-                    <div className="settings-weekdays flex flex-wrap gap-[5px]">
-                      {WEEKDAYS.map((label, day) => (
-                        <label
-                          className="settings-weekday inline-flex items-center gap-1 rounded-xs border border-line bg-surface-1 px-2 py-1 text-[11.5px] text-text-2 has-[input:checked]:border-accent has-[input:checked]:text-text-1 [&>input]:[accent-color:var(--accent)]"
-                          key={label}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={editing.weekdays.includes(day)}
-                            onChange={(event) =>
-                              update({
-                                weekdays: event.target.checked
-                                  ? [...editing.weekdays, day].sort()
-                                  : editing.weekdays.filter((item) => item !== day),
-                              })
-                            }
-                          />
-                          <span>{label}</span>
-                        </label>
-                      ))}
+                ) : editing.kind === 'weekly' ? (
+                  <>
+                    <div className="field">
+                      <label className="field-label" htmlFor="task-time">触发时间</label>
+                      <input
+                        id="task-time"
+                        className="input"
+                        type="time"
+                        value={editing.timeOfDay ?? '09:00'}
+                        onChange={(event) => update({ timeOfDay: event.target.value })}
+                      />
                     </div>
+                    <div className="field">
+                      <div className="field-label">星期</div>
+                      <div className="settings-weekdays flex flex-wrap gap-[5px]">
+                        {WEEKDAYS.map((label, day) => (
+                          <label
+                            className="settings-weekday inline-flex items-center gap-1 rounded-xs border border-line bg-surface-1 px-2 py-1 text-[11.5px] text-text-2 has-[input:checked]:border-accent has-[input:checked]:text-text-1 [&>input]:[accent-color:var(--accent)]"
+                            key={label}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={editing.weekdays.includes(day)}
+                              onChange={(event) =>
+                                update({
+                                  weekdays: event.target.checked
+                                    ? [...editing.weekdays, day].sort()
+                                    : editing.weekdays.filter((item) => item !== day),
+                                })
+                              }
+                            />
+                            <span>{label}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                ) : editing.kind === 'monthly' ? (
+                  <>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="field">
+                        <label className="field-label" htmlFor="task-month-day">每月日期</label>
+                        <input
+                          id="task-month-day"
+                          className="input"
+                          type="number"
+                          min={1}
+                          max={31}
+                          value={editing.dayOfMonth}
+                          onChange={(event) =>
+                            update({ dayOfMonth: Math.min(31, Math.max(1, Number(event.target.value) || 1)) })
+                          }
+                        />
+                      </div>
+                      <div className="field">
+                        <label className="field-label" htmlFor="task-time">触发时间</label>
+                        <input
+                          id="task-time"
+                          className="input"
+                          type="time"
+                          value={editing.timeOfDay ?? '09:00'}
+                          onChange={(event) => update({ timeOfDay: event.target.value })}
+                        />
+                      </div>
+                    </div>
+                    <p className="field-hint">当月没有该日期时按当月最后一天执行。</p>
+                  </>
+                ) : (
+                  <div className="field">
+                    <label className="field-label" htmlFor="task-time">触发时间</label>
+                    <input
+                      id="task-time"
+                      className="input"
+                      type="time"
+                      value={editing.timeOfDay ?? '09:00'}
+                      onChange={(event) => update({ timeOfDay: event.target.value })}
+                    />
                   </div>
-                ) : null}
-              </>
-            )}
+                )}
+              </FormSection>
 
-            <div className="field">
-              <label className="field-label" htmlFor="task-session">投递会话</label>
-              <select
-                id="task-session"
-                className="select"
-                value={editing.sessionId ?? ''}
-                onChange={(event) =>
-                  // 空字符串表示显式清空，宿主据此改回任务独立会话；
-                  // 不能用 undefined（序列化时会被省略，宿主会当成“保持原值”）
-                  update({ sessionId: event.target.value })
-                }
-              >
-                <option value="">不指定（使用任务独立会话）</option>
-                {editing.sessionId && !targetSessions.some((item) => item.id === editing.sessionId) ? (
-                  <option value={editing.sessionId}>{editing.sessionId}（已失效）</option>
-                ) : null}
-                {targetSessions.map((item) => (
-                  <option value={item.id} key={item.id}>
-                    {item.title}{item.workspaceName ? ` · ${item.workspaceName}` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="settings-grid-2">
-              <div className="field">
-                <label className="field-label" htmlFor="task-workspace">投递工作区</label>
-                <select
-                  id="task-workspace"
-                  className="select"
-                  value={editing.workspacePath ?? ''}
-                  disabled={Boolean(editing.sessionId)}
-                  onChange={(event) => update({ workspacePath: event.target.value || undefined })}
-                >
-                  <option value="">不指定（默认分组）</option>
-                  {editing.workspacePath && !workspaces.some((item) => item.path === editing.workspacePath) ? (
-                    <option value={editing.workspacePath}>{editing.workspacePath}（已失效）</option>
-                  ) : null}
-                  {workspaces.map((item) => (
-                    <option value={item.path} key={item.path}>{item.name}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="task-model">对话模型</label>
-                <select
-                  id="task-model"
-                  className="select"
-                  value={editing.modelKey ?? ''}
-                  onChange={(event) => update({ modelKey: event.target.value || undefined })}
-                >
-                  <option value="">沿用会话当前模型</option>
-                  {editing.modelKey && !models.some((item) => item.key === editing.modelKey) ? (
-                    <option value={editing.modelKey}>{editing.modelKey}（已停用）</option>
-                  ) : null}
-                  {models.map((item) => (
-                    <option value={item.key} key={item.key}>
-                      {item.provider} · {item.name || item.modelId}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <p className="field-hint">
-              指定会话后，提醒会直接进入该会话且工作区不再生效；不指定会话时，任务会在指定工作区下创建与任务同名的独立会话（没有则自动新建）。指定模型会切换投递会话使用的模型，不改动全局默认模型。
-            </p>
-
-            <Toggle
-              checked={editing.enabled}
-              onChange={(enabled) => update({ enabled })}
-              label="启用该任务"
-            />
-
-            <div className="task-dialog-actions mt-1 flex flex-wrap items-center justify-between gap-2">
-              {editing.id ? (
-                <div className="task-dialog-group flex items-center gap-2">
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => void runNow()}>
-                    <Play size={13} /> 立即执行
-                  </button>
-                  <button type="button" className="btn btn-sm btn-danger" onClick={() => setConfirmDelete(true)}>
-                    <Trash2 size={13} /> 删除
-                  </button>
+              <FormSection title="投递">
+                <div className="field">
+                  <label className="field-label" htmlFor="task-session">投递会话</label>
+                  <select
+                    id="task-session"
+                    className="select"
+                    value={editing.sessionId ?? ''}
+                    onChange={(event) =>
+                      // 空字符串表示显式清空，宿主据此改回任务独立会话；
+                      // 不能用 undefined（序列化时会被省略，宿主会当成“保持原值”）
+                      update({ sessionId: event.target.value })
+                    }
+                  >
+                    <option value="">不指定（使用任务独立会话）</option>
+                    {editing.sessionId && !targetSessions.some((item) => item.id === editing.sessionId) ? (
+                      <option value={editing.sessionId}>{editing.sessionId}（已失效）</option>
+                    ) : null}
+                    {targetSessions.map((item) => (
+                      <option value={item.id} key={item.id}>
+                        {item.title}{item.workspaceName ? ` · ${item.workspaceName}` : ''}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-              ) : (
-                <span />
-              )}
-              <div className="task-dialog-group flex items-center gap-2">
-                <button type="button" className="btn btn-ghost" onClick={closeEditor}>
-                  取消
-                </button>
-                <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>
-                  {busy ? '保存中…' : '保存'}
-                </button>
-              </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="field">
+                    <label className="field-label" htmlFor="task-workspace">投递工作区</label>
+                    <select
+                      id="task-workspace"
+                      className="select"
+                      value={editing.workspacePath ?? ''}
+                      disabled={Boolean(editing.sessionId)}
+                      onChange={(event) => update({ workspacePath: event.target.value || undefined })}
+                    >
+                      <option value="">不指定（默认分组）</option>
+                      {editing.workspacePath && !workspaces.some((item) => item.path === editing.workspacePath) ? (
+                        <option value={editing.workspacePath}>{editing.workspacePath}（已失效）</option>
+                      ) : null}
+                      {workspaces.map((item) => (
+                        <option value={item.path} key={item.path}>{item.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label className="field-label" htmlFor="task-model">对话模型</label>
+                    <select
+                      id="task-model"
+                      className="select"
+                      value={editing.modelKey ?? ''}
+                      onChange={(event) => update({ modelKey: event.target.value || undefined })}
+                    >
+                      <option value="">沿用会话当前模型</option>
+                      {editing.modelKey && !models.some((item) => item.key === editing.modelKey) ? (
+                        <option value={editing.modelKey}>{editing.modelKey}（已停用）</option>
+                      ) : null}
+                      {models.map((item) => (
+                        <option value={item.key} key={item.key}>
+                          {item.provider} · {item.name || item.modelId}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <p className="field-hint">
+                  指定会话后任务结果直接写入该会话；留空则在所选工作区下创建同名独立会话。指定模型只作用于该任务，不改动全局默认模型。
+                </p>
+              </FormSection>
+
+              <Toggle
+                checked={editing.enabled}
+                onChange={(enabled) => update({ enabled })}
+                label="启用该任务"
+              />
             </div>
           </div>
         ) : null}
