@@ -17,23 +17,32 @@ namespace SoufflePet.Core.Services.Tools;
 public sealed partial class ChatTools
 {
     /// <summary>
-    /// 列出本地所有会话（id、标题、工作区、更新时间、消息数）；子代理会话属于内部执行细节，不在列表里出现。
+    /// 列出本地会话（id、标题、工作区、更新时间、消息数）；子代理会话属于内部执行细节，
+    /// 定时任务的独立会话默认也不列出——它们由任务自己维护，混进列表会淹没用户主动开的会话。
+    /// 两类会话都仍可按 id 用 get_session_history 直接读取。
     /// </summary>
     private string ListSessions(
         [Description("只列出该日期更新过的会话，格式 yyyy-MM-dd；不传则列出全部会话")]
-        string? date = null)
+        string? date = null,
+        [Description("是否包含定时任务的独立会话，默认 false（不列出）")]
+        bool includeScheduledTasks = false)
     {
         var store = ChatSessionStore.CreateDefault();
         if (!TryLoadSessionIndex(store, out var index, out var error)) return error;
         if (!TryParseSessionDay(date, out var day, out error)) return error;
 
-        // 子代理会话是内部执行细节：列表里隐藏，但仍可按 id 用 get_session_history 直接读取
-        var visible = index.Sessions
-            .Where(record => string.IsNullOrEmpty(record.ParentSessionId))
-            .ToList();
-        return visible.Count == 0
-            ? "当前没有任何会话记录。"
-            : DescribeSessions(visible, CurrentSessionId(), day);
+        // 子代理会话是内部执行细节：列表里隐藏；定时任务会话默认隐藏，显式要求时才列出
+        var visible = FilterSessionsForList(index.Sessions, includeScheduledTasks);
+        if (visible.Count == 0)
+        {
+            // 有日期过滤时沿用 DescribeSessions 的「某天没有更新」说法；否则说明是被隐藏的两类会话
+            if (day is not null) return DescribeSessions(visible, CurrentSessionId(), day);
+            return index.Sessions.Count == 0
+                ? "当前没有任何会话记录。"
+                : "当前没有可列出的会话（子代理与定时任务会话默认不列出；可按 id 用 get_session_history 直接读取，或传 includeScheduledTasks）。";
+        }
+
+        return DescribeSessions(visible, CurrentSessionId(), day);
     }
 
     /// <summary>读取指定会话最近若干轮或指定时间段的用户与助手消息（含子代理会话）。</summary>
@@ -117,6 +126,17 @@ public sealed partial class ChatTools
 
         return builder.ToString();
     }
+
+    /// <summary>
+    /// 列表可见范围：始终隐藏子代理会话；定时任务会话默认隐藏（<paramref name="includeScheduledTasks" /> 为 true 时才列出）。
+    /// 抽成独立方法便于单测，避免测试要为工具准备完整的会话索引。
+    /// </summary>
+    internal static List<SessionRecord> FilterSessionsForList(
+        IEnumerable<SessionRecord> sessions, bool includeScheduledTasks) =>
+        sessions
+            .Where(record => string.IsNullOrEmpty(record.ParentSessionId))
+            .Where(record => includeScheduledTasks || string.IsNullOrEmpty(record.ScheduledTaskId))
+            .ToList();
 
     /// <summary>读取会话索引；失败时返回可读错误，交给工具原样回传。</summary>
     private static bool TryLoadSessionIndex(

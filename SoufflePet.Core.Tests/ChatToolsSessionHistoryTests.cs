@@ -54,4 +54,24 @@ public sealed class ChatToolsSessionHistoryTests
         Assert.Contains("格式无效", error);
         Assert.Contains("end", error);
     }
+
+    [Fact]
+    public void ListFilterHidesSubagentAndScheduledTaskSessionsByDefault()
+    {
+        var now = DateTimeOffset.Now;
+        var normal = Record("normal", "普通会话");
+        var subagent = Record("sub", "子代理会话", parent: "normal");
+        var scheduled = Record("task", "日报", scheduledTask: "task-1");
+
+        // 默认只留普通会话
+        var visible = ChatTools.FilterSessionsForList([normal, subagent, scheduled], includeScheduledTasks: false);
+        Assert.Equal(["normal"], visible.Select(record => record.Id));
+
+        // 显式要求时列出定时任务会话，但子代理会话仍不出现
+        var withTasks = ChatTools.FilterSessionsForList([normal, subagent, scheduled], includeScheduledTasks: true);
+        Assert.Equal(["normal", "task"], withTasks.Select(record => record.Id));
+
+        SessionRecord Record(string id, string title, string? parent = null, string? scheduledTask = null) =>
+            new(id, title, null, now, now, 0, null, null, parent, scheduledTask);
+    }
 }

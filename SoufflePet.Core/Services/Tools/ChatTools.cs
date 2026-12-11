@@ -223,7 +223,7 @@ public sealed partial class ChatTools
             AIFunctionFactory.Create(
                 ListSessions,
                 "list_sessions",
-                "列出本地所有会话（不含子代理会话），可只列某天更新过的会话"),
+                "列出本地会话（不含子代理会话与定时任务会话），可只列某天更新过的会话"),
             AIFunctionFactory.Create(
                 GetSessionHistory,
                 "get_session_history",
