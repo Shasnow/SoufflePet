@@ -491,7 +491,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
             ChatModelConfig model,
             IReadOnlyList<Microsoft.Extensions.AI.ChatMessage> history,
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken,
-            ITurnContextGuard? contextGuard = null)
+            IChatSession? session = null)
         {
             await Task.Yield();
             yield return new LlmTextDelta("ok");

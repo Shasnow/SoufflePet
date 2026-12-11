@@ -368,7 +368,7 @@ public sealed class PlatformCommandTests : IAsyncLifetime
             ChatModelConfig model,
             IReadOnlyList<Microsoft.Extensions.AI.ChatMessage> history,
             [EnumeratorCancellation] CancellationToken cancellationToken,
-            ITurnContextGuard? contextGuard = null)
+            IChatSession? session = null)
         {
             lock (_prompts) _prompts.Add(string.Join("\n", history.Select(message => message.Text)));
             await Task.Yield();

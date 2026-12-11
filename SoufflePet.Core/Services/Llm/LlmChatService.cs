@@ -62,16 +62,16 @@ public interface ILlmChatService
     /// （调用方可用于界面展示）。请求会自动注入系统提示词。
     /// 接口/网络错误以异常抛出，取消通过 cancellationToken 传递。
     /// </summary>
-    /// <param name="contextGuard">
-    /// 工具循环的上下文守卫：每轮工具调用后的下一次请求前询问一次。工具结果（大段文件内容、
-    /// 截图）会把上下文顶过窗口，而只有会话知道怎么压缩，所以在这里回调；为了不影响
-    /// 没有守卫的实现，参数可省略。
+    /// <param name="session">
+    /// 发起本次请求的会话：工具循环每轮调用后的下一次请求前问一次「要不要压缩」——工具结果
+    /// （大段文件内容、截图）会把上下文顶过窗口，而只有会话知道怎么压缩；会话也提供
+    /// 系统提示词快照的落盘位置。参数可省略，省略时没有上下文守卫、不落盘快照。
     /// </param>
     IAsyncEnumerable<LlmStreamEvent> StreamAsync(
         ChatModelConfig model,
         IReadOnlyList<ChatMessage> history,
         CancellationToken cancellationToken,
-        ITurnContextGuard? contextGuard = null);
+        IChatSession? session = null);
 
     /// <summary>
     /// 上下文压缩专用：把完整对话历史原样带上，追加一条压缩指令；不注入工具、无工具循环，
@@ -82,21 +82,6 @@ public interface ILlmChatService
         IReadOnlyList<ChatMessage> history,
         string instruction,
         CancellationToken cancellationToken);
-}
-
-/// <summary>
-/// 工具循环里的上下文守卫：在每轮工具调用之后、下一次请求之前问一次「要不要压缩」。
-/// 工具循环在 <see cref="LlmChatService" /> 内部，而压缩（生成摘要 + 替换会话历史）由会话负责，
-/// 所以用这个窄接口把两边接起来，不让 LLM 服务认识会话。
-/// </summary>
-public interface ITurnContextGuard
-{
-    /// <summary>
-    /// 需要时压缩上下文。会话只按上一轮响应报告的实际输入量判断水位，不在这里估算即将发出的请求。
-    /// 返回 null 表示无需改动，请求按原样发出；返回历史表示已压缩，调用方要用它（配上系统提示词）
-    /// 重建本次请求，否则工具循环会继续按压缩前那份超窗的消息发请求。
-    /// </summary>
-    Task<IReadOnlyList<ChatMessage>?> CompactIfNeededAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -138,10 +123,10 @@ public sealed partial class LlmChatService(
         ChatModelConfig model,
         IReadOnlyList<ChatMessage> history,
         [EnumeratorCancellation] CancellationToken cancellationToken,
-        ITurnContextGuard? contextGuard = null)
+        IChatSession? session = null)
     {
         var chars = 0;
-        var events = StreamCoreAsync(model, history, contextGuard, cancellationToken)
+        var events = StreamCoreAsync(model, history, session, cancellationToken)
             .GetAsyncEnumerator(cancellationToken);
         try
         {
@@ -173,6 +158,33 @@ public sealed partial class LlmChatService(
         finally
         {
             await events.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// 把系统提示词快照写进会话目录（<c>system-prompt.md</c>）供排查：
+    /// 按该会话记录的哈希只在提示词变化时覆盖写；没有会话上下文时不落盘。
+    /// </summary>
+    private async Task SaveSystemPromptSnapshotAsync(
+        IChatSession? session,
+        string prompt,
+        string hash,
+        CancellationToken cancellationToken)
+    {
+        if (session?.PromptSnapshotDirectory is not { } directory) return;
+        if (string.Equals(session.PromptSnapshotHash, hash, StringComparison.Ordinal)) return;
+
+        var path = Path.Combine(directory, "system-prompt.md");
+        try
+        {
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(path, prompt, cancellationToken).ConfigureAwait(false);
+            session.PromptSnapshotHash = hash;
+        }
+        catch (Exception ex)
+        {
+            // 快照只是排查辅助，写失败不影响本轮对话
+            Logger.Warning(ex, "write system prompt snapshot failed path={Path}", path);
         }
     }
 
@@ -249,7 +261,7 @@ public sealed partial class LlmChatService(
     private async IAsyncEnumerable<LlmStreamEvent> StreamCoreAsync(
         ChatModelConfig model,
         IReadOnlyList<ChatMessage> history,
-        ITurnContextGuard? contextGuard,
+        IChatSession? session,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var endpoint = OpenAiEndpoint.BaseUrl(model.BaseUrl);
@@ -277,14 +289,15 @@ public sealed partial class LlmChatService(
         // 逐字节稳定，后续提问可以持续命中缓存。调整顺序前请先读这段注释。
         var messages = new List<ChatMessage>(history.Count + 3);
         var stringSystemPrompt = BuildSystemPrompt();
+        var systemPromptHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(stringSystemPrompt)));
         // 记录哈希：两次请求的哈希相同，说明系统提示词这段前缀没变、缓存仍有效，
         // 排查「命中率突然掉到 0」时先看这里有没有每轮都变。
         Logger.Debug("System prompt hash={Hash} chars={Length}",
-            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(stringSystemPrompt)))[..16],
+            systemPromptHash[..16],
             stringSystemPrompt.Length);
-        await File.WriteAllTextAsync(
-            Path.Combine(AppContext.BaseDirectory, "logs", "latest_system_prompt.md"), 
-            stringSystemPrompt, cancellationToken);
+        // 快照写进会话目录供排查：提示词大多轮次不变，按哈希只在变化时覆盖，避免每轮重写磁盘。
+        await SaveSystemPromptSnapshotAsync(session, stringSystemPrompt, systemPromptHash, cancellationToken)
+            .ConfigureAwait(false);
         messages.Add(new ChatMessage(ChatRole.System, stringSystemPrompt));
 
         // 历史里已经包含本轮用户消息（以及附加的当前时间，由 ChatSession 组装并写入历史）：
@@ -327,8 +340,8 @@ public sealed partial class LlmChatService(
             // 工具循环会把工具结果（整段文件内容、截图）接进请求，水位可能在中途越过窗口：
             // 每轮请求前问一次守卫，压缩后用它重建请求（系统提示词 + 摘要 + 最近原文）。
             // 首轮由会话在进入本轮对话前就检查过，这里只管中途增长的部分。
-            if (round > 0 && contextGuard is not null
-                && await contextGuard
+            if (round > 0 && session is not null
+                && await session
                         .CompactIfNeededAsync(cancellationToken)
                         .ConfigureAwait(false)
                     is { } compactedHistory)

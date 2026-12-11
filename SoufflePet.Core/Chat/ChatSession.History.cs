@@ -217,7 +217,7 @@ public sealed partial class ChatSession
     /// 压缩失败时**不**在这里按轮数丢弃：本轮工具循环还在跑，丢掉历史会让已经执行过的工具结果
     /// 与调用消息对不上；兜底交给下一轮对话按正常路径处理。
     /// </summary>
-    async Task<IReadOnlyList<ChatMessage>?> ITurnContextGuard.CompactIfNeededAsync(
+    async Task<IReadOnlyList<ChatMessage>?> IChatSession.CompactIfNeededAsync(
         CancellationToken cancellationToken)
     {
         ChatModelConfig? model;

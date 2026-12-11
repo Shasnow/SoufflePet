@@ -1709,7 +1709,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Func<ChatModelConfig, IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>, int>? actualInput = null,
         string summary = "已压缩的对话摘要",
         Action<IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>>? onSummarize = null,
-        Func<ITurnContextGuard, Task<IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>?>>? guard = null,
+        Func<IChatSession, Task<IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>?>>? guard = null,
         Func<CancellationToken, Task>? summarizeDelay = null)
         : ILlmChatService
     {
@@ -1721,15 +1721,15 @@ public sealed class ChatSessionTests : IAsyncLifetime
             ChatModelConfig model,
             IReadOnlyList<Microsoft.Extensions.AI.ChatMessage> history,
             [EnumeratorCancellation] CancellationToken cancellationToken,
-            ITurnContextGuard? contextGuard = null)
+            IChatSession? session = null)
         {
             var asked = false;
             await foreach (var evt in stream(model, history, cancellationToken))
             {
                 yield return evt;
-                if (asked || evt is not LlmUsageEvent || guard is null || contextGuard is null) continue;
+                if (asked || evt is not LlmUsageEvent || guard is null || session is null) continue;
                 asked = true;
-                await guard(contextGuard);
+                await guard(session);
             }
 
             if (actualInput is not null)

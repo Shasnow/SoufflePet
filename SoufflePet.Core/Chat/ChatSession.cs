@@ -43,7 +43,7 @@ public sealed record CompactionOutcome(CompactionStatus Status, string Message)
 /// 消息/草稿/附件/模型/审批/工作区/用量/Ask 全部由本类持有，界面只镜像 <see cref="ChatOp" /> 事件。
 /// 内部用锁保护状态、单一生成任务串行执行一轮对话；不引用 Avalonia/Dispatcher，也不使用 async void。
 /// </summary>
-public sealed partial class ChatSession : IAsyncDisposable, ITurnContextGuard
+public sealed partial class ChatSession : IAsyncDisposable, IChatSession
 {
     private static readonly ILogger Logger = Log.ForContext<ChatSession>();
 
@@ -172,6 +172,18 @@ public sealed partial class ChatSession : IAsyncDisposable, ITurnContextGuard
     /// 与轮次内 <c>ToolInvocationContext.SessionDirectory</c> 指向的目录一致。
     /// </summary>
     internal string SessionDirectory => _memory.SessionDirectory;
+
+    /// <summary>系统提示词快照跟着会话目录走：每个会话各自一份，随会话删除一起清理。</summary>
+    string? IChatSession.PromptSnapshotDirectory => SessionDirectory;
+
+    /// <summary>系统提示词快照已落盘的内容哈希；同一会话同一时刻只有一轮生成，无需加锁。</summary>
+    private string? _promptSnapshotHash;
+
+    string? IChatSession.PromptSnapshotHash
+    {
+        get => _promptSnapshotHash;
+        set => _promptSnapshotHash = value;
+    }
 
     public string Title
     {

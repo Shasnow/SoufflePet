@@ -299,7 +299,7 @@ public sealed class SubagentServiceTests : IAsyncLifetime
             ChatModelConfig model,
             IReadOnlyList<Microsoft.Extensions.AI.ChatMessage> history,
             CancellationToken cancellationToken,
-            ITurnContextGuard? contextGuard = null) => stream(model, history, cancellationToken);
+            IChatSession? session = null) => stream(model, history, cancellationToken);
 
         public async IAsyncEnumerable<LlmStreamEvent> SummarizeAsync(
             ChatModelConfig model,
