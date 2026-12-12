@@ -67,4 +67,36 @@ describe('TasksSettings', () => {
       )
     })
   })
+
+  it('间隔输入可以清空后重新输入，保存时才校验', async () => {
+    render(<TasksSettings />)
+
+    await waitFor(() => {
+      expect(screen.getByText('日报')).toBeTruthy()
+    })
+    fireEvent.click(screen.getByRole('button', { name: /日报/ }))
+    fireEvent.change(await screen.findByLabelText('调度方式'), { target: { value: 'interval' } })
+
+    const input = (await screen.findByLabelText('间隔（分钟）')) as HTMLInputElement
+    expect(input.value).toBe('60')
+
+    // 清空后必须保持为空，不能被立刻填回默认值
+    fireEvent.change(input, { target: { value: '' } })
+    expect(input.value).toBe('')
+
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect((await screen.findAllByText('间隔至少要 1 分钟')).length).toBeGreaterThan(0)
+    expect(vi.mocked(invoke).mock.calls.some(([method]) => method === 'settings.tasks.save')).toBe(false)
+
+    fireEvent.change(input, { target: { value: '15' } })
+    expect(input.value).toBe('15')
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith(
+        'settings.tasks.save',
+        expect.objectContaining({ kind: 'interval', intervalMinutes: 15 }),
+      )
+    })
+  })
 })

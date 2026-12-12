@@ -167,6 +167,11 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
 
   const save = async () => {
     if (!editing) return
+    // 间隔输入允许清空后再输入，保存时才校验，避免输入过程被强行填回 60
+    if (editing.kind === 'interval' && editing.intervalMinutes < 1) {
+      setError('间隔至少要 1 分钟')
+      return
+    }
     setBusy(true)
     setError(null)
     try {
@@ -415,7 +420,13 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
                         kind === 'once' && !editing.onceDate
                           ? `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
                           : editing.onceDate
-                      update({ kind, onceDate, timeOfDay: editing.timeOfDay ?? '09:00' })
+                      update({
+                        kind,
+                        onceDate,
+                        timeOfDay: editing.timeOfDay ?? '09:00',
+                        intervalMinutes:
+                          kind === 'interval' && !editing.intervalMinutes ? 60 : editing.intervalMinutes,
+                      })
                     }}
                   >
                     <option value="once">单次</option>
@@ -458,8 +469,12 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
                       type="number"
                       min={1}
                       max={43200}
-                      value={editing.intervalMinutes}
-                      onChange={(event) => update({ intervalMinutes: Number(event.target.value) || 60 })}
+                      value={editing.intervalMinutes || ''}
+                      onChange={(event) =>
+                        update({
+                          intervalMinutes: event.target.value === '' ? 0 : Number(event.target.value),
+                        })
+                      }
                     />
                     <p className="field-hint">最小 1 分钟，最大 43200 分钟（30 天）。</p>
                   </div>
