@@ -287,4 +287,44 @@ public sealed class SessionCheckpointTests : IDisposable
             "当前会话还没有检查点：开始一轮对话后才会生成。",
             SessionCheckpoints.FormatList(SessionCheckpoints.Load(_session)));
     }
+
+    [Fact]
+    public void DropFromTurnTimeKeepsOnlyEarlierCheckpoints()
+    {
+        var ids = new List<string>();
+        for (var index = 0; index < 4; index++)
+            ids.Add(NewTurn(Start.AddMinutes(index)).Id!);
+
+        // 回滚到第 3 轮之前：该轮及之后（第 3、4 轮）的检查点都该被删掉
+        SessionCheckpoints.DropFromTurnTime(_session, Start.AddMinutes(2));
+
+        var remaining = SessionCheckpoints.Load(_session);
+        Assert.Equal(2, remaining.Count);
+        Assert.DoesNotContain(remaining, item => item.Id == ids[2]);
+        Assert.DoesNotContain(remaining, item => item.Id == ids[3]);
+        Assert.Contains(remaining, item => item.Id == ids[1]);
+        // 目录也要真的删掉，而不只是从列表里过滤
+        var directories = Directory
+            .EnumerateDirectories(Path.Combine(_session, SessionCheckpoints.RootDirectoryName))
+            .Select(Path.GetFileName)
+            .ToList();
+        Assert.DoesNotContain(ids[2], directories);
+        Assert.DoesNotContain(ids[3], directories);
+    }
+
+    [Fact]
+    public void DropFromTurnTimeLeavesLegacyCheckpointsWithoutTurnTime()
+    {
+        var legacy = Path.Combine(_session, SessionCheckpoints.RootDirectoryName, "20200101-000000-000-legacy");
+        Directory.CreateDirectory(legacy);
+        File.WriteAllText(Path.Combine(legacy, SessionCheckpoints.ManifestFileName),
+            """{"Id":"20200101-000000-000-legacy","Files":[]}""");
+        var current = NewTurn(Start);
+
+        SessionCheckpoints.DropFromTurnTime(_session, Start);
+
+        var remaining = SessionCheckpoints.Load(_session);
+        Assert.DoesNotContain(remaining, item => item.Id == current.Id);
+        Assert.Contains(remaining, item => item.Id == "20200101-000000-000-legacy");
+    }
 }

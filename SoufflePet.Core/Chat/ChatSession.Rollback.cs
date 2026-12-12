@@ -91,6 +91,10 @@ public sealed partial class ChatSession
                 directory, target.Id, null, CancellationToken.None);
             var noFileChanges = fileResult.CheckpointId is null;
 
+            // 目标轮及之后的检查点已随对话一并截断，再留就会在命令面板里显示成「该轮提问已不可用」；
+            // 必须在文件还原之后删除，否则还原选区会缺掉这些轮次记录的文件
+            SessionCheckpoints.DropFromTurnTime(directory, boundary);
+
             var draft = cut.UserText ?? string.Empty;
             var removedMessages = RebuildAfterRollback(
                 draft, windowTurns, target.Manifest.ContextInputTokens);

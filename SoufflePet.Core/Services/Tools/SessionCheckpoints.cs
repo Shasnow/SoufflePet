@@ -65,6 +65,32 @@ internal static class SessionCheckpoints
         [.. Load(sessionDirectory).Where(checkpoint => checkpoint.Manifest.TurnTime is not null)];
 
     /// <summary>
+    /// 只保留 <paramref name="boundary" /> 之前（不含该轮）的检查点：回滚会截断目标轮及之后的对话，
+    /// 这些轮次的检查点已经无对话可回滚，留着只会在命令面板里变成「该轮提问已不可用」。
+    /// </summary>
+    public static void DropFromTurnTime(string sessionDirectory, DateTimeOffset boundary)
+    {
+        var removable = LoadRollbackable(sessionDirectory)
+            .Where(checkpoint => checkpoint.Manifest.TurnTime >= boundary)
+            .ToList();
+        if (removable.Count == 0) return;
+
+        foreach (var checkpoint in removable)
+        {
+            try
+            {
+                // 旧版本生成、缺少 TurnTime 的检查点比较结果为 null，不会进入上面的列表，保持不动
+                Directory.Delete(checkpoint.Directory, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Logger.Warning(ex, "drop rolled back checkpoint failed directory={Directory}",
+                    checkpoint.Directory);
+            }
+        }
+    }
+
+    /// <summary>
     /// 回滚到 <paramref name="checkpointId" /> 那一轮开始之前（撤销该轮及之后的所有文件改动）；
     /// id 为空时取最近一个检查点。<paramref name="fullPath" /> 非空时只回滚该文件。
     /// </summary>
