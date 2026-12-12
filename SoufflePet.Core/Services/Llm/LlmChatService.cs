@@ -190,28 +190,34 @@ public sealed partial class LlmChatService(
 
     /// <summary>
     /// 拼装系统提示词。缓存友好：系统提示词处在整个请求的最前面，任何一处变化都会让服务端的
-    /// 前缀缓存从变化处起全部失效。因此各块按「变化频率从低到高」排列——
-    /// 人设 → 工作区（AGENTS.md / SOUFFLE.md）→ 技能清单 → 子代理 → 消息平台 → 记忆系统；
+    /// 前缀缓存从变化处起全部失效。因此各块按「变化频率从低到高、跨会话共享程度从高到低」排列：
+    /// 全局块 人设（仅设置里改）→ 子代理（代码常量，恒定）→ 消息平台（插件加载/卸载）
+    /// → 记忆系统（remember/forget，且按更新时间重排）；
+    /// 会话块 技能清单（会扫描当前工作区 .agents/skills、.souffle/skills，跨工作区不同）
+    /// → 工作区（路径与 AGENTS.md / SOUFFLE.md，跨会话不同）。
+    /// 只有前四个全局块同一时刻对所有会话逐字节相同；技能清单与工作区都随工作区变化，
+    /// 必须排在全局块之后，且工作区体量最大、变化最多，放在最后。
     /// 随每轮提问变化的「当前时间」不写进系统提示词，改由 ChatSession 追加到本轮用户消息末尾
     /// 并随消息进入历史，让「系统提示词 + 历史对话」这段前缀逐字节稳定，后续提问可以持续命中缓存。
     /// 调整顺序前请先读这段注释。
     /// </summary>
     private string BuildSystemPrompt()
     {
+        // 人设：仅在设置里修改，极低变化；通常体量较大，放最前让稳定前缀尽量长
         var systemPrompt = new StringBuilder("You are an AI agent powered by SoufflePet.\n\n");
         systemPrompt.AppendLine("## 人设\n");
         systemPrompt.AppendLine(settings.ChatSystemPrompt);
 
-        // 工作区信息：工作目录下的 AGENTS.md 与 SOUFFLE.md：每次对话重新读取完整内容，改动后下一轮立即生效
-        BuildWorkspaceBlock(systemPrompt);
-        // 技能清单：每轮注入已启用技能的 frontmatter（名称+描述），正文由模型按需调用 read_skill 读取
-        skills.BuildCatalog(systemPrompt);
-        // 子代理用法：静态说明，告诉模型何时创建子代理以及三个工具怎么配合
+        // 子代理：代码里的静态说明，恒定不变，紧跟人设
         BuildSubagentBlock(systemPrompt);
-        // 消息平台：只有真的接入了平台才注入使用说明，没有平台时提示词里不出现这类内容
+        // 消息平台：由插件注册的 IMessagePlatform 生成，随插件加载/卸载变化；全局共享，体量小
         BuildPlatformBlock(systemPrompt);
-        // 记忆系统（长期记忆档案 + remember/forget 说明）：只在 remember / forget 后变化，放在系统提示词最末位，尽量少影响前缀
+        // 记忆系统：全局记忆档案，remember/forget 变化且按 UpdatedAt 重排；全局共享
         memory.BuildMemoryBlock(systemPrompt);
+        // 技能清单：扫描用户级与「当前工作区」的 skills/，随工作区切换变化，属会话级内容，放在全局块之后
+        skills.BuildCatalog(systemPrompt);
+        // 工作区：当前工作区路径 + AGENTS.md / SOUFFLE.md 全文，随会话切换与文件编辑变化，放最后
+        BuildWorkspaceBlock(systemPrompt);
 
         return systemPrompt.ToString();
     }

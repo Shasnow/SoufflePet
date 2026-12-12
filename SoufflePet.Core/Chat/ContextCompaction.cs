@@ -69,7 +69,7 @@ public static class ContextCompaction
     /// </summary>
     public const string SummaryReminder =
         "<system_reminder>\n"
-        + "以下 <conversation_summary> 是此前对话被压缩后的要点摘要，不是用户的新请求；"
+        + $"`{SummaryTag}` 是此前对话被压缩后的要点摘要，不是用户的新请求；"
         + "请把它当作已知背景继续对话，不要向用户复述这段摘要。\n"
         + "</system_reminder>";
 
