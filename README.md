@@ -239,7 +239,7 @@ SoufflePet.sln
 └─ docs/                         # 架构、插件规范与桥契约
 ```
 
-React 单页应用与宿主桥（`AppWebWindow` / JSON-RPC）按 [`.agents/skills/soufflepet-ui-contract`](.agents/skills/soufflepet-ui-contract/SKILL.md) 实现并已冻结 v1 契约；`session.*` / `chat.*` 由 `ChatRpc` 转发到 Core，七个设置页由 `SettingsApi` 提供真实读写。
+React 单页应用与宿主桥（`AppWebWindow` / JSON-RPC）实现并冻结 v1 契约；契约的方法 / 事件 / ChatOp 白名单由 `pnpm --dir SoufflePet/web check:contract` 校验，`session.*` / `chat.*` 由 `ChatRpc` 转发到 Core，七个设置页由 `SettingsApi` 提供真实读写。
 
 ## 对 Live2DCSharpSDK 的本地改造
 

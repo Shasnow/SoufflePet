@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Shasnow
 
 /**
- * React SPA 与宿主之间的 v1 契约。字段定义以 .agents/skills/soufflepet-ui-contract/SKILL.md 为准。
+ * React SPA 与宿主之间的 v1 契约：字段以此文件与宿主 Presentation/Web/Dto/Dto.cs 为准，
+ * 方法 / 事件 / ChatOp 白名单由 scripts/check-contract.mjs（pnpm check:contract）校验。
  * 任何新增都必须是可选字段/新方法；语义变更必须升 protocolVersion。
  */
 

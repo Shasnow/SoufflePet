@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Shasnow
+#
+# 行尾策略（原来只写在 AGENTS.md 里，现在由 git 与 scripts/check-docs.mjs 共同执行）：
+#   - Live2D SDK 子项目保持 CRLF：本地改造与上游 diff 依赖它（git diff --strip-trailing-cr）。
+#   - 其余源码统一 LF，避免「整文件行尾变更」混进功能 diff。
+* text=auto eol=lf
+
+Live2DCSharpSDK.App/**       text eol=crlf
+Live2DCSharpSDK.Framework/** text eol=crlf
+Live2DCSharpSDK.OpenGL/**    text eol=crlf
+
+*.png binary
+*.ico binary
+*.dll binary
+*.zip binary

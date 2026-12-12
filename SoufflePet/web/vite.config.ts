@@ -2,15 +2,33 @@
 // Copyright (C) 2026 Shasnow
 
 import { fileURLToPath, URL } from 'node:url'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { runRepoChecks } from './scripts/repo-checks'
+
+/**
+ * 构建期跑仓库结构检查（scripts/check-docs.mjs）：SPDX 头、命名空间对齐、禁用开关、
+ * 字号工具类等约定都在这里变成构建失败，而不是只写在 AGENTS.md 里。
+ * 检查很轻（只读文本），dev 启动也跑一次；违规直接抛错并打印明细。
+ */
+function repoChecks(): Plugin {
+  return {
+    name: 'soufflepet-repo-checks',
+    apply: 'build',
+    buildStart() {
+      const result = runRepoChecks()
+      if (result.ok) return
+      this.error(result.output)
+    },
+  }
+}
 
 // 产物写入宿主 wwwroot/app，由 LocalFileServer 以 /app/ 前缀提供。
 // base 必须是 /app/，否则 WebView 里用 /app/index.html 打开页面时资源路径会落到站点根。
 export default defineConfig({
   base: '/app/',
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), repoChecks()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
