@@ -50,7 +50,7 @@ public sealed partial class ChatSession
 
             if (string.Equals(turn.Role, ChatMemory.ToolRole, StringComparison.OrdinalIgnoreCase))
             {
-                // 结果来自文件内容时内存里只有预览：请求历史先放预览，
+                // 结果来自文件内容时内存里只有引用：请求历史先留空占位，
                 // 真正要发请求前再按引用重读完整正文（ResolveLazyToolResults），避免打开会话时同步读盘
                 var toolMessage = AddToolHistory(turn.CallId, turn.ToolName, turn.Arguments,
                     turn.Result ?? string.Empty, turn.Text, turn.Reasoning, pendingAssistantText);
@@ -469,14 +469,13 @@ public sealed partial class ChatSession
     }
 
     /// <summary>
-    /// 恢复一条工具记录的完整结果：有文件引用时按引用重读（长度与内容哈希一致才采用），
-    /// 文件已变化或无法读取时退回预览并注明，避免把过时的内容当成当时的读取结果。
+    /// 恢复一条工具记录的完整结果：有文件引用时按引用重读（长度与内容哈希一致才采用）；
+    /// 文件已变化或无法读取时回一条明确的「无法还原」提示，绝不把那时的旧正文当成读取结果。
     /// </summary>
     private static string RestoreToolResult(MemoryTurn turn)
     {
-        var preview = turn.Result ?? string.Empty;
-        if (turn.Ref is not { } reference) return preview;
-        return ToolFileReference.Read(reference) ?? $"{preview}\n（原文件已变化或不可读，无法还原完整结果）";
+        if (turn.Ref is not { } reference) return turn.Result ?? string.Empty;
+        return ToolFileReference.Read(reference) ?? ToolFileReference.UnresolvedNotice;
     }
 
     /// <summary>一条待重读的工具结果：恢复历史时先放预览，等真正要发请求前再按引用刷新为完整正文。</summary>

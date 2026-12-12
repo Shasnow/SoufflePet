@@ -291,12 +291,12 @@ public sealed partial class ChatMemory
         /// <summary>工具参数 JSON（仅 tool 记录）。</summary>
         public string? Arguments { get; set; }
 
-        /// <summary>工具完整结果（仅 tool 记录）；结果来自文件内容时这里只有预览，完整正文按 <see cref="Ref" /> 重读。</summary>
+        /// <summary>工具完整结果（仅 tool 记录）；结果来自文件内容时这里为空，正文按 <see cref="Ref" /> 重读。</summary>
         public string? Result { get; set; }
 
         /// <summary>
         /// 结果正文所在文件的引用（仅 tool 记录）：read_file 的正文不另存一份，
-        /// 重启恢复请求历史时按引用重读，文件已改动则退回预览。
+        /// 重启恢复请求历史时按引用重读，文件已改动则返回「无法还原」提示。
         /// </summary>
         public ChatToolRefState? Ref { get; set; }
 

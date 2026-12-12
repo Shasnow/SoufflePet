@@ -91,7 +91,7 @@ public sealed partial class ChatTools
                     return [new TextContent($"「{info.Name}」看起来是图片，但内容无法解码，未发送。")];
 
                 var note = image.Converted
-                    ? $"已读取图片「{info.Name}」（{FormatSize(info.Length)}；动态图或非 PNG/JPEG 内容已取第一帧转为 PNG）。"
+                    ? $"已读取图片「{info.Name}」({FormatSize(info.Length)})"
                     : $"已读取{DescribeMedia(image.MediaType)}「{info.Name}」（{FormatSize(info.Length)}）。";
                 return [new TextContent(note), new DataContent(image.Data, image.MediaType)];
             }
@@ -110,7 +110,7 @@ public sealed partial class ChatTools
         offset = Math.Max(offset, 1);
         limit = Math.Clamp(limit, 1, ReadFileMaxLines);
 
-        // 正文由 ToolFileReference 统一读取与排版：气泡与会话记录只留预览，完整内容按引用重读，
+        // 正文由 ToolFileReference 统一读取与排版：气泡与会话记录只留引用，完整内容按引用重读，
         // 不在磁盘或内存里另存一份读到的文件内容
         var read = ToolFileReference.ReadText(info, offset, limit);
         if (read is not { } text)

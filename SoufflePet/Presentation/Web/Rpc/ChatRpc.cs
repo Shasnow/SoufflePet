@@ -652,8 +652,9 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         message.Pending,
         message.ReasoningDone,
         message.Tool is { } tool
-            ? new ToolDetailDto(tool.Name, tool.Args, tool.Result, tool.Label, MapDiffs(tool.Diffs),
-                MapToolRef(tool.Ref))
+            // 有文件引用时正文不在快照里下发：气泡只渲染文件链接，正文按需重读
+            ? new ToolDetailDto(tool.Name, tool.Args, tool.Ref is null ? tool.Result : string.Empty,
+                tool.Label, MapDiffs(tool.Diffs), MapToolRef(tool.Ref))
             : null,
         MapUsage(message.Usage),
         MapAttachment(message.Attachment),
@@ -845,7 +846,8 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         if (patch.Pending is { } pending) result["pending"] = pending;
         if (patch.ReasoningDone is { } reasoningDone) result["reasoningDone"] = reasoningDone;
         if (patch.Tool is { } tool)
-            result["tool"] = new ToolDetailDto(tool.Name, tool.Args, tool.Result, tool.Label,
+            result["tool"] = new ToolDetailDto(tool.Name, tool.Args,
+                tool.Ref is null ? tool.Result : string.Empty, tool.Label,
                 MapDiffs(tool.Diffs), MapToolRef(tool.Ref));
         if (patch.Usage is { } usage) result["usage"] = MapUsage(usage);
         if (patch.Attachment is { } attachment) result["attachment"] = MapAttachment(attachment);

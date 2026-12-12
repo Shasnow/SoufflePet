@@ -289,12 +289,10 @@ public sealed partial class ChatSession
                         var toolText = FormatToolCall(call);
                         var toolLabel = call.Label ?? ToolDisplay.Describe(call.Name, call.Arguments);
                         var toolDiffs = TakePendingDiffs(call.CallId);
-                        // 结果来自文件内容（read_file）时只在气泡与会话记录里留预览，
-                        // 完整正文由请求历史持有（模型需要它），界面气泡直接链到原文件
+                        // 结果来自文件内容（read_file）时气泡与会话记录只留引用、不存正文：
+                        // 完整正文只进请求历史（模型需要它），界面气泡直接链到原文件
                         var toolReference = call.Reference;
-                        var toolResult = toolReference is null
-                            ? call.Result
-                            : ToolFileReference.Preview(call.Result);
+                        var toolResult = toolReference is null ? call.Result : string.Empty;
                         if (toolBubbles.Remove(call.CallId, out var completed))
                         {
                             completed.Text = toolText;

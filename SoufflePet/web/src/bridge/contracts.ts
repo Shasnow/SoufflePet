@@ -97,6 +97,7 @@ export interface ToolRefDto {
 export interface ToolDetailDto {
   name: string
   args: string
+  /** 工具结果正文；有 ref 时为空字符串（正文不进快照，气泡只渲染文件链接）。 */
   result: string
   /** 气泡标题的展示文案，如「运行命令 · npm test」；无时界面回退到工具名。 */
   label?: string

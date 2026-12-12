@@ -76,14 +76,17 @@ public sealed class ToolFileReferenceTests : IDisposable
     }
 
     [Fact]
-    public void PreviewOnlyTruncatesLongText()
+    public void UnreadableReferenceUsesExplicitNotice()
     {
-        var shortText = "短内容";
-        Assert.Equal(shortText, ToolFileReference.Preview(shortText));
+        // 文件在记录之后被删除：重读失败，调用方用统一提示代替过时正文
+        var path = Path.Combine(_root, "gone.txt");
+        File.WriteAllText(path, "会被删除的内容");
+        var reference = new ChatToolRefState(
+            path, 1, 100, new FileInfo(path).Length, ToolFileReference.Hash("会被删除的内容"));
 
-        var longText = new string('a', ToolFileReference.PreviewLength + 10);
-        var preview = ToolFileReference.Preview(longText);
-        Assert.StartsWith(new string('a', ToolFileReference.PreviewLength), preview, StringComparison.Ordinal);
-        Assert.EndsWith("已截断）", preview, StringComparison.Ordinal);
+        File.Delete(path);
+
+        Assert.Null(ToolFileReference.Read(reference));
+        Assert.Contains("未能还原", ToolFileReference.UnresolvedNotice, StringComparison.Ordinal);
     }
 }

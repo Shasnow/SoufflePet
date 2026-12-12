@@ -74,7 +74,7 @@ public sealed record FileDiffDto(
     IReadOnlyList<DiffHunkDto> Hunks);
 
 /// <summary>
-/// 工具结果的引用（read_file）：气泡里只有预览，气泡本身作为文件链接交给系统查看器打开。
+/// 工具结果的引用（read_file）：气泡不持有正文，本身作为文件链接交给系统查看器打开。
 /// </summary>
 public sealed record ToolRefDto(
     string Path,

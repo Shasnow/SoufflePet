@@ -15,8 +15,9 @@ namespace SoufflePet.Core.Services.Tools;
 public readonly record struct ToolFileText(string Text, int LastLine, bool HasMore);
 
 /// <summary>
-/// 文本文件结果的引用化：read_file 的正文在气泡、会话记录与桥接里只留预览，
-/// 完整内容按引用（路径 + 行范围 + 文件指纹）重新读取，避免同一份正文被复制多份撑大常驻内存。
+/// 文本文件结果的引用化：read_file 的正文只在请求历史里保留，
+/// 气泡、会话记录与桥接只记引用（路径 + 行范围 + 文件指纹），需要时按引用重读，
+/// 避免同一份正文被复制多份撑大常驻内存。
 /// </summary>
 public static class ToolFileReference
 {
@@ -25,12 +26,16 @@ public static class ToolFileReference
     /// <summary>挂在 <see cref="AIContent.AdditionalProperties" /> 上的引用键：对话服务据此把引用透传给会话。</summary>
     public const string PropertyKey = "souffle.fileRef";
 
+    /// <summary>
+    /// 引用无法还原（文件已改动、删除或不可读）时回给模型的结果：
+    /// 明确说明无法还原并让它重新读取，不用过时的旧正文冒充那次调用的结果。
+    /// </summary>
+    public const string UnresolvedNotice =
+        "（该轮 read_file 的结果未能还原：原文件已修改或删除。如需最新内容，请重新调用 read_file。）";
+
     /// <summary>正文的 SHA-256 十六进制摘要：按内容而非时间戳判断文件是否被改动。</summary>
     public static string Hash(string text) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
-
-    /// <summary>会话记录里保留的预览长度；气泡直接链到原文件，完整正文只在重建请求历史时按引用重读。</summary>
-    public const int PreviewLength = 2000;
 
     /// <summary>把正文与引用一起包装成工具结果内容；引用里的内容哈希在读取时一次算好。</summary>
     public static AIContent Attach(string text, string path, int offset, int limit, long size)
@@ -55,13 +60,9 @@ public static class ToolFileReference
         return null;
     }
 
-    /// <summary>把完整正文压成预览：超过 <see cref="PreviewLength" /> 的部分不再留在会话记录里。</summary>
-    public static string Preview(string text) =>
-        text.Length <= PreviewLength ? text : text[..PreviewLength] + "\n…（内容过长，已截断）";
-
     /// <summary>
     /// 按引用重新读取正文：文件长度与正文内容哈希都和读取时一致才返回内容，
-    /// 否则返回 null（文件已被改动或删除，调用方只能回退到预览并提示）。
+    /// 否则返回 null（文件已被改动或删除，调用方据此回给模型 <see cref="UnresolvedNotice" />）。
     /// </summary>
     public static string? Read(ChatToolRefState reference)
     {
