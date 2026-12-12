@@ -35,9 +35,6 @@ public sealed partial class QqBotPlugin : PluginBase, IMessagePlatform
     /// <summary>最多保留的会话数，超出时淘汰最久未活跃的会话。</summary>
     private const int MaxConversations = 200;
 
-    /// <summary>单个入站附件允许下载的最大字节数。</summary>
-    private const long MaxAttachmentBytes = 20L * 1024 * 1024;
-
     /// <summary>图片附件的发送上限。</summary>
     private const long MaxSendImageBytes = 5L * 1024 * 1024;
 
@@ -51,8 +48,6 @@ public sealed partial class QqBotPlugin : PluginBase, IMessagePlatform
     /// <summary>单聊被动回复窗口：60 分钟内最多 4 条。</summary>
     private static readonly TimeSpan PassivePrivateWindow = TimeSpan.FromMinutes(60);
     private const int PassivePrivateLimit = 4;
-
-    private static readonly TimeSpan AttachmentDownloadTimeout = TimeSpan.FromSeconds(60);
 
     private readonly HttpClient _http = Ipv4HttpClient.Create();
     private readonly Lock _sync = new();

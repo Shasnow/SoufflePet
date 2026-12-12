@@ -42,117 +42,26 @@ public sealed partial class QqBotPlugin
     private void ReadConfiguration()
     {
         var config = Context.Configuration;
-        _appId = GetConfigString(config, "appId", string.Empty).Trim();
-        _clientSecret = GetConfigString(config, "clientSecret", string.Empty).Trim();
-        _apiBaseUrl = GetConfigString(config, "apiBaseUrl", "https://api.bot.qq.com").Trim();
-        _wsUrl = GetConfigString(config, "wsUrl", "wss://api.bot.qq.com/websocket/").Trim();
+        _appId = PluginConfigReader.GetString(config, "appId", string.Empty).Trim();
+        _clientSecret = PluginConfigReader.GetString(config, "clientSecret", string.Empty).Trim();
+        _apiBaseUrl = PluginConfigReader.GetString(config, "apiBaseUrl", "https://api.bot.qq.com").Trim();
+        _wsUrl = PluginConfigReader.GetString(config, "wsUrl", "wss://api.bot.qq.com/websocket/").Trim();
         _allowedUsers = ReadConfigList(config, "allowedUsers");
         _allowedGroups = ReadConfigList(config, "allowedGroups");
         _commandAdmins = ReadConfigList(config, "commandAdmins");
         _openIdNames = ReadOpenIdNames(config);
-        _wakeOnPrivateMessage = GetConfigBool(config, "wakeOnPrivateMessage", true);
-        _wakeWords = ReadConfigWords(config, "wakeWords");
-        _replyProbability = Math.Clamp(GetConfigDouble(config, "replyProbability", 0), 0, 1);
-        _allowActiveMessage = GetConfigBool(config, "allowActiveMessage", true);
-        _maxReplyChars = Math.Clamp(GetConfigInt(config, "maxReplyChars", 1500), 200, 4000);
-        _downloadAttachments = GetConfigBool(config, "downloadAttachments", true);
-        _rolePrompt = GetConfigString(config, "rolePrompt", string.Empty).Trim();
+        _wakeOnPrivateMessage = PluginConfigReader.GetBool(config, "wakeOnPrivateMessage", true);
+        _wakeWords = PluginConfigReader.GetWords(config, "wakeWords");
+        _replyProbability = Math.Clamp(PluginConfigReader.GetDouble(config, "replyProbability", 0), 0, 1);
+        _allowActiveMessage = PluginConfigReader.GetBool(config, "allowActiveMessage", true);
+        _maxReplyChars = Math.Clamp(PluginConfigReader.GetInt32(config, "maxReplyChars", 1500), 200, 4000);
+        _downloadAttachments = PluginConfigReader.GetBool(config, "downloadAttachments", true);
+        _rolePrompt = PluginConfigReader.GetString(config, "rolePrompt", string.Empty).Trim();
 
-        var cacheDir = GetConfigString(config, "attachmentCacheDir", "attachments").Trim();
+        var cacheDir = PluginConfigReader.GetString(config, "attachmentCacheDir", "attachments").Trim();
         if (cacheDir.Length == 0) cacheDir = "attachments";
         _attachmentCacheDir = Path.GetFullPath(
             Path.IsPathRooted(cacheDir) ? cacheDir : Path.Combine(Context.PluginDirectory, cacheDir));
-    }
-
-    private static string GetConfigString(JsonElement? config, string key, string fallback)
-    {
-        if (config is not { ValueKind: JsonValueKind.Object } root || !root.TryGetProperty(key, out var value))
-            return fallback;
-
-        return value.ValueKind switch
-        {
-            JsonValueKind.String => value.GetString() ?? fallback,
-            JsonValueKind.Number => value.GetRawText(),
-            _ => fallback,
-        };
-    }
-
-    private static bool GetConfigBool(JsonElement? config, string key, bool fallback)
-    {
-        if (config is not { ValueKind: JsonValueKind.Object } root || !root.TryGetProperty(key, out var value))
-            return fallback;
-
-        return value.ValueKind switch
-        {
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            JsonValueKind.String when bool.TryParse(value.GetString(), out var parsed) => parsed,
-            _ => fallback,
-        };
-    }
-
-    private static int GetConfigInt(JsonElement? config, string key, int fallback)
-    {
-        if (config is not { ValueKind: JsonValueKind.Object } root || !root.TryGetProperty(key, out var value))
-            return fallback;
-
-        return value.ValueKind switch
-        {
-            JsonValueKind.Number when value.TryGetInt32(out var number) => number,
-            JsonValueKind.String when int.TryParse(value.GetString(), out var parsed) => parsed,
-            _ => fallback,
-        };
-    }
-
-    private static double GetConfigDouble(JsonElement? config, string key, double fallback)
-    {
-        if (config is not { ValueKind: JsonValueKind.Object } root || !root.TryGetProperty(key, out var value))
-            return fallback;
-
-        return value.ValueKind switch
-        {
-            JsonValueKind.Number when value.TryGetDouble(out var number) => number,
-            JsonValueKind.String when double.TryParse(
-                value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) => parsed,
-            _ => fallback,
-        };
-    }
-
-    /// <summary>读取唤醒词：支持数组或逗号 / 空白分隔的字符串，去重并保持顺序。</summary>
-    private static string[] ReadConfigWords(JsonElement? config, string key)
-    {
-        if (config is not { ValueKind: JsonValueKind.Object } root || !root.TryGetProperty(key, out var value))
-            return [];
-
-        var words = new List<string>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        void Add(string? raw)
-        {
-            var word = raw?.Trim();
-            if (string.IsNullOrEmpty(word) || !seen.Add(word)) return;
-            words.Add(word);
-        }
-
-        switch (value.ValueKind)
-        {
-            case JsonValueKind.Array:
-                foreach (var item in value.EnumerateArray())
-                    Add(item.ValueKind == JsonValueKind.String ? item.GetString() : item.GetRawText());
-                break;
-
-            case JsonValueKind.String:
-                foreach (var part in (value.GetString() ?? string.Empty).Split(
-                             [',', '，', ';', '；', ' ', '\n', '\r', '\t'],
-                             StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                {
-                    Add(part);
-                }
-
-                break;
-        }
-
-        return [.. words];
     }
 
     /// <summary>读取 openid → 昵称映射：每行一个 openid=昵称，忽略空行与 # 开头的注释。</summary>

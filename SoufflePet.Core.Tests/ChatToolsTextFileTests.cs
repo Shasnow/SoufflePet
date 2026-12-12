@@ -11,22 +11,9 @@ namespace SoufflePet.Core.Tests;
 /// <summary>编辑工具的文本读取：编码/BOM 必须保留，非 UTF 文本与二进制要拒绝。</summary>
 public sealed class ChatToolsTextFileTests : IDisposable
 {
-    private readonly string _root = Path.Combine(
-        Path.GetTempPath(), "soufflepet-text-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _root = TempDirectory.Create("soufflepet-text-tests");
 
-    public ChatToolsTextFileTests() => Directory.CreateDirectory(_root);
-
-    public void Dispose()
-    {
-        try
-        {
-            if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
-        }
-        catch (IOException)
-        {
-            // 测试目录偶尔被索引器占用：让系统自己清理
-        }
-    }
+    public void Dispose() => TempDirectory.Delete(_root);
 
     [Fact]
     public void Utf8BomIsPreservedWhenWritingBack()
@@ -243,8 +230,7 @@ public sealed class ChatToolsTextFileTests : IDisposable
         var content = string.Join('\n', Enumerable.Range(1, 300).Select(index => $"hit {index}"));
         File.WriteAllText(Path.Combine(_root, "many.txt"), content, new UTF8Encoding(false));
 
-        var outputDirectory = Path.Combine(
-            Path.GetTempPath(), "soufflepet-grep-tests", Guid.NewGuid().ToString("N"));
+        var outputDirectory = TempDirectory.Create("soufflepet-grep-tests");
         try
         {
             var report = ChatTools.GrepIn(_root, null, "hit", null, 250, outputDirectory);
@@ -265,7 +251,7 @@ public sealed class ChatToolsTextFileTests : IDisposable
         }
         finally
         {
-            if (Directory.Exists(outputDirectory)) Directory.Delete(outputDirectory, recursive: true);
+            TempDirectory.Delete(outputDirectory);
         }
     }
 
@@ -313,8 +299,7 @@ public sealed class ChatToolsTextFileTests : IDisposable
             File.SetLastWriteTimeUtc(file, start.AddMinutes(index));
         }
 
-        var outputDirectory = Path.Combine(
-            Path.GetTempPath(), "soufflepet-glob-tests", Guid.NewGuid().ToString("N"));
+        var outputDirectory = TempDirectory.Create("soufflepet-glob-tests");
         try
         {
             var report = ChatTools.GlobIn(_root, "*.txt", 100, outputDirectory);
@@ -333,7 +318,7 @@ public sealed class ChatToolsTextFileTests : IDisposable
         }
         finally
         {
-            if (Directory.Exists(outputDirectory)) Directory.Delete(outputDirectory, recursive: true);
+            TempDirectory.Delete(outputDirectory);
         }
     }
 
@@ -387,8 +372,7 @@ public sealed class ChatToolsTextFileTests : IDisposable
             string.Join('\n', Enumerable.Range(1, 5).Select(index => $"hit {index}")),
             new UTF8Encoding(false));
 
-        var outputDirectory = Path.Combine(
-            Path.GetTempPath(), "soufflepet-grep-limit", Guid.NewGuid().ToString("N"));
+        var outputDirectory = TempDirectory.Create("soufflepet-grep-limit");
         try
         {
             var report = ChatTools.GrepIn(_root, null, "hit", null, 1, outputDirectory);
@@ -402,7 +386,7 @@ public sealed class ChatToolsTextFileTests : IDisposable
         }
         finally
         {
-            if (Directory.Exists(outputDirectory)) Directory.Delete(outputDirectory, recursive: true);
+            TempDirectory.Delete(outputDirectory);
         }
     }
 

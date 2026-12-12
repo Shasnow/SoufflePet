@@ -16,8 +16,7 @@ namespace SoufflePet.Core.Tests;
 /// <summary>子代理服务：子会话创建、立即返回、等待结论、继续派活与嵌套深度闸门。</summary>
 public sealed class SubagentServiceTests : IAsyncLifetime
 {
-    private readonly string _root = Path.Combine(
-        Path.GetTempPath(), "soufflepet-subagent-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _root = TempDirectory.Create("soufflepet-subagent-tests");
 
     private SouffleSettings _settings = null!;
     private ChatToolAccess _access = null!;
@@ -30,7 +29,6 @@ public sealed class SubagentServiceTests : IAsyncLifetime
 
     public Task InitializeAsync()
     {
-        Directory.CreateDirectory(_root);
         _settings = new SouffleSettings { ChatMemoryEnabled = true, TimeAwarenessEnabled = false };
         _settings.ChatProviders.Add(new ChatProviderConfig
         {
@@ -52,14 +50,7 @@ public sealed class SubagentServiceTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         if (_manager is not null) await _manager.DisposeAsync();
-        try
-        {
-            if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
-        }
-        catch (IOException)
-        {
-            // 测试目录偶尔被索引器占用：让系统自己清理
-        }
+        TempDirectory.Delete(_root);
     }
 
     [Fact]

@@ -2,12 +2,12 @@
 // Copyright (C) 2026 Shasnow
 
 import { Plus, RefreshCw, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
 import { invoke } from '@/bridge/client'
 import type { McpServerDto, McpToolDto } from '@/bridge/contracts'
 import { useToastStore } from '@/stores/toastStore'
-import { Dialog } from '@/ui/Dialog'
 import {
+  ConfirmDeleteDialog,
   errorMessage,
   formatKeyValueLines,
   parseKeyValueLines,
@@ -17,6 +17,7 @@ import {
   splitLines,
   Toggle,
 } from '../shared/SettingsShared'
+import { useNamedListEditor } from '../shared/useNamedListEditor'
 
 interface McpListPayload {
   servers: McpServerDto[]
@@ -51,136 +52,50 @@ function cloneServer(server: McpServerDto): McpServerDto {
 
 export function McpSettings() {
   const pushToast = useToastStore((state) => state.push)
-  const [data, setData] = useState<McpListPayload | null>(null)
-  const [selected, setSelected] = useState<string | null>(null)
-  const [draft, setDraft] = useState<McpServerDto | null>(null)
-  const [originalName, setOriginalName] = useState<string | null>(null)
-  const [creating, setCreating] = useState(false)
   const [argsText, setArgsText] = useState('')
   const [envText, setEnvText] = useState('')
   const [headersText, setHeadersText] = useState('')
   const [tools, setTools] = useState<McpToolDto[] | null>(null)
   const [testing, setTesting] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [confirmDelete, setConfirmDelete] = useState(false)
 
-  const load = useCallback(
-    async (selectName?: string) => {
-      try {
-        const payload = await invoke<McpListPayload>('settings.mcp.list')
-        setData(payload)
-        const next =
-          selectName && payload.servers.some((server) => server.name === selectName)
-            ? selectName
-            : selected && payload.servers.some((server) => server.name === selected)
-              ? selected
-              : payload.servers[0]?.name ?? null
-        setSelected(next)
-        if (payload.error) setError(payload.error)
-      } catch (loadError) {
-        setError(`读取 MCP 配置失败：${errorMessage(loadError)}`)
-      }
+  // 参数 / 环境变量 / 请求头在草稿里是多行文本，与 DTO 分开存：编辑时保留用户输入的空行与顺序
+  const syncTextFields = (server: McpServerDto | null) => {
+    setArgsText(server?.arguments.join('\n') ?? '')
+    setEnvText(formatKeyValueLines(server?.environment))
+    setHeadersText(formatKeyValueLines(server?.headers))
+    setTools(null)
+  }
+
+  const environment = parseKeyValueLines(envText)
+  const headers = parseKeyValueLines(headersText)
+
+  const editor = useNamedListEditor<McpListPayload, McpServerDto>({
+    listMethod: 'settings.mcp.list',
+    items: (payload) => payload.servers,
+    nameOf: (server) => server.name,
+    sync: (server) => (server ? cloneServer(server) : null),
+    create: (name) => ({ ...EMPTY_SERVER, name }),
+    newNameBase: 'mcp',
+    newNameSeparator: '-',
+    saveMethod: 'settings.mcp.save',
+    saveExtra: () => ({ arguments: splitLines(argsText), environment: environment ?? {}, headers: headers ?? {} }),
+    validate: () => {
+      if (!environment) return '环境变量格式应为每行 KEY=VALUE'
+      if (!headers) return '请求头格式应为每行 KEY=VALUE'
+      return null
     },
-    [selected],
-  )
-
-  useEffect(() => {
-    void load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  useEffect(() => {
-    if (!data || creating) return
-    if (!selected) {
-      setDraft(null)
-      setOriginalName(null)
-      setTools(null)
-      return
-    }
-
-    const server = data.servers.find((item) => item.name === selected) ?? null
-    if (!server) return
-    setDraft(cloneServer(server))
-    setOriginalName(server.name)
-    setArgsText(server.arguments.join('\n'))
-    setEnvText(formatKeyValueLines(server.environment))
-    setHeadersText(formatKeyValueLines(server.headers))
-    setTools(null)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, selected, creating])
-
-  const startNew = () => {
-    const base = 'mcp'
-    let name = base
-    for (let index = 2; data?.servers.some((server) => server.name === name); index++) {
-      name = `${base}-${index}`
-    }
-
-    const server = { ...EMPTY_SERVER, name }
-    setSelected(null)
-    setOriginalName(null)
-    setCreating(true)
-    setDraft(server)
-    setArgsText('')
-    setEnvText('')
-    setHeadersText('')
-    setTools(null)
-    setError(null)
-  }
-
-  const save = async () => {
-    if (!draft) return
-    const environment = parseKeyValueLines(envText)
-    const headers = parseKeyValueLines(headersText)
-    if (!environment) {
-      setError('环境变量格式应为每行 KEY=VALUE')
-      return
-    }
-    if (!headers) {
-      setError('请求头格式应为每行 KEY=VALUE')
-      return
-    }
-
-    setBusy(true)
-    setError(null)
-    try {
-      await invoke('settings.mcp.save', {
-        ...draft,
-        arguments: splitLines(argsText),
-        environment,
-        headers,
-        previousName: originalName,
-      })
-      setCreating(false)
-      await load(draft.name.trim())
-      pushToast({ level: 'success', text: '已保存 MCP 服务器配置' })
-    } catch (saveError) {
-      setError(`保存失败：${errorMessage(saveError)}`)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const remove = async () => {
-    if (!selected) return
-    setBusy(true)
-    try {
-      await invoke('settings.mcp.delete', { name: selected })
-      setConfirmDelete(false)
-      await load()
-      pushToast({ level: 'success', text: `已删除 MCP 服务器「${selected}」` })
-    } catch (deleteError) {
-      setError(`删除失败：${errorMessage(deleteError)}`)
-    } finally {
-      setBusy(false)
-    }
-  }
+    deleteMethod: 'settings.mcp.delete',
+    savedToast: '已保存 MCP 服务器配置',
+    deletedToast: (name) => `已删除 MCP 服务器「${name}」`,
+    loadError: '读取 MCP 配置失败',
+    onSync: syncTextFields,
+    keepDraftOnMissing: true,
+  })
+  const { data, selected, setSelected, draft, setDraft, originalName, setCreating, busy, error, setError } = editor
+  const { confirmDelete, setConfirmDelete, startNew, save, remove } = editor
 
   const test = async () => {
     if (!draft || testing) return
-    const environment = parseKeyValueLines(envText)
-    const headers = parseKeyValueLines(headersText)
     if (!environment || !headers) {
       setError('环境变量/请求头格式应为每行 KEY=VALUE')
       return
@@ -458,21 +373,14 @@ export function McpSettings() {
         </div>
       </div>
 
-      <Dialog
+      <ConfirmDeleteDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         title="删除 MCP 服务器"
         description={`「${selected ?? ''}」会从 mcp.json 移除，它的工具下一次对话不再可用。`}
-      >
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-ghost" onClick={() => setConfirmDelete(false)}>
-            取消
-          </button>
-          <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void remove()}>
-            删除
-          </button>
-        </div>
-      </Dialog>
+        busy={busy}
+        onConfirm={() => void remove()}
+      />
     </div>
   )
 }

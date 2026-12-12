@@ -428,9 +428,4 @@ export async function startBridge(): Promise<BridgeClient | null> {
   }
 }
 
-/** 调试/测试用：替换桥（不对外导出到 window，避免生产误用）。 */
-export function resetBridgeForTests(instance: BridgeClient | null): void {
-  bridge = instance
-}
-
 export type { ChatMessageDto }

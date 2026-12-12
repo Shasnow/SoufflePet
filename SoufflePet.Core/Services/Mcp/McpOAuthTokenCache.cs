@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-using System;
-using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Threading;
-using System.Threading.Tasks;
 using ModelContextProtocol.Authentication;
 using Serilog;
-using SoufflePet.Core.Infrastructure;
 
 namespace SoufflePet.Core.Services.Mcp;
 

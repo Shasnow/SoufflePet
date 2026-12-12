@@ -1,18 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-using System.ClientModel;
-using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
 using System.Text;
-using System.Text.Encodings.Web;
-using System.Text.Json;
-using System.Text.Json.Serialization;
-using Microsoft.Extensions.AI;
-using OpenAI;
-using OpenAI.Chat;
-using Serilog;
-using ChatMessage = Microsoft.Extensions.AI.ChatMessage;
 
 namespace SoufflePet.Core.Services.Llm;
 

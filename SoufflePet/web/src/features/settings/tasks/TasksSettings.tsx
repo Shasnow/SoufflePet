@@ -10,7 +10,7 @@ import { useAppStore } from '@/stores/appStore'
 import { useSessionStore } from '@/stores/sessionStore'
 import { useToastStore } from '@/stores/toastStore'
 import { Dialog } from '@/ui/Dialog'
-import { errorMessage, SettingsCard, SettingsEmpty, SettingsError, Toggle } from '../shared/SettingsShared'
+import { errorMessage, ConfirmDeleteDialog, SettingsCard, SettingsEmpty, SettingsError, Toggle } from '../shared/SettingsShared'
 
 interface TasksListPayload {
   tasks: TaskDto[]
@@ -624,21 +624,14 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
         ) : null}
       </Dialog>
 
-      <Dialog
+      <ConfirmDeleteDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         title="删除定时任务"
         description={`「${editing?.name ?? ''}」将从任务列表移除。`}
-      >
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-ghost" onClick={() => setConfirmDelete(false)}>
-            取消
-          </button>
-          <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void remove()}>
-            删除
-          </button>
-        </div>
-      </Dialog>
+        busy={busy}
+        onConfirm={() => void remove()}
+      />
     </div>
   )
 }

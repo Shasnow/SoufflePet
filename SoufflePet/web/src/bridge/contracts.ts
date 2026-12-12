@@ -424,11 +424,6 @@ export interface SlashCommandResultDto {
   skipped?: boolean
 }
 
-export interface HostLogDto {
-  level: 'debug' | 'info' | 'warn' | 'error'
-  msg: string
-}
-
 export interface ToastDto {
   level: 'info' | 'success' | 'error'
   text: string
@@ -484,22 +479,6 @@ export interface SlashArgumentDto {
   selected?: boolean
 }
 
-export interface ChatOpsPayload {
-  sessionId: string
-  rev: number
-  ops: ChatOp[]
-}
-
-export interface SessionUpdatedPayload {
-  sessions: SessionSummaryDto[]
-  activeId: string | null
-  rev: number
-}
-
-export interface ThemeEventPayload extends ThemeDto {
-  rev: number
-}
-
 export type HostEventName =
   | 'chat.ops'
   | 'session.updated'
@@ -508,10 +487,5 @@ export type HostEventName =
   | 'window.state'
   | 'nav.goto'
   | 'toast'
-
-export interface HostEvent {
-  name: HostEventName
-  payload: unknown
-}
 
 export type WindowResizeEdge = 'l' | 'r' | 't' | 'b' | 'lt' | 'rt' | 'lb' | 'rb'

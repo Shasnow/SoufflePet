@@ -16,12 +16,8 @@ internal static class TestEnvironment
     [ModuleInitializer]
     internal static void Initialize()
     {
-        var root = Path.Combine(
-            Path.GetTempPath(), "soufflepet-tests", $"data-{Guid.NewGuid():N}");
+        var root = TempDirectory.Create("soufflepet-tests");
         Environment.SetEnvironmentVariable("SOUFFLEPET_DATA_DIR", root);
-        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
-        {
-            try { Directory.Delete(root, recursive: true); } catch { /* 退出时清理失败可忽略 */ }
-        };
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => TempDirectory.Delete(root);
     }
 }

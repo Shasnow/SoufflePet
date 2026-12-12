@@ -13,24 +13,11 @@ namespace SoufflePet.Core.Tests;
 /// <summary>模型压缩包导入：旧版 Windows 工具用 GBK 写文件名时不能解出乱码。</summary>
 public sealed class Live2DModelServiceTests : IDisposable
 {
-    private readonly string _root = Path.Combine(
-        Path.GetTempPath(), "soufflepet-model-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _root = TempDirectory.Create("soufflepet-model-tests");
 
     static Live2DModelServiceTests() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
-    public Live2DModelServiceTests() => Directory.CreateDirectory(_root);
-
-    public void Dispose()
-    {
-        try
-        {
-            if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
-        }
-        catch (IOException)
-        {
-            // 清理失败不影响断言
-        }
-    }
+    public void Dispose() => TempDirectory.Delete(_root);
 
     [Fact]
     public void GbkEncodedEntryNamesAreDecoded()

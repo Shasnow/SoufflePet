@@ -14,8 +14,7 @@ public sealed class SessionCheckpointTests : IDisposable
 {
     private static readonly DateTimeOffset Start = new(2026, 11, 30, 10, 0, 0, TimeSpan.FromHours(8));
 
-    private readonly string _root = Path.Combine(
-        Path.GetTempPath(), "soufflepet-checkpoint-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _root = TempDirectory.Create("soufflepet-checkpoint-tests");
     private readonly string _session;
     private readonly string _workspace;
 
@@ -27,17 +26,7 @@ public sealed class SessionCheckpointTests : IDisposable
         Directory.CreateDirectory(_workspace);
     }
 
-    public void Dispose()
-    {
-        try
-        {
-            if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
-        }
-        catch (IOException)
-        {
-            // 测试目录偶尔被索引器占用：让系统自己清理
-        }
-    }
+    public void Dispose() => TempDirectory.Delete(_root);
 
     private TurnCheckpoint NewTurn(DateTimeOffset at) => new(_session, at);
 

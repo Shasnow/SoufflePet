@@ -15,15 +15,13 @@ namespace SoufflePet.Core.Tests;
 /// <summary>命令的解析、目录与模糊匹配、模型解析与执行（界面补全由 React 侧负责）。</summary>
 public sealed class SlashCommandTests : IAsyncLifetime
 {
-    private readonly string _root = Path.Combine(
-        Path.GetTempPath(), "soufflepet-slash-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _root = TempDirectory.Create("soufflepet-slash-tests");
 
     private SouffleSettings _settings = null!;
     private ChatSessionManager _manager = null!;
 
     public Task InitializeAsync()
     {
-        Directory.CreateDirectory(_root);
         _settings = new SouffleSettings { ChatMemoryEnabled = false, TimeAwarenessEnabled = false };
         _settings.ChatProviders.Add(new ChatProviderConfig
         {
@@ -54,14 +52,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await _manager.DisposeAsync();
-        try
-        {
-            if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
-        }
-        catch (IOException)
-        {
-            // 测试目录偶尔被索引器占用：让系统自己清理
-        }
+        TempDirectory.Delete(_root);
     }
 
     [Theory]

@@ -90,7 +90,9 @@ public sealed partial class ChatTools
         var timedOut = false;
         var scanned = 0;
 
-        IEnumerable<string> candidates = singleFile is null ? EnumerateSearchFiles(root) : [singleFile];
+        IEnumerable<string> candidates = singleFile is null
+            ? EnumerateFiles(root, includeIgnored: false, skipHidden: true)
+            : [singleFile];
         foreach (var file in candidates)
         {
             if (cancellationToken.IsCancellationRequested) return "搜索已取消。";
@@ -346,7 +348,7 @@ public sealed partial class ChatTools
         var timedOut = false;
         var scanned = 0;
 
-        foreach (var file in EnumerateAllFiles(root, includeIgnored))
+        foreach (var file in EnumerateFiles(root, includeIgnored))
         {
             if (cancellationToken.IsCancellationRequested) return "搜索已取消。";
 
@@ -578,58 +580,11 @@ public sealed partial class ChatTools
         }
     }
 
-    /// <summary>深度优先枚举文件，跳过版本库/构建目录与重解析点，读目录失败时自动跳过。</summary>
-    private static IEnumerable<string> EnumerateSearchFiles(string root)
-    {
-        var pending = new Stack<string>();
-        pending.Push(root);
-        while (pending.Count > 0)
-        {
-            var directory = pending.Pop();
-
-            string[] entries;
-            try
-            {
-                entries = Directory.GetFileSystemEntries(directory);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-
-            foreach (var entry in entries)
-            {
-                bool isDirectory;
-                try
-                {
-                    var attributes = File.GetAttributes(entry);
-                    if ((attributes & FileAttributes.ReparsePoint) != 0) continue;
-                    if ((attributes & FileAttributes.Hidden) != 0) continue;
-                    isDirectory = (attributes & FileAttributes.Directory) != 0;
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    // 单个条目不可访问：跳过，不影响其余结果
-                    continue;
-                }
-
-                if (isDirectory)
-                {
-                    if (!SearchSkippedDirectories.Contains(Path.GetFileName(entry))) pending.Push(entry);
-                }
-                else
-                {
-                    yield return entry;
-                }
-            }
-        }
-    }
-
     /// <summary>
-    /// 深度优先枚举所有文件：包含隐藏文件；includeIgnored 为 false 时跳过
-    /// 版本库/构建目录（如 .git、node_modules），为 true 时只跳过重解析点，避免符号链接成环。
+    /// 深度优先枚举文件，跳过重解析点，读目录失败时自动跳过。
+    /// includeIgnored 为 false 时跳过版本库/构建目录；skipHidden 为 true 时跳过隐藏项。
     /// </summary>
-    private static IEnumerable<string> EnumerateAllFiles(string root, bool includeIgnored)
+    private static IEnumerable<string> EnumerateFiles(string root, bool includeIgnored, bool skipHidden = false)
     {
         var pending = new Stack<string>();
         pending.Push(root);
@@ -654,6 +609,7 @@ public sealed partial class ChatTools
                 {
                     var attributes = File.GetAttributes(entry);
                     if ((attributes & FileAttributes.ReparsePoint) != 0) continue;
+                    if (skipHidden && (attributes & FileAttributes.Hidden) != 0) continue;
                     isDirectory = (attributes & FileAttributes.Directory) != 0;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

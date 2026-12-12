@@ -11,12 +11,7 @@ namespace SoufflePet.Core.Tests;
 /// <summary>MCP OAuth 相关：mcp.json 的 auth/oauth 扩展键读写、token 文件名与序列化往返。</summary>
 public sealed class McpOAuthTests
 {
-    private static string CreateTempDirectory()
-    {
-        var dir = Path.Combine(Path.GetTempPath(), "souffle-mcp-oauth-tests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        return dir;
-    }
+    private static string CreateTempDirectory() => TempDirectory.Create("souffle-mcp-oauth-tests");
 
     [Fact]
     public void ConfigStore_ReadsOAuthExtensionKeys()
@@ -49,7 +44,7 @@ public sealed class McpOAuthTests
         }
         finally
         {
-            Directory.Delete(dir, recursive: true);
+            TempDirectory.Delete(dir);
         }
     }
 
@@ -85,7 +80,7 @@ public sealed class McpOAuthTests
         }
         finally
         {
-            Directory.Delete(dir, recursive: true);
+            TempDirectory.Delete(dir);
         }
     }
 
@@ -118,7 +113,7 @@ public sealed class McpOAuthTests
         }
         finally
         {
-            Directory.Delete(dir, recursive: true);
+            TempDirectory.Delete(dir);
         }
     }
 
@@ -154,7 +149,7 @@ public sealed class McpOAuthTests
         }
         finally
         {
-            Directory.Delete(dir, recursive: true);
+            TempDirectory.Delete(dir);
         }
     }
 

@@ -12,6 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Serilog;
 using SoufflePet.Core.Chat;
+using static SoufflePet.Presentation.Web.Rpc.JsonRpcArgs;
 
 namespace SoufflePet.Presentation.Web.Rpc;
 
@@ -1079,14 +1080,6 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
     private static string UploadDirectory(string sessionId) =>
         Path.Combine(SoufflePaths.AttachmentsFor(sessionId), ".upload");
 
-    private static long? GetLong(JsonElement parameters, string name) =>
-        parameters.ValueKind == JsonValueKind.Object
-        && parameters.TryGetProperty(name, out var value)
-        && value.ValueKind == JsonValueKind.Number
-        && value.TryGetInt64(out var result)
-            ? result
-            : null;
-
     /// <summary>
     /// 输入框里 @ 引用的候选：按「已进入的目录 + 关键字」列出工作区条目。
     /// <c>query</c> 形如 <c>tools/re</c> 时先进入 tools 目录，再用 re 过滤；文件夹排在文件前面。
@@ -1152,49 +1145,6 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         {
             return empty;
         }
-    }
-
-    private static string? GetString(JsonElement parameters, string name) =>
-        parameters.ValueKind == JsonValueKind.Object
-        && parameters.TryGetProperty(name, out var value)
-        && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
-
-    private static string RequireString(JsonElement parameters, string name) =>
-        GetString(parameters, name) ?? throw new BridgeRpcException("invalid_argument", $"缺少参数 {name}");
-
-    private static bool GetBool(JsonElement parameters, string name) =>
-        parameters.ValueKind == JsonValueKind.Object
-        && parameters.TryGetProperty(name, out var value)
-        && value.ValueKind == JsonValueKind.True;
-
-    /// <summary>读取布尔参数；缺省或不是布尔值时返回 <paramref name="fallback" />。</summary>
-    private static bool GetBool(JsonElement parameters, string name, bool fallback)
-    {
-        if (parameters.ValueKind != JsonValueKind.Object
-            || !parameters.TryGetProperty(name, out var value))
-            return fallback;
-
-        return value.ValueKind switch
-        {
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            _ => fallback,
-        };
-    }
-
-    private static IReadOnlyList<string>? GetStringArray(JsonElement parameters, string name)
-    {
-        if (parameters.ValueKind != JsonValueKind.Object
-            || !parameters.TryGetProperty(name, out var value)
-            || value.ValueKind != JsonValueKind.Array)
-            return null;
-
-        return [.. value.EnumerateArray()
-            .Where(item => item.ValueKind == JsonValueKind.String)
-            .Select(item => item.GetString()!)
-            .Where(item => item.Length > 0)];
     }
 
     /// <summary>

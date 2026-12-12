@@ -2,12 +2,12 @@
 // Copyright (C) 2026 Shasnow
 
 import { Check, Copy, Eye, EyeOff, Plus, RefreshCw, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
 import { invoke } from '@/bridge/client'
 import type { ChatModelDto, ProviderDto } from '@/bridge/contracts'
 import { useToastStore } from '@/stores/toastStore'
-import { Dialog } from '@/ui/Dialog'
-import { errorMessage, SettingsCard, SettingsEmpty, SettingsError } from '../shared/SettingsShared'
+import { ConfirmDeleteDialog, errorMessage, SettingsCard, SettingsEmpty, SettingsError } from '../shared/SettingsShared'
+import { useNamedListEditor } from '../shared/useNamedListEditor'
 
 interface LlmListPayload {
   providers: ProviderDto[]
@@ -21,113 +21,51 @@ function cloneProvider(provider: ProviderDto): ProviderDto {
 
 export function LlmSettings() {
   const pushToast = useToastStore((state) => state.push)
-  const [data, setData] = useState<LlmListPayload | null>(null)
-  const [selected, setSelected] = useState<string | null>(null)
-  const [draft, setDraft] = useState<ProviderDto | null>(null)
-  const [originalName, setOriginalName] = useState<string | null>(null)
-  const [creating, setCreating] = useState(false)
   const [newModel, setNewModel] = useState('')
   const [fetching, setFetching] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const [fetchStatus, setFetchStatus] = useState('')
-  const [confirmDelete, setConfirmDelete] = useState(false)
   const [showKey, setShowKey] = useState(false)
   const [keyCopied, setKeyCopied] = useState(false)
 
-  const load = useCallback(
-    async (selectName?: string) => {
-      try {
-        const payload = await invoke<LlmListPayload>('settings.llm.list')
-        setData(payload)
-        const next =
-          selectName && payload.providers.some((provider) => provider.name === selectName)
-            ? selectName
-            : selected && payload.providers.some((provider) => provider.name === selected)
-              ? selected
-              : payload.providers[0]?.name ?? null
-        setSelected(next)
-        setError(null)
-      } catch (loadError) {
-        setError(`读取对话模型失败：${errorMessage(loadError)}`)
-      }
-    },
-    [selected],
-  )
-
-  useEffect(() => {
-    void load()
-    // 只在首次进入面板时加载；切换/保存后会显式刷新。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  useEffect(() => {
-    if (!data || creating) return
-    if (!selected) {
-      setDraft(null)
-      setOriginalName(null)
-      return
-    }
-
-    const provider = data.providers.find((item) => item.name === selected) ?? null
-    setDraft(provider ? cloneProvider(provider) : null)
-    setOriginalName(provider?.name ?? null)
+  // 切换/新建提供商时清掉面板内的临时状态：提示、待添加的模型、密钥可见性与复制反馈
+  const resetTransient = () => {
     setFetchStatus('')
     setNewModel('')
-    // 切换提供商时重新隐藏密钥，避免上一个提供商的明文留在界面上
     setShowKey(false)
     setKeyCopied(false)
-    // creating 是新建态：此时 selected 为 null，不能把刚填的草稿清掉。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, selected, creating])
-
-  const startNewProvider = () => {
-    const base = '新提供商'
-    let name = base
-    for (let index = 2; data?.providers.some((provider) => provider.name === name); index++) {
-      name = `${base} ${index}`
-    }
-
-    setSelected(null)
-    setOriginalName(null)
-    setCreating(true)
-    setDraft({ name, baseUrl: '', apiKey: '', models: [] })
-    setFetchStatus('')
-    setShowKey(false)
-    setKeyCopied(false)
-    setError(null)
   }
 
-  const save = async () => {
-    if (!draft) return
-    setBusy(true)
-    setError(null)
-    try {
-      await invoke<ProviderDto>('settings.llm.saveProvider', { ...draft, previousName: originalName })
-      setCreating(false)
-      await load(draft.name.trim())
-      pushToast({ level: 'success', text: '已保存提供商配置' })
-    } catch (saveError) {
-      setError(`保存失败：${errorMessage(saveError)}`)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const remove = async () => {
-    if (!selected) return
-    setBusy(true)
-    try {
-      await invoke('settings.llm.deleteProvider', { name: selected })
-      setConfirmDelete(false)
-      await load()
-      pushToast({ level: 'success', text: `已删除提供商「${selected}」` })
-    } catch (deleteError) {
-      setError(`删除失败：${errorMessage(deleteError)}`)
-    } finally {
-      setBusy(false)
-    }
-  }
+  const {
+    data,
+    selected,
+    setSelected,
+    draft,
+    setDraft,
+    originalName,
+    setCreating,
+    busy,
+    error,
+    setError,
+    confirmDelete,
+    setConfirmDelete,
+    load,
+    startNew,
+    save,
+    remove,
+  } = useNamedListEditor<LlmListPayload, ProviderDto>({
+    listMethod: 'settings.llm.list',
+    items: (payload) => payload.providers,
+    nameOf: (provider) => provider.name,
+    sync: (provider) => (provider ? cloneProvider(provider) : null),
+    create: (name) => ({ name, baseUrl: '', apiKey: '', models: [] }),
+    newNameBase: '新提供商',
+    saveMethod: 'settings.llm.saveProvider',
+    deleteMethod: 'settings.llm.deleteProvider',
+    savedToast: '已保存提供商配置',
+    deletedToast: (name) => `已删除提供商「${name}」`,
+    loadError: '读取对话模型失败',
+    onSync: resetTransient,
+  })
 
   const fetchModels = async () => {
     if (!draft || fetching) return
@@ -221,7 +159,7 @@ export function LlmSettings() {
         <div className="settings-list">
           <div className="settings-list-head">
             <span>提供商</span>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={startNewProvider}>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={startNew}>
               <Plus size={13} /> 新增
             </button>
           </div>
@@ -435,21 +373,14 @@ export function LlmSettings() {
         </SettingsCard>
       ) : null}
 
-      <Dialog
+      <ConfirmDeleteDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         title="删除提供商"
         description={`「${selected ?? ''}」及其模型配置会被移除，对话窗口将不再显示这些模型。`}
-      >
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-ghost" onClick={() => setConfirmDelete(false)}>
-            取消
-          </button>
-          <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void remove()}>
-            删除
-          </button>
-        </div>
-      </Dialog>
+        busy={busy}
+        onConfirm={() => void remove()}
+      />
     </div>
   )
 }

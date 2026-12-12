@@ -30,8 +30,7 @@ public sealed class TokenDisplayTests
 
 public sealed class ChatMemoryTests : IDisposable
 {
-    private readonly string _root = Path.Combine(
-        Path.GetTempPath(), "soufflepet-core-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _root = TempDirectory.Create("soufflepet-core-tests");
 
     [Fact]
     public void WritesReadsAndReloadsTurns()
@@ -201,17 +200,7 @@ public sealed class ChatMemoryTests : IDisposable
         Assert.Equal("ok", turns[0].Text);
     }
 
-    public void Dispose()
-    {
-        try
-        {
-            if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
-        }
-        catch
-        {
-            // 测试清理失败不掩盖断言结果
-        }
-    }
+    public void Dispose() => TempDirectory.Delete(_root);
 }
 
 public sealed class ScheduledTaskTests
@@ -435,8 +424,7 @@ public sealed class FileTokenStoreTests
     [Fact]
     public void ReusesTokenForSamePath()
     {
-        var root = Path.Combine(Path.GetTempPath(), "soufflepet-token-tests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
+        var root = TempDirectory.Create("soufflepet-token-tests");
         var file = Path.Combine(root, "a.png");
         File.WriteAllBytes(file, [1, 2, 3]);
         try
@@ -452,15 +440,14 @@ public sealed class FileTokenStoreTests
         }
         finally
         {
-            try { Directory.Delete(root, recursive: true); } catch { /* ignore */ }
+            TempDirectory.Delete(root);
         }
     }
 
     [Fact]
     public void ExpiresTokensAndDropsPathCache()
     {
-        var root = Path.Combine(Path.GetTempPath(), "soufflepet-token-tests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
+        var root = TempDirectory.Create("soufflepet-token-tests");
         var file = Path.Combine(root, "b.png");
         File.WriteAllBytes(file, [1]);
         try
@@ -480,7 +467,7 @@ public sealed class FileTokenStoreTests
         }
         finally
         {
-            try { Directory.Delete(root, recursive: true); } catch { /* ignore */ }
+            TempDirectory.Delete(root);
         }
     }
 

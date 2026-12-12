@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Shasnow
 
 using System.ComponentModel;
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 

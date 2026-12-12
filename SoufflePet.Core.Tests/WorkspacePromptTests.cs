@@ -11,22 +11,9 @@ namespace SoufflePet.Core.Tests;
 /// <summary>系统提示词的「工作区」块：按会话工作区读取 AGENTS.md 与 SOUFFLE.md。</summary>
 public sealed class WorkspacePromptTests : IDisposable
 {
-    private readonly string _root = Path.Combine(
-        Path.GetTempPath(), "soufflepet-workspace-prompt-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _root = TempDirectory.Create("soufflepet-workspace-prompt-tests");
 
-    public WorkspacePromptTests() => Directory.CreateDirectory(_root);
-
-    public void Dispose()
-    {
-        try
-        {
-            if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
-        }
-        catch (IOException)
-        {
-            // 测试目录偶尔被索引器占用：让系统自己清理
-        }
-    }
+    public void Dispose() => TempDirectory.Delete(_root);
 
     private void Write(string name, string content) =>
         File.WriteAllText(Path.Combine(_root, name), content);

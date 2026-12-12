@@ -5,7 +5,6 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
-using Serilog;
 using ChatMessage = Microsoft.Extensions.AI.ChatMessage;
 
 namespace SoufflePet.Core.Chat;

@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-using System;
-using System.Threading;
-using System.Threading.Tasks;
-using Serilog;
-
 namespace SoufflePet.Core.Chat;
 
 /// <summary>定时任务会话：每个任务在自己的工作区下使用与任务同名的独立会话。</summary>

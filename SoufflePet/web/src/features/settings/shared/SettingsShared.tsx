@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Shasnow
 
 import type { ReactNode } from 'react'
+import { Dialog } from '@/ui/Dialog'
 
 /** 设置页通用卡片：标题 + 说明 + 右侧操作。 */
 export function SettingsCard({
@@ -70,6 +71,36 @@ export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/** 删除确认弹窗：取消 / 删除两个按钮，删除期间禁用避免重复提交。 */
+export function ConfirmDeleteDialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  busy,
+  onConfirm,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  title: string
+  description: string
+  busy: boolean
+  onConfirm: () => void
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title={title} description={description}>
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-ghost" onClick={() => onOpenChange(false)}>
+          取消
+        </button>
+        <button type="button" className="btn btn-danger" disabled={busy} onClick={onConfirm}>
+          删除
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
 /** 多行文本 → 去空行后的数组（MCP 参数等）。 */
 export function splitLines(text: string): string[] {
   return text
@@ -97,6 +128,3 @@ export function formatKeyValueLines(map: Record<string, string> | undefined): st
     .join('\n')
 }
 
-export function formatMapForDisplay(map: Record<string, string> | undefined): string {
-  return formatKeyValueLines(map)
-}

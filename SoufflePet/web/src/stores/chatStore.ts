@@ -271,11 +271,3 @@ export const useChatStore = create<ChatState>()((set) => ({
       return { bySession, evicted: clearEvicted(state.evicted, id) }
     }),
 }))
-
-export function useActiveChat(): ChatSnapshotDto | null {
-  return useChatStore((state) => (state.activeId ? state.bySession[state.activeId] ?? null : null))
-}
-
-export function messageById(messages: ChatMessageDto[], id: string): ChatMessageDto | undefined {
-  return messages.find((message) => message.id === id)
-}

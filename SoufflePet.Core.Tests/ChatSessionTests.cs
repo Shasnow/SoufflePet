@@ -19,8 +19,7 @@ namespace SoufflePet.Core.Tests;
 /// <summary>ChatSession / ChatSessionManager 的行为测试：假模型流、审批、提问、取消、持久化与迁移。</summary>
 public sealed class ChatSessionTests : IAsyncLifetime
 {
-    private readonly string _root = Path.Combine(
-        Path.GetTempPath(), "soufflepet-chat-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _root = TempDirectory.Create("soufflepet-chat-tests");
 
     private SouffleSettings _settings = null!;
     private ChatToolAccess _access = null!;
@@ -35,7 +34,6 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
     public Task InitializeAsync()
     {
-        Directory.CreateDirectory(_root);
         _settings = new SouffleSettings { ChatMemoryEnabled = true, TimeAwarenessEnabled = false };
         _settings.ChatProviders.Add(new ChatProviderConfig
         {
@@ -58,15 +56,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
     public Task DisposeAsync()
     {
-        try
-        {
-            if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
-        }
-        catch (IOException)
-        {
-            // 测试目录偶尔被索引器占用：让系统自己清理
-        }
-
+        TempDirectory.Delete(_root);
         return Task.CompletedTask;
     }
 

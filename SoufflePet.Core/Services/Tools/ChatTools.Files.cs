@@ -146,26 +146,7 @@ public sealed partial class ChatTools
     /// <summary>解析可写文件路径：去掉 @ 前缀，拒绝目录；文件可以不存在（新建）。</summary>
     private static bool TryResolveWritableFile(string path, out string fullPath, out string error)
     {
-        fullPath = string.Empty;
-        error = string.Empty;
-
-        var raw = path.Trim();
-        if (raw.StartsWith('@')) raw = raw[1..].Trim().Trim('"');
-        if (raw.Length == 0)
-        {
-            error = "文件路径不能为空。";
-            return false;
-        }
-
-        try
-        {
-            fullPath = WorkspaceContext.Resolve(raw);
-        }
-        catch (Exception ex)
-        {
-            error = $"文件路径无效：{ex.Message}";
-            return false;
-        }
+        if (!TryResolveWorkspacePath(path, out fullPath, out error)) return false;
 
         if (Directory.Exists(fullPath))
         {
@@ -382,15 +363,13 @@ public sealed partial class ChatTools
     private static string RestoreLineEndings(string value, string lineEnding) =>
         lineEnding == "\n" ? value : value.Replace("\n", lineEnding, StringComparison.Ordinal);
 
-    /// <summary>解析并校验本地文件路径：去掉 @ 前缀，拒绝目录与不存在的文件。</summary>
-    private static bool TryResolveLocalFile(
-        string path,
-        out string fullPath,
-        out FileInfo info,
-        out string error)
+    /// <summary>
+    /// 把文件类工具的路径参数规范成绝对路径：去掉 @ 前缀与包裹的引号，
+    /// 相对路径按当前会话的逻辑工作区解析（不能依赖进程 cwd）。
+    /// </summary>
+    private static bool TryResolveWorkspacePath(string path, out string fullPath, out string error)
     {
         fullPath = string.Empty;
-        info = null!;
         error = string.Empty;
 
         var raw = path.Trim();
@@ -403,14 +382,25 @@ public sealed partial class ChatTools
 
         try
         {
-            // 相对路径按当前会话的逻辑工作区解析，不能依赖进程 cwd
             fullPath = WorkspaceContext.Resolve(raw);
+            return true;
         }
         catch (Exception ex)
         {
             error = $"文件路径无效：{ex.Message}";
             return false;
         }
+    }
+
+    /// <summary>解析并校验本地文件路径：去掉 @ 前缀，拒绝目录与不存在的文件。</summary>
+    private static bool TryResolveLocalFile(
+        string path,
+        out string fullPath,
+        out FileInfo info,
+        out string error)
+    {
+        info = null!;
+        if (!TryResolveWorkspacePath(path, out fullPath, out error)) return false;
 
         if (Directory.Exists(fullPath))
         {

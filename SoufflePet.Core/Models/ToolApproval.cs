@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-using System;
-using System.Threading.Tasks;
-
 namespace SoufflePet.Core.Models;
 
 /// <summary>工具调用的人工审批规则（保存在设置文件中）。</summary>

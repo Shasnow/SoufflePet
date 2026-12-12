@@ -27,10 +27,6 @@ public class PlatformService : IDisposable
     /// <summary>图片作为消息段发送时的最大字节数（base64 编码会膨胀约 1/3）。</summary>
     private const long MaxImageBytes = 5L * 1024 * 1024;
 
-    /// <summary>按扩展名识别图片附件。</summary>
-    private static readonly HashSet<string> ImageExtensions =
-        new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp" };
-
     private readonly List<IMessagePlatform> _platforms = [];
     private readonly Dictionary<IMessagePlatform, EventHandler<PlatformIncomingMessage>> _subscriptions = [];
     private readonly Dictionary<string, DateTimeOffset> _recentMessages = new(StringComparer.Ordinal);
@@ -253,13 +249,15 @@ public class PlatformService : IDisposable
         var info = new FileInfo(fullPath);
         if (!info.Exists) return $"文件不存在：{fullPath}";
 
-        var kind = ImageExtensions.Contains(info.Extension)
+        var kind = ChatTools.ImageExtensions.Contains(info.Extension)
             ? PlatformAttachmentKind.Image
             : PlatformAttachmentKind.File;
         if (kind == PlatformAttachmentKind.Image && info.Length > MaxImageBytes)
-            return $"图片「{info.Name}」大小为 {FormatSize(info.Length)}，超过 {FormatSize(MaxImageBytes)} 的发送上限。";
+            return $"图片「{info.Name}」大小为 {ChatTools.FormatSize(info.Length)}，"
+                + $"超过 {ChatTools.FormatSize(MaxImageBytes)} 的发送上限。";
         if (info.Length > MaxAttachmentBytes)
-            return $"文件「{info.Name}」大小为 {FormatSize(info.Length)}，超过 {FormatSize(MaxAttachmentBytes)} 的发送上限。";
+            return $"文件「{info.Name}」大小为 {ChatTools.FormatSize(info.Length)}，"
+                + $"超过 {ChatTools.FormatSize(MaxAttachmentBytes)} 的发送上限。";
 
         var name = string.IsNullOrWhiteSpace(displayName) ? info.Name : displayName.Trim();
         var attachment = new PlatformAttachment(fullPath, kind, name);
@@ -276,13 +274,6 @@ public class PlatformService : IDisposable
             return $"发送{label}「{name}」失败：{ex.Message}";
         }
     }
-
-    private static string FormatSize(long bytes) => bytes switch
-    {
-        >= 1024 * 1024 => $"{bytes / 1024d / 1024d:0.#} MB",
-        >= 1024 => $"{bytes / 1024d:0.#} KB",
-        _ => $"{bytes} 字节",
-    };
 
     /// <summary>订阅平台的提醒事件。</summary>
     private void Attach(IMessagePlatform platform)

@@ -96,16 +96,6 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-export function isRequestEnvelope(value: unknown): value is RequestEnvelope {
-  return (
-    isRecord(value) &&
-    value.v === 1 &&
-    value.type === 'req' &&
-    typeof value.id === 'number' &&
-    typeof value.method === 'string'
-  )
-}
-
 export function parseIncoming(value: unknown): IncomingEnvelope | null {
   if (!isRecord(value) || value.v !== 1) return null
 

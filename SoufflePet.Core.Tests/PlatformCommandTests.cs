@@ -21,8 +21,7 @@ namespace SoufflePet.Core.Tests;
 /// </summary>
 public sealed class PlatformCommandTests : IAsyncLifetime
 {
-    private readonly string _root = Path.Combine(
-        Path.GetTempPath(), "soufflepet-platform-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _root = TempDirectory.Create("soufflepet-platform-tests");
 
     private SouffleSettings _settings = null!;
     private ChatSessionManager _manager = null!;
@@ -33,7 +32,6 @@ public sealed class PlatformCommandTests : IAsyncLifetime
 
     public Task InitializeAsync()
     {
-        Directory.CreateDirectory(_root);
         _settings = new SouffleSettings { ChatMemoryEnabled = false, TimeAwarenessEnabled = false };
         _settings.ChatProviders.Add(new ChatProviderConfig
         {
@@ -71,14 +69,7 @@ public sealed class PlatformCommandTests : IAsyncLifetime
         _router.Dispose();
         _platforms.Dispose();
         await _manager.DisposeAsync();
-        try
-        {
-            if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
-        }
-        catch (IOException)
-        {
-            // 测试目录偶尔被索引器占用：让系统自己清理
-        }
+        TempDirectory.Delete(_root);
     }
 
     [Fact]

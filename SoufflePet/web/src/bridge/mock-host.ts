@@ -26,7 +26,6 @@ import type {
   TaskDto,
   TaskInputDto,
   ThemeDto,
-  ToastDto,
   UsageDto,
   WindowStateDto,
   WorkspaceDto,
@@ -2130,8 +2129,4 @@ export function mockModeFromUrl(): Pick<MockHostOptions, 'mode' | 'modePreferenc
   } catch {
     return {}
   }
-}
-
-export function mockToast(text: string): ToastDto {
-  return { level: 'info', text }
 }

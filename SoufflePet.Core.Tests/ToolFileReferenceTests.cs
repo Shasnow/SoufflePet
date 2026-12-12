@@ -10,22 +10,9 @@ namespace SoufflePet.Core.Tests;
 /// <summary>文本文件结果的引用化：重读要与工具当时一致，文件改动后不能再冒充原文。</summary>
 public sealed class ToolFileReferenceTests : IDisposable
 {
-    private readonly string _root = Path.Combine(
-        Path.GetTempPath(), "soufflepet-tool-ref-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _root = TempDirectory.Create("soufflepet-tool-ref-tests");
 
-    public ToolFileReferenceTests() => Directory.CreateDirectory(_root);
-
-    public void Dispose()
-    {
-        try
-        {
-            if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
-        }
-        catch (IOException)
-        {
-            // 测试目录偶尔被索引器占用：让系统自己清理
-        }
-    }
+    public void Dispose() => TempDirectory.Delete(_root);
 
     [Fact]
     public void ReadRestoresSameTextAsToolRead()

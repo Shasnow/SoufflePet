@@ -125,29 +125,6 @@
     background: var(--surface-3);
   }
 
-  .sidebar-section-head {
-    color: var(--text-3);
-  }
-
-  .sidebar-search {
-    border: 1px solid var(--accent-line);
-    border-radius: var(--radius-sm);
-    background: var(--surface-1);
-    box-shadow: 0 0 0 3px var(--accent-soft);
-    animation: fade-in 120ms ease;
-  }
-
-  .sidebar-search-input::placeholder {
-    color: var(--text-3);
-  }
-
-  /* 搜索框里的关闭键比常规图标键更小 */
-  .sidebar-search .icon-btn {
-    width: 22px;
-    height: 22px;
-    flex: none;
-  }
-
   /* 文件夹图标与折叠箭头共用同一槽位 */
   .workspace-icon > svg {
     grid-area: 1 / 1;

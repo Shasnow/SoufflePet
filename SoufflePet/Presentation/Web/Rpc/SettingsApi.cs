@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using Serilog;
 using SoufflePet.Core.Chat;
 using SoufflePet.Hosting;
+using static SoufflePet.Presentation.Web.Rpc.JsonRpcArgs;
 
 namespace SoufflePet.Presentation.Web.Rpc;
 
@@ -1070,28 +1071,6 @@ public sealed class SettingsApi(
             throw new BridgeRpcException("invalid_argument", $"参数格式错误：{ex.Message}");
         }
     }
-
-    private static string? GetString(JsonElement parameters, string name) =>
-        parameters.ValueKind == JsonValueKind.Object
-        && parameters.TryGetProperty(name, out var value)
-        && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
-
-    private static string RequireString(JsonElement parameters, string name) =>
-        GetString(parameters, name) ?? throw new BridgeRpcException("invalid_argument", $"缺少参数 {name}");
-
-    private static bool GetBool(JsonElement parameters, string name) =>
-        parameters.ValueKind == JsonValueKind.Object
-        && parameters.TryGetProperty(name, out var value)
-        && value.ValueKind == JsonValueKind.True;
-
-    private static int GetInt(JsonElement parameters, string name) =>
-        parameters.ValueKind == JsonValueKind.Object
-        && parameters.TryGetProperty(name, out var value)
-        && value.TryGetInt32(out var number)
-            ? number
-            : throw new BridgeRpcException("invalid_argument", $"缺少参数 {name}");
 
     private static bool IsHttpUrl(string? value) =>
         Uri.TryCreate(value?.Trim(), UriKind.Absolute, out var uri)

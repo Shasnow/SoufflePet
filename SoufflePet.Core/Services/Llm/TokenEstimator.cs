@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-using System.Collections.Generic;
 using Microsoft.Extensions.AI;
 
 namespace SoufflePet.Core.Services.Llm;

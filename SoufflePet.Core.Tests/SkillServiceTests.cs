@@ -10,25 +10,9 @@ namespace SoufflePet.Core.Tests;
 /// <summary>技能删除：只允许删除扫描目录内的技能，目录型与单文件型都要能正确清理。</summary>
 public sealed class SkillServiceTests : IDisposable
 {
-    private readonly string _root = Path.Combine(
-        Path.GetTempPath(), "soufflepet-skill-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _root = TempDirectory.Create("soufflepet-skill-tests");
 
-    public SkillServiceTests()
-    {
-        Directory.CreateDirectory(_root);
-    }
-
-    public void Dispose()
-    {
-        try
-        {
-            Directory.Delete(_root, recursive: true);
-        }
-        catch (IOException)
-        {
-            // 清理失败不影响断言结果
-        }
-    }
+    public void Dispose() => TempDirectory.Delete(_root);
 
     [Fact]
     public void UninstallDeletesSkillDirectory()
