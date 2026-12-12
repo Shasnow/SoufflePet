@@ -305,16 +305,20 @@ internal static class NapCatMessageParser
             : null;
     }
 
-    /// <summary>取发送者展示名：优先群名片，其次昵称，最后退回 QQ 号。</summary>
+    /// <summary>
+    /// 取发送者展示名：优先 QQ 昵称，其次群名片，最后退回 QQ 号。
+    /// 昵称在全局唯一稳定，群名片是每个群各改各的——同一人在不同群名片不同的话，
+    /// 桌宠读到的历史就变成好几个人，对不上号。
+    /// </summary>
     public static string GetSenderName(JsonElement root, long userId)
     {
         if (root.TryGetProperty("sender", out var sender) && sender.ValueKind == JsonValueKind.Object)
         {
-            var card = PluginJson.GetString(sender, "card");
-            if (!string.IsNullOrWhiteSpace(card)) return card;
-
             var nickname = PluginJson.GetString(sender, "nickname");
             if (!string.IsNullOrWhiteSpace(nickname)) return nickname;
+
+            var card = PluginJson.GetString(sender, "card");
+            if (!string.IsNullOrWhiteSpace(card)) return card;
         }
 
         return userId.ToString(CultureInfo.InvariantCulture);

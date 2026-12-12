@@ -162,13 +162,12 @@ internal sealed class NapCatHistorySynchronizer
                     text = NapCatForwardResolver.Fallback(text, historyForwards);
                 }
 
-                var sender = NapCatMessageParser.GetSenderName(
-                    message,
-                    PluginJson.GetInt64(message, "user_id"));
+                var senderUserId = PluginJson.GetInt64(message, "user_id");
+                var sender = NapCatMessageParser.GetSenderName(message, senderUserId);
                 // @ 与引用同样是字段：引用摘要优先取反查缓存，没缓存过就只显示「引用」
                 var quote = parsed.QuotedId is { } quotedHistoryId ? _quotes.TryGetQuote(quotedHistoryId) : null;
                 lines.Add(NapCatStoredMessage.Format(
-                    sender, text, parsed.MentionsSelf, quote, parsed.QuotedId is not null));
+                    sender, text, parsed.MentionsSelf, quote, parsed.QuotedId is not null, senderUserId));
             }
 
             _logger.LogInformation("从 NapCat 读取会话 {Conversation} 的历史消息 {Count} 条", id, lines.Count);
@@ -348,7 +347,7 @@ internal sealed class NapCatHistorySynchronizer
             if (userId <= 0) continue;
 
             var name = NapCatMessageParser.GetSenderName(message, userId);
-            // 名片/昵称缺失时 GetSenderName 会退回 QQ 号，这类名字没有信息量
+            // 昵称/名片都缺失时 GetSenderName 会退回 QQ 号，这类名字没有信息量
             if (!string.Equals(name, userId.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal))
                 names[userId] = name;
         }

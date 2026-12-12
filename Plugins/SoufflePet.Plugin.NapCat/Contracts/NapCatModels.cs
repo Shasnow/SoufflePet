@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace SoufflePet.Plugins.NapCat.Contracts;
 
@@ -51,7 +52,7 @@ internal sealed record NapCatStoredMessage(
     string? Quote = null)
 {
     /// <summary>渲染成给人 / 模型看的整行；只在读取侧拼接，正文本身不带前缀。</summary>
-    public string FormatLine() => Format(Sender, Text, MentionsSelf, Quote, QuotedId is not null);
+    public string FormatLine() => Format(Sender, Text, MentionsSelf, Quote, QuotedId is not null, UserId);
 
     /// <summary>
     /// 展示行的唯一格式：读取历史、远端历史、唤醒上下文都用它，避免各处各拼一份。
@@ -61,13 +62,16 @@ internal sealed record NapCatStoredMessage(
     /// 每行再写一遍「[group:1]」只是把同一份结构化信息又抄进正文。
     /// <paramref name="quote" /> 是被引用消息的摘要（「发送者：正文」），
     /// <paramref name="quoted" /> 表示这条确实是回复（摘要没反查到时就只写「引用」）。
+    /// <paramref name="userId" /> 是发送者 QQ 号，拼在昵称后面（<c>小明(10001)</c>）：
+    /// 昵称可以随便改、也可能重名，QQ 号才是稳定身份，模型要 @ 人时也据此确认是谁。
     /// </summary>
     public static string Format(
         string sender,
         string text,
         bool mentionsSelf = false,
         string? quote = null,
-        bool quoted = false)
+        bool quoted = false,
+        long userId = 0)
     {
         var marks = new List<string>(2);
         if (mentionsSelf) marks.Add("@你");
@@ -77,7 +81,10 @@ internal sealed record NapCatStoredMessage(
         var markText = marks.Count > 0 ? $"（{string.Join(" · ", marks)}）" : string.Empty;
         // 只 @ 了一下（或只引用）的消息正文为空：占位只出现在展示行里
         var body = text.Length > 0 ? text : "（无正文）";
-        return $"{sender}{markText}：{body}";
+        var name = userId > 0
+            ? $"{sender}({userId.ToString(CultureInfo.InvariantCulture)})"
+            : sender;
+        return $"{name}{markText}：{body}";
     }
 }
 

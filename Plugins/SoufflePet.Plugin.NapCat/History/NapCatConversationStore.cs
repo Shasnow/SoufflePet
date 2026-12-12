@@ -460,8 +460,8 @@ internal sealed class NapCatConversationStore : INapCatHistoryStore
     }
 
     /// <summary>
-    /// 按 QQ 号反查昵称：从最近的消息往前找该用户的发送者名（群名片优先于昵称）。
-    /// 发送者名退化成 QQ 号（平台没给名片/昵称）时视为没有昵称，返回 null，
+    /// 按 QQ 号反查昵称：从最近的消息往前找该用户的发送者名（记录时统一取 QQ 昵称）。
+    /// 发送者名退化成 QQ 号（平台没给昵称/名片）时视为没有昵称，返回 null，
     /// 由调用方决定是显示 QQ 号还是纯文本。
     /// </summary>
     public string? ResolveDisplayName(string conversationId, long userId)

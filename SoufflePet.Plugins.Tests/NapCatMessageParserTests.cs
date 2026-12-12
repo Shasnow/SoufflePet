@@ -18,6 +18,35 @@ public sealed class NapCatMessageParserTests
     private const long SelfId = 10001;
 
     [Fact]
+    public void SenderNamePrefersNicknameOverGroupCard()
+    {
+        // 同一人在不同群各改各的名片：昵称才是跨群稳定的身份，名片一出群就对不上号
+        using var document = JsonDocument.Parse("""
+            {"user_id":10002,"sender":{"card":"A 群专属名片","nickname":"小明"}}
+            """);
+
+        Assert.Equal("小明", NapCatMessageParser.GetSenderName(document.RootElement, 10002));
+    }
+
+    [Fact]
+    public void SenderNameFallsBackToCardWhenNicknameMissing()
+    {
+        using var document = JsonDocument.Parse("""
+            {"user_id":10002,"sender":{"card":"小明","nickname":"  "}}
+            """);
+
+        Assert.Equal("小明", NapCatMessageParser.GetSenderName(document.RootElement, 10002));
+    }
+
+    [Fact]
+    public void SenderNameFallsBackToUserIdWhenSenderMissing()
+    {
+        using var document = JsonDocument.Parse("""{"user_id":10002}""");
+
+        Assert.Equal("10002", NapCatMessageParser.GetSenderName(document.RootElement, 10002));
+    }
+
+    [Fact]
     public void AtSelfBecomesAFlagNotText()
     {
         using var document = JsonDocument.Parse("""

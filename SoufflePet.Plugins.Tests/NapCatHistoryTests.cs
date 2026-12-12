@@ -47,9 +47,9 @@ public sealed class NapCatHistoryTests : IDisposable
         Assert.Equal("41", message.QuotedId);
         Assert.Equal("小红：明天呢", message.Quote);
 
-        // 读历史时才拼成展示行
+        // 读历史时才拼成展示行（昵称后面带发送者 QQ 号）
         var line = Assert.Single(store.GetRecentLines("group:1", 5));
-        Assert.Equal("小明（@你 · 引用 小红：明天呢）：/model deepseek", line);
+        Assert.Equal("小明(10001)（@你 · 引用 小红：明天呢）：/model deepseek", line);
         // 行内不重复会话 id：唤醒上下文与 get_platform_messages 的头部已经给出
         Assert.DoesNotContain("group:1", line);
     }
@@ -101,14 +101,14 @@ public sealed class NapCatHistoryTests : IDisposable
     }
 
     [Theory]
-    [InlineData("在吗", false, null, false, "小明：在吗")]
-    [InlineData("在吗", true, null, false, "小明（@你）：在吗")]
-    [InlineData("明天呢", false, "小红：明天呢", true, "小明（引用 小红：明天呢）：明天呢")]
-    [InlineData("看这句", true, "小红：明天呢", true, "小明（@你 · 引用 小红：明天呢）：看这句")]
+    [InlineData("在吗", false, null, false, "小明(10001)：在吗")]
+    [InlineData("在吗", true, null, false, "小明(10001)（@你）：在吗")]
+    [InlineData("明天呢", false, "小红(10002)：明天呢", true, "小明(10001)（引用 小红(10002)：明天呢）：明天呢")]
+    [InlineData("看这句", true, "小红(10002)：明天呢", true, "小明(10001)（@你 · 引用 小红(10002)：明天呢）：看这句")]
     // 引用反查失败：只知道「这是条回复」，摘要没有
-    [InlineData("看这句", false, null, true, "小明（引用）：看这句")]
+    [InlineData("看这句", false, null, true, "小明(10001)（引用）：看这句")]
     // 只有 @ 没有正文
-    [InlineData("", true, null, false, "小明（@你）：（无正文）")]
+    [InlineData("", true, null, false, "小明(10001)（@你）：（无正文）")]
     public void FormatLineRendersStructuredMarks(
         string text,
         bool mentionsSelf,
@@ -120,6 +120,13 @@ public sealed class NapCatHistoryTests : IDisposable
             "42", text, 10001, "小明", DateTimeOffset.UnixEpoch, mentionsSelf, quoted ? "41" : null, quote);
 
         Assert.Equal(expected, message.FormatLine());
+    }
+
+    [Fact]
+    public void FormatLineOmitsUserIdWhenUnknown()
+    {
+        // 平台没给 QQ 号（例如历史记录缺 user_id）时不拼「()」，否则展示行会变成「小明()：…」
+        Assert.Equal("小明：在吗", NapCatStoredMessage.Format("小明", "在吗"));
     }
 
     [Fact]
@@ -200,16 +207,16 @@ public sealed class NapCatHistoryTests : IDisposable
     public void ResolveDisplayNamePrefersLatestNonQqName()
     {
         var store = new NapCatConversationStore(NullLogger.Instance, _root);
-        // 平台没给名片/昵称时发送者名退化成 QQ 号，这类名字视为没有昵称
+        // 平台没给昵称/名片时发送者名退化成 QQ 号，这类名字视为没有昵称
         store.RecordMessage("group:1", "1", "早", 10001, "10001", "群 1");
         Assert.Null(store.ResolveDisplayName("group:1", 10001));
 
         store.RecordMessage("group:1", "2", "在吗", 10001, "小明", "群 1");
         Assert.Equal("小明", store.ResolveDisplayName("group:1", 10001));
 
-        // 取最近一条：群名片刚改时显示新名片
-        store.RecordMessage("group:1", "3", "嗯", 10001, "小明（新名片）", "群 1");
-        Assert.Equal("小明（新名片）", store.ResolveDisplayName("group:1", 10001));
+        // 取最近一条：对方改了昵称后显示新昵称
+        store.RecordMessage("group:1", "3", "嗯", 10001, "小明（新昵称）", "群 1");
+        Assert.Equal("小明（新昵称）", store.ResolveDisplayName("group:1", 10001));
 
         Assert.Null(store.ResolveDisplayName("group:1", 10002));
         Assert.Null(store.ResolveDisplayName("group:1", 0));

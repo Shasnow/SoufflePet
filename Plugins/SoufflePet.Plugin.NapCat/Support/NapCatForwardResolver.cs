@@ -121,17 +121,17 @@ internal sealed class NapCatForwardResolver
         }
     }
 
-    /// <summary>取节点发送者展示名：优先群名片，其次昵称，最后节点自带的昵称。</summary>
+    /// <summary>取节点发送者展示名：优先 QQ 昵称，其次群名片，最后节点自带的昵称（与普通消息保持一致）。</summary>
     private static string GetNodeSender(JsonElement node)
     {
         var target = Unwrap(node);
         if (target.TryGetProperty("sender", out var sender) && sender.ValueKind == JsonValueKind.Object)
         {
-            var card = PluginJson.GetString(sender, "card");
-            if (!string.IsNullOrWhiteSpace(card)) return card;
-
             var nickname = PluginJson.GetString(sender, "nickname");
             if (!string.IsNullOrWhiteSpace(nickname)) return nickname;
+
+            var card = PluginJson.GetString(sender, "card");
+            if (!string.IsNullOrWhiteSpace(card)) return card;
         }
 
         return PluginJson.GetString(target, "nickname")
