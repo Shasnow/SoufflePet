@@ -311,7 +311,15 @@ export interface ConfigFieldDto {
   description?: string
   kind: ConfigFieldKind
   options?: string[]
+  /** select 选项的展示文案（值 → 显示文本）；省略时直接显示选项值。 */
+  optionLabels?: Record<string, string>
   value: unknown
+}
+
+/** 通用设置页：字段列表 + 分组（分组只决定展示顺序，字段值在 fields[].value 里）。 */
+export interface GeneralSettingsPayload {
+  fields: ConfigFieldDto[]
+  groups: { title: string; keys: string[] }[]
 }
 
 export type PluginState = 'enabled' | 'disabled' | 'loading' | 'discovered' | 'failed'

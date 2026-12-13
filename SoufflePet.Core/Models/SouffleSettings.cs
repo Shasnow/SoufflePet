@@ -3,6 +3,7 @@
 
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -16,7 +17,12 @@ namespace SoufflePet.Core.Models;
 /// 持久化与运行时副作用由订阅者统一处理（接线见 App 组合根），写入方（托盘菜单/
 /// 设置界面等）只需给属性赋值，不自行 Save、不直接操作服务或窗口。
 /// </summary>
-public partial class SouffleSettings : ObservableObject
+/// <remarks>
+/// 继承 <see cref="ObservableValidator" /> 以便给 <c>[ObservableProperty]</c> 附加 DataAnnotations
+/// （通用设置页据此反射生成表单）。校验目前不参与流程：不调用 ValidateAllProperties/HasErrors，
+/// 越界值仍由 <see cref="Normalize" /> 与 <see cref="GeneralSettingsSchema" /> 的 Range 夹取处理。
+/// </remarks>
+public partial class SouffleSettings : ObservableValidator
 {
     /// <summary>设置文件完整路径：用户数据目录（默认 ~/.souffle）下的 SoufflePet.json，可用 SOUFFLEPET_DATA_DIR 重定向。</summary>
     public static string SettingsFilePath => SoufflePaths.SettingsFile;
@@ -24,14 +30,17 @@ public partial class SouffleSettings : ObservableObject
     private static readonly JsonSerializerOptions JsonSerializerOptions = new()
     {
         WriteIndented = true,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        // 继承 ObservableValidator 后基类暴露了只读的 HasErrors，默认会被序列化进配置文件；
+        // 这里只写可写属性（即真正的配置项），避免把校验状态写进 SoufflePet.json。
+        IgnoreReadOnlyProperties = true
     };
 
     /// <summary>
     /// 保存串行化：App 的 PropertyChanged 与设置 API 可能从不同线程同时落盘，
     /// 且设置文件是进程级唯一资源（不同实例也会写同一路径），因此锁必须是静态的。
     /// </summary>
-    private static readonly object SaveGate = new();
+    private static readonly Lock SaveGate = new();
 
     [ObservableProperty]
     [Description("是否启用自动表情（检测到游戏/音乐应用自动切换表情，进程白名单见 autoexpression.json）")]
@@ -128,6 +137,8 @@ public partial class SouffleSettings : ObservableObject
     public ObservableCollection<ChatModelConfig> ChatModels { get; } = [];
 
     [ObservableProperty]
+    [Display(Name = "联网搜索 API Key", GroupName = "对话与 AI", Order = 70)]
+    [DataType(DataType.Password)]
     [Description("联网搜索用的百度千帆 API Key（web_search 工具）；留空时该工具会提示未配置")]
     public partial string WebSearchApiKey { get; set; } = string.Empty;
 
@@ -152,17 +163,24 @@ public partial class SouffleSettings : ObservableObject
     public partial bool ChatMemoryEnabled { get; set; } = true;
 
     [ObservableProperty]
+    [Display(Name = "时间感知", GroupName = "对话与 AI", Order = 10)]
     [Description("是否启用时间感知（每轮把当前本地时间附加到用户消息末尾；关闭后模型看不到任何时间信息）")]
     public partial bool TimeAwarenessEnabled { get; set; } = true;
 
     [ObservableProperty]
+    [Display(Name = "工具审批模式", GroupName = "对话与 AI", Order = 20)]
     [Description("命令执行审批规则（Manual 每次询问，FullAccess 直接执行）")]
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public partial ToolApprovalMode ToolApproval { get; set; } = ToolApprovalMode.Manual;
     
-    [Description("最大工具调用轮数")]
-    public int MaxToolRounds { get; init; } = 10;
+    [ObservableProperty]
+    [Display(Name = "最大工具调用轮数", GroupName = "对话与 AI", Order = 30)]
+    [Range(1, 100)]
+    [Description("最大工具调用轮数：单轮对话里模型最多连续调用工具的轮数，超过后拒绝继续调用")]
+    public partial int MaxToolRounds { get; set; } = 10;
 
+    [Display(Name = "默认上下文窗口 (token)", GroupName = "对话与 AI", Order = 40)]
+    [Range(MinContextWindowTokens, MaxContextWindowTokens)]
     [Description("默认上下文窗口长度（token）：模型未单独设置时使用；接近 90% 时自动压缩历史")]
     public int DefaultContextWindowTokens { get; set; } = 128 * 1024;
 
@@ -172,10 +190,14 @@ public partial class SouffleSettings : ObservableObject
     /// <summary>允许的最大上下文窗口：防止误填超大值导致请求远超模型能力。</summary>
     public const int MaxContextWindowTokens = 2_000_000;
 
+    [Display(Name = "子代理最大嵌套深度", GroupName = "对话与 AI", Order = 50)]
+    [Range(0, 8)]
     [Description("子代理最大嵌套深度：子代理再创建子代理时超过此深度将被拒绝")]
     public int MaxSubagentDepth { get; set; } = 2;
 
     [ObservableProperty]
+    [Display(Name = "历史保留轮数", GroupName = "对话与 AI", Order = 60)]
+    [Range(1, 10000)]
     [Description("上下文压缩失败时的兜底（用户提问轮数）：丢弃较早历史只保留这么多轮；正常压缩按 token 预算保留，与轮数无关")]
     public partial int HistoryKeepTurns { get; set; } = 30;
 

@@ -3,7 +3,7 @@
 
 import { useSyncExternalStore } from 'react'
 
-export type SettingsPanel = 'persona' | 'memory' | 'llm' | 'models' | 'appearance'
+export type SettingsPanel = 'persona' | 'memory' | 'llm' | 'models' | 'appearance' | 'general'
 
 export const SETTINGS_PANELS: { id: SettingsPanel; label: string }[] = [
   { id: 'persona', label: '人设' },
@@ -11,6 +11,7 @@ export const SETTINGS_PANELS: { id: SettingsPanel; label: string }[] = [
   { id: 'llm', label: '对话模型' },
   { id: 'models', label: 'Live2D 模型' },
   { id: 'appearance', label: '外观' },
+  { id: 'general', label: '通用' },
 ]
 
 /** 插件、技能、MCP 合并在同一个“插件与扩展”页面，用页内标签切换。 */

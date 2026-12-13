@@ -79,13 +79,13 @@ public sealed class TrayService(
         var fpsItem = NewToggle("显示帧率", settings.IsShowFps,
             v => settings.IsShowFps = v);
 
-        // 帧率上限：默认 0 = 跟随刷新率。限帧能省 CPU/GPU，但必须"只在出帧时提交"（FramePacer 节拍驱动）。
+        // 帧率上限：默认 0 = 无限制（将达到屏幕刷新率）。限帧能省 CPU/GPU，但必须"只在出帧时提交"（FramePacer 节拍驱动）。
         // 档位取屏幕刷新率的整数分之一时最稳（180 Hz 屏就是 90 / 60 / 30），其余档位会被显示器垂直同步
         // 量化成不均匀的出帧（144 Hz 屏上最稳的是 72 / 48 / 36，需要时在这里加一档即可）。
         var fpsCapItems = new List<NativeMenuItem>();
         var fpsCapMenu = new NativeMenu();
         foreach (var (value, label) in new (int Value, string Label)[]
-                 { (0, "跟随刷新率"), (90, "90 FPS"), (60, "60 FPS"), (30, "30 FPS") })
+                 { (0, "无限制"), (90, "90 FPS"), (60, "60 FPS"), (30, "30 FPS") })
         {
             var item = new NativeMenuItem(label)
             {

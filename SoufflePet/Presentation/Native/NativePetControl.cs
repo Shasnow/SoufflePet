@@ -60,7 +60,7 @@ public class NativePetControl(SouffleSettings settings) : OpenGlControlBase
     ///     限帧时**只能按上限频率请求渲染**（见 <see cref="_capPacer" />），不能照自续帧的做法
     ///     每个合成帧都请求一次再把画面丢掉：那样窗口合成器会反复出示没有更新的内容，在 180 Hz
     ///     屏上肉眼就是模型残影，而截图 / 录屏抓不到（NVIDIA 独显与 Intel 集显两台机器均复现）。
-    ///     默认值因此是 0（跟随刷新率），限帧只作为省电选项。
+    ///     默认值因此是 0（无限制）。限帧只作为省电选项。
     /// </remarks>
     private volatile int _capFps;
 
@@ -321,7 +321,7 @@ public class NativePetControl(SouffleSettings settings) : OpenGlControlBase
         _capPacerFps = -1;
     }
 
-    /// <summary>生效的帧率上限：设置值可被 <c>SOUFFLEPET_MAX_FPS</c> 覆盖（基准测试用，0 = 跟随刷新率）。</summary>
+    /// <summary>生效的帧率上限：设置值可被 <c>SOUFFLEPET_MAX_FPS</c> 覆盖（基准测试用，0 = 无限制）。</summary>
     private int EffectiveMaxFps()
     {
         if (int.TryParse(Environment.GetEnvironmentVariable("SOUFFLEPET_MAX_FPS"), out var env) && env >= 0)

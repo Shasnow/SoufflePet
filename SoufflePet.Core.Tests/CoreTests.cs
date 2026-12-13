@@ -407,6 +407,18 @@ public sealed class SettingsSaveTests
         using var document = JsonDocument.Parse(File.ReadAllText(SouffleSettings.SettingsFilePath));
         Assert.True(document.RootElement.TryGetProperty("PetName", out var name));
         Assert.StartsWith("pet-", name.GetString());
+
+        // 继承 ObservableValidator 后，校验状态（HasErrors / ErrorsChanged 等）不得混进配置文件
+        Assert.False(document.RootElement.TryGetProperty("HasErrors", out _), "设置文件不应包含 HasErrors");
+        Assert.False(document.RootElement.TryGetProperty("ErrorsChanged", out _));
+
+        // IgnoreReadOnlyProperties 不能误伤配置项：可写的集合属性仍必须落盘
+        Assert.True(document.RootElement.TryGetProperty("Live2DModels", out _), "Live2DModels 应写入设置文件");
+        Assert.True(document.RootElement.TryGetProperty("ChatProviders", out _), "ChatProviders 应写入设置文件");
+        Assert.True(document.RootElement.TryGetProperty("ScheduledTasks", out _), "ScheduledTasks 应写入设置文件");
+        // 只读派生属性本来就用 JsonIgnore 排除，这里确认没有重新出现
+        Assert.False(document.RootElement.TryGetProperty("ChatModels", out _));
+        Assert.False(document.RootElement.TryGetProperty("ActiveLive2DModel", out _));
     }
 }
 

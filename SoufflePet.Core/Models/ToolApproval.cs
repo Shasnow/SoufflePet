@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
+using System.ComponentModel.DataAnnotations;
+
 namespace SoufflePet.Core.Models;
 
 /// <summary>工具调用的人工审批规则（保存在设置文件中）。</summary>
 public enum ToolApprovalMode
 {
     /// <summary>每次执行前都要用户点击允许。</summary>
+    [Display(Name = "每次询问")]
     Manual,
 
     /// <summary>不再询问，直接执行。</summary>
+    [Display(Name = "直接放行")]
     FullAccess
 }
 

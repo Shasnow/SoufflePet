@@ -69,7 +69,8 @@ public sealed record ConfigFieldDto(
     string? Description,
     string Kind,
     IReadOnlyList<string>? Options,
-    object? Value);
+    object? Value,
+    IReadOnlyDictionary<string, string>? OptionLabels = null);
 
 public sealed record PluginDto(
     string Id,

@@ -11,6 +11,8 @@ import type {
   ChatModelDto,
   ChatOp,
   ChatSnapshotDto,
+  ConfigFieldDto,
+  GeneralSettingsPayload,
   Live2DModelDto,
   McpServerDto,
   McpToolDto,
@@ -291,6 +293,33 @@ export interface MockHostOptions {
   modePreference?: 'dark' | 'light' | 'system'
 }
 
+/** 通用设置页的 mock 字段（值与宿主默认一致），供 ?mock=1 预览。 */
+type GeneralFieldSpec = Omit<ConfigFieldDto, 'value'>
+
+const GENERAL_FIELDS: GeneralFieldSpec[] = [
+  { key: 'TimeAwarenessEnabled', label: '时间感知', description: '每轮把当前本地时间附加到用户消息末尾。', kind: 'boolean' },
+  {
+    key: 'ToolApproval',
+    label: '工具审批模式',
+    description: 'Manual 每次询问，FullAccess 直接执行。',
+    kind: 'select',
+    options: ['Manual', 'FullAccess'],
+    optionLabels: { Manual: '每次询问', FullAccess: '直接放行' },
+  },
+  { key: 'DefaultContextWindowTokens', label: '默认上下文窗口 (token)', description: '模型未单独设置时使用；范围 65536–2000000。', kind: 'number' },
+  { key: 'MaxToolRounds', label: '最大工具调用轮数', description: '单轮对话里模型最多连续调用工具的轮数。', kind: 'number' },
+  { key: 'MaxSubagentDepth', label: '子代理最大嵌套深度', description: '超过此深度将拒绝创建子代理。', kind: 'number' },
+  { key: 'HistoryKeepTurns', label: '历史保留轮数', description: '压缩失败时最多保留的最近轮数。', kind: 'number' },
+  { key: 'WebSearchApiKey', label: '联网搜索 API Key', description: '百度千帆 Key；留空则 web_search 提示未配置。', kind: 'password' },
+]
+
+const GENERAL_GROUPS: { title: string; keys: string[] }[] = [
+  {
+    title: '对话与 AI',
+    keys: ['TimeAwarenessEnabled', 'ToolApproval', 'MaxToolRounds', 'DefaultContextWindowTokens', 'MaxSubagentDepth', 'HistoryKeepTurns', 'WebSearchApiKey'],
+  },
+]
+
 export function createMockHost(options: MockHostOptions = {}): MockHost {
   const scenario = options.scenario ?? ''
   let emit: Emit = () => undefined
@@ -328,6 +357,23 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
       enabled: memoryEnabled,
       path: 'C:/Users/20114/.souffle/memory.json',
       entries: [...memoryEntries].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    }
+  }
+
+  let generalValues: Record<string, unknown> = {
+    TimeAwarenessEnabled: true,
+    ToolApproval: 'Manual',
+    MaxToolRounds: 10,
+    DefaultContextWindowTokens: 131072,
+    MaxSubagentDepth: 2,
+    HistoryKeepTurns: 30,
+    WebSearchApiKey: '',
+  }
+
+  function generalPayload(): GeneralSettingsPayload {
+    return {
+      fields: GENERAL_FIELDS.map((field) => ({ ...field, value: generalValues[field.key] })),
+      groups: GENERAL_GROUPS.map((group) => ({ title: group.title, keys: [...group.keys] })),
     }
   }
 
@@ -1770,6 +1816,16 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
           }
           case 'settings.appearance.setSidebarCollapsed': {
             response(id, null)
+            return
+          }
+          case 'settings.general.get': {
+            response(id, generalPayload())
+            return
+          }
+          case 'settings.general.save': {
+            const incoming = (payload.values ?? {}) as Record<string, unknown>
+            generalValues = { ...generalValues, ...incoming }
+            response(id, generalPayload())
             return
           }
           case 'settings.persona.get': {

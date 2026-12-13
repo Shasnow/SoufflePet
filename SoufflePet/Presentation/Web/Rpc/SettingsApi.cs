@@ -103,6 +103,9 @@ public sealed class SettingsApi(
                 "settings.appearance.preview" => theme.Preview(RequireString(parameters, "accent")),
                 "settings.appearance.setSidebarCollapsed" => SetSidebarCollapsed(GetBool(parameters, "collapsed")),
 
+                "settings.general.get" => GeneralGet(),
+                "settings.general.save" => GeneralSave(parameters),
+
                 _ => throw new BridgeRpcException("unknown_method", $"未知设置方法 {method}"),
             };
         }
@@ -1053,6 +1056,44 @@ public sealed class SettingsApi(
         settings.UiSidebarCollapsed = collapsed;
         settings.Save();
         return null;
+    }
+
+    // ===== 通用设置 =====
+
+    /// <summary>返回通用设置字段（ConfigFieldDto）与分组；值来自当前 SouffleSettings。</summary>
+    private object GeneralGet() => new
+    {
+        fields = GeneralSettingsSchema.Fields.Select(field => new ConfigFieldDto(
+            field.Key,
+            field.Label,
+            field.Description,
+            field.Kind,
+            field.Options,
+            field.Get(settings),
+            field.OptionLabels)).ToList(),
+        groups = GeneralSettingsSchema.Groups
+            .Select(group => new { title = group.Title, keys = group.Keys }).ToList(),
+    };
+
+    /// <summary>按 key 写入 SouffleSettings：只赋值属性，落盘与副作用由 PropertyChanged 订阅统一处理。</summary>
+    private object GeneralSave(JsonElement parameters)
+    {
+        if (parameters.ValueKind != JsonValueKind.Object
+            || !parameters.TryGetProperty("values", out var values)
+            || values.ValueKind != JsonValueKind.Object)
+            throw new BridgeRpcException("invalid_argument", "缺少参数 values");
+
+        foreach (var property in values.EnumerateObject())
+        {
+            var field = GeneralSettingsSchema.Find(property.Name)
+                ?? throw new BridgeRpcException("invalid_argument", $"未知的通用设置项 {property.Name}");
+            field.Set(settings, property.Value);
+        }
+
+        // 通用页里有几个字段是普通可写属性（没有 PropertyChanged），这里显式落盘；
+        // 可观察属性的写入也会触发订阅保存，重复一次无副作用。
+        settings.Save();
+        return GeneralGet();
     }
 
     // ===== 参数与通用工具 =====

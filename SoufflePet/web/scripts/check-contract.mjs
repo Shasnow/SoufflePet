@@ -117,6 +117,8 @@ const METHODS = [
   'settings.appearance.reset',
   'settings.appearance.preview',
   'settings.appearance.setSidebarCollapsed',
+  'settings.general.get',
+  'settings.general.save',
 ]
 
 /** 宿主主动推送的事件名。 */
