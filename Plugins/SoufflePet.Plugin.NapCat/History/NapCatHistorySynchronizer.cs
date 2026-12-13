@@ -347,7 +347,7 @@ internal sealed class NapCatHistorySynchronizer
             if (userId <= 0) continue;
 
             var name = NapCatMessageParser.GetSenderName(message, userId);
-            // 昵称/名片都缺失时 GetSenderName 会退回 QQ 号，这类名字没有信息量
+            // 名片/昵称都缺失时 GetSenderName 会退回 QQ 号，这类名字没有信息量
             if (!string.Equals(name, userId.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal))
                 names[userId] = name;
         }

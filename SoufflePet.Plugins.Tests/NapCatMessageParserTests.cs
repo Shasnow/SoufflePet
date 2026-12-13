@@ -18,21 +18,21 @@ public sealed class NapCatMessageParserTests
     private const long SelfId = 10001;
 
     [Fact]
-    public void SenderNamePrefersNicknameOverGroupCard()
+    public void SenderNamePrefersGroupCardOverNickname()
     {
-        // 同一人在不同群各改各的名片：昵称才是跨群稳定的身份，名片一出群就对不上号
+        // 群聊里群名片是群内最自然的称呼；跨群身份由展示行末尾的 QQ 号区分，不靠名字
         using var document = JsonDocument.Parse("""
             {"user_id":10002,"sender":{"card":"A 群专属名片","nickname":"小明"}}
             """);
 
-        Assert.Equal("小明", NapCatMessageParser.GetSenderName(document.RootElement, 10002));
+        Assert.Equal("A 群专属名片", NapCatMessageParser.GetSenderName(document.RootElement, 10002));
     }
 
     [Fact]
-    public void SenderNameFallsBackToCardWhenNicknameMissing()
+    public void SenderNameFallsBackToNicknameWhenCardMissing()
     {
         using var document = JsonDocument.Parse("""
-            {"user_id":10002,"sender":{"card":"小明","nickname":"  "}}
+            {"user_id":10002,"sender":{"card":"  ","nickname":"小明"}}
             """);
 
         Assert.Equal("小明", NapCatMessageParser.GetSenderName(document.RootElement, 10002));
