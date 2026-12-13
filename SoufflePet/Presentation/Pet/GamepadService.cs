@@ -80,7 +80,7 @@ public interface IGamepadService : IDisposable
 /// 轮询仅在 Start() 后进行、Stop() 后完全停转，不占 CPU：桌宠隐藏或关屏时组合根会 Stop，
 /// 不会在后台继续监听输入；恢复时重置平滑值与光标基准，避免带着旧值跳变。
 /// </summary>
-public sealed class GamepadService : IGamepadService
+public sealed partial class GamepadService : IGamepadService
 {
     private static readonly ILogger Logger = Log.ForContext<GamepadService>();
 
@@ -361,15 +361,16 @@ public sealed class GamepadService : IGamepadService
         public int Y;
     }
 
-    [DllImport("xinput1_4.dll", EntryPoint = "XInputGetState")]
-    private static extern int XInputGetState14(int dwUserIndex, out XInputState state);
+    [LibraryImport("xinput1_4.dll", EntryPoint = "XInputGetState")]
+    private static partial int XInputGetState14(int dwUserIndex, out XInputState state);
 
-    [DllImport("xinput1_3.dll", EntryPoint = "XInputGetState")]
-    private static extern int XInputGetState13(int dwUserIndex, out XInputState state);
+    [LibraryImport("xinput1_3.dll", EntryPoint = "XInputGetState")]
+    private static partial int XInputGetState13(int dwUserIndex, out XInputState state);
 
-    [DllImport("user32.dll")]
-    private static extern short GetAsyncKeyState(int vKey);
+    [LibraryImport("user32.dll")]
+    private static partial short GetAsyncKeyState(int vKey);
 
-    [DllImport("user32.dll")]
-    private static extern bool GetCursorPos(out NativePoint lpPoint);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetCursorPos(out NativePoint lpPoint);
 }

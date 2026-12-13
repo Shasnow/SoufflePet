@@ -24,7 +24,7 @@ namespace SoufflePet.Presentation.Windows.Web;
 /// 隐藏期间挂起 WebView2 渲染（不销毁），呼出即恢复原页面。
 /// 只负责窗口外观/几何/拖拽缩放/焦点与 WebView 生命周期；业务状态全部经 WebBridgeServer。
 /// </summary>
-public sealed class AppWebWindow : Window, IAppWindowCommands
+public sealed partial class AppWebWindow : Window, IAppWindowCommands
 {
     private static readonly ILogger Logger = Log.ForContext<AppWebWindow>();
 
@@ -663,23 +663,26 @@ public sealed class AppWebWindow : Window, IAppWindowCommands
     private static IntPtr MakeLParam(int x, int y) =>
         (y << 16) | (x & 0xFFFF);
 
-    [DllImport("user32.dll")]
-    private static extern bool GetCursorPos(out Point point);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetCursorPos(out Point point);
 
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
-    [DllImport("user32.dll")]
-    private static extern bool SetForegroundWindow(IntPtr hWnd);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetForegroundWindow(IntPtr hWnd);
 
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetForegroundWindow();
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr GetForegroundWindow();
 
-    [DllImport("user32.dll")]
-    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 
-    [DllImport("user32.dll")]
-    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
 
 
     [StructLayout(LayoutKind.Sequential)]

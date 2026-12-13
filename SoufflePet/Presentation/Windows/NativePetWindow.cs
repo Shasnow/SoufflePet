@@ -14,16 +14,13 @@ using SoufflePet.Utils;
 namespace SoufflePet.Presentation.Windows;
 
 /// <summary>原生渲染版桌宠窗口：Live2DCSharpSDK + OpenGL，不依赖 WebView。</summary>
-public class NativePetWindow : Window, IPetWindow
+public partial class NativePetWindow : Window, IPetWindow
 {
     private static readonly ILogger Logger = Log.ForContext<NativePetWindow>();
 
     private readonly NativePetControl _control;
     private readonly SouffleSettings _settings;
     private readonly DispatcherTimer _renderTimer;
-
-    /// <summary>手柄输入服务：供应渲染层读取的输入快照，启停由组合根按活跃状态统一把关。</summary>
-    private readonly IGamepadService _gamepad;
 
     /// <summary>上一次上报的活跃状态（可见 且 亮屏）：<see cref="IPetWindow.IsActive" /> 的唯一来源。</summary>
     private bool _active;
@@ -69,12 +66,17 @@ public class NativePetWindow : Window, IPetWindow
     /// <summary>隐藏多久后释放模型显存：太短会在频繁开关时反复重载，太长则显存一直占着。</summary>
     private static readonly TimeSpan ModelUnloadDelay = TimeSpan.FromMinutes(1);
 
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
-    private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
-    private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
-    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
-    [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static partial IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
+
+    [LibraryImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    private static partial IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    [LibraryImport("user32.dll")] private static partial short GetAsyncKeyState(int vKey);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
 
     public NativePetWindow(SouffleSettings settings, ILipSyncService lipSync, IGamepadService gamepad,
         IAppWindowService appWindow)
@@ -91,7 +93,6 @@ public class NativePetWindow : Window, IPetWindow
 
         _control = new NativePetControl(settings);
         _settings = settings;
-        _gamepad = gamepad;
 
         // 右上角帧率叠加层：半透明底保证任意背景下可读，不参与命中检测（穿透判定读的是 GL 帧缓冲）
         _fpsText = new TextBlock
@@ -123,7 +124,7 @@ public class NativePetWindow : Window, IPetWindow
             UpdateFps();                                        // 每满 1 秒刷新一次帧率显示
             _control.SetLipSync(lipSync.CurrentLevel);          // 口型律动音量每帧推给渲染层
             _control.SetLipSyncWide(lipSync.CurrentWideLevel);  // 口型水平宽窄每帧推给渲染层
-            _control.SetGamepadInput(_gamepad.State);           // 手柄输入快照喂给渲染层（服务内部 30Hz 轮询）
+            _control.SetGamepadInput(gamepad.State);           // 手柄输入快照喂给渲染层（服务内部 30Hz 轮询）
         };
 
         // 隐藏超时后卸载模型释放显存：到点请求渲染线程释放，恢复显示时停表并由首帧重新加载

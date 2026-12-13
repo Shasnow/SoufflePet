@@ -11,7 +11,7 @@ namespace SoufflePet.Utils;
 /// Avalonia 的 PointerMoved 只在光标位于窗口内时触发，视线跟随与逐像素命中检测
 /// 都需要在窗口外也拿到光标位置，故统一走这里轮询（各调用方自行决定换算方式）。
 /// </summary>
-public static class GlobalCursor
+public static partial class GlobalCursor
 {
     [StructLayout(LayoutKind.Sequential)]
     private struct NativePoint
@@ -20,8 +20,13 @@ public static class GlobalCursor
         public int Y;
     }
 
-    [DllImport("user32.dll")] private static extern bool GetCursorPos(out NativePoint lpPoint);
-    [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr hWnd, ref NativePoint lpPoint);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetCursorPos(out NativePoint lpPoint);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ClientToScreen(IntPtr hWnd, ref NativePoint lpPoint);
 
     /// <summary>
     /// 获取光标在指定窗口客户区内的位置（物理像素，原点为窗口客户区左上角）。

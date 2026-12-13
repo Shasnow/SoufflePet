@@ -3,11 +3,9 @@
 
 using System;
 using System.Runtime.InteropServices;
-using Avalonia;
 using Avalonia.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using Serilog;
-using SoufflePet.Core.Chat;
 
 namespace SoufflePet.Hosting;
 
@@ -49,7 +47,7 @@ public interface IAppWindowService
 /// 用 Win32Properties.AddWndProcHookCallback 挂进钩子链拦截 WM_HOTKEY，
 /// 因此直接复用桌宠窗口句柄注册热键，无需自建消息窗口。
 /// </summary>
-public sealed class AppWindowService : IAppWindowService, IDisposable
+public sealed partial class AppWindowService : IAppWindowService, IDisposable
 {
     private static readonly ILogger Logger = Log.ForContext<AppWindowService>();
 
@@ -236,12 +234,14 @@ public sealed class AppWindowService : IAppWindowService, IDisposable
         _window = null;
     }
 
-    [DllImport("user32.dll")]
-    private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, int vk);
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, int vk);
 
-    [DllImport("user32.dll")]
-    private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool UnregisterHotKey(IntPtr hWnd, int id);
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
 }

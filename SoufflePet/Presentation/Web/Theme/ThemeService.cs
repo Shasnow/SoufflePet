@@ -74,7 +74,7 @@ public static class ThemeModes
 /// React UI 的主题服务：唯一权威的强调色 / 外观模式来源（设置 / 跟随系统），
 /// 变化时广播给 WebBridgeServer，由它推 host.theme 给页面。
 /// </summary>
-public sealed class ThemeService : IDisposable
+public sealed partial class ThemeService : IDisposable
 {
     private static readonly ILogger Logger = Log.ForContext<ThemeService>();
 
@@ -302,8 +302,8 @@ public sealed class ThemeService : IDisposable
         return $"#{rgb:X6}";
     }
 
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmGetColorizationColor(
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmGetColorizationColor(
         out uint pcrColorization,
         [MarshalAs(UnmanagedType.Bool)] out bool pfOpaqueBlend);
 

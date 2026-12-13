@@ -33,7 +33,7 @@ public interface IPowerNotificationService : IDisposable
 /// 把回调挂进该窗口的 WndProc 钩子链即可拦截，因此直接复用桌宠窗口句柄注册，
 /// 无需自建隐藏窗口与消息循环。钩子运行在 UI 线程消息泵中，事件天然在 UI 线程触发。
 /// </summary>
-public sealed class PowerNotificationService : IPowerNotificationService
+public sealed partial class PowerNotificationService : IPowerNotificationService
 {
     private static readonly ILogger Logger = Log.ForContext<PowerNotificationService>();
 
@@ -137,9 +137,10 @@ public sealed class PowerNotificationService : IPowerNotificationService
 
     // ==================== Win32 互操作 ====================
 
-    [DllImport("user32.dll")]
-    private static extern IntPtr RegisterPowerSettingNotification(IntPtr hRecipient, ref Guid PowerSettingGuid, uint DeviceFlags);
+    [LibraryImport("user32.dll", SetLastError = true)]
+    private static partial IntPtr RegisterPowerSettingNotification(IntPtr hRecipient, ref Guid powerSettingGuid, uint deviceFlags);
 
-    [DllImport("user32.dll")]
-    private static extern bool UnregisterPowerSettingNotification(IntPtr handle);
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool UnregisterPowerSettingNotification(IntPtr handle);
 }

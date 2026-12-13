@@ -5,7 +5,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Text.RegularExpressions;
 using Serilog;
 
@@ -89,22 +88,28 @@ public sealed class ProcessDetector : IProcessDetector
 /// 仅 Windows 支持（Win32 窗口管理机制）；非 Windows 平台 Supported=false，
 /// 调用方应回退到进程检测，不抛异常。
 /// </summary>
-public sealed class ForegroundDetector : IForegroundDetector
+public sealed partial class ForegroundDetector : IForegroundDetector
 {
     private static readonly ILogger Logger = Log.ForContext<ForegroundDetector>();
 
-    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int GetWindowTextLength(IntPtr hWnd);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+    [LibraryImport("user32.dll")] private static partial IntPtr GetForegroundWindow();
+
+    // EntryPoint 必须点名 W 版：LibraryImport 不再按 CharSet 自动加后缀，
+    // 而 user32 的无后缀导出指的是 A 版，拿它往 UTF-16 缓冲里写会得到乱码标题
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowTextLengthW")]
+    private static partial int GetWindowTextLength(IntPtr hWnd);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowTextW")]
+    private static unsafe partial int GetWindowText(IntPtr hWnd, char* lpString, int nMaxCount);
 
     // 前台窗口标题快照（每轮 Capture 更新）
     private string _title = "";
 
     // 每个前台条目的正则缓存（null = 子串匹配；条目索引为键）
     private readonly Dictionary<int, Regex?> _regexCache = new();
-    private readonly StringBuilder _sb = new(512);
+
+    /// <summary>标题缓冲：原生侧直写 UTF-16，按需扩容后复用（避免每次轮询分配）。</summary>
+    private char[] _titleBuffer = new char[512];
 
     public bool Supported => OperatingSystem.IsWindows();
 
@@ -119,9 +124,14 @@ public sealed class ForegroundDetector : IForegroundDetector
         var len = GetWindowTextLength(hwnd);
         if (len > 0)
         {
-            _sb.EnsureCapacity(len + 1);
-            GetWindowText(hwnd, _sb, _sb.Capacity);
-            _title = _sb.ToString();
+            // 返回值是写入的字符数（不含结尾 '\0'），比再扫一遍缓冲可靠
+            if (_titleBuffer.Length < len + 1) _titleBuffer = new char[len + 1];
+            int written;
+            unsafe
+            {
+                fixed (char* buffer = _titleBuffer) written = GetWindowText(hwnd, buffer, _titleBuffer.Length);
+            }
+            if (written > 0) _title = new string(_titleBuffer, 0, written);
         }
     }
 

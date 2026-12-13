@@ -22,7 +22,7 @@ namespace SoufflePet.Presentation.Native;
 ///     这里改用 <c>CREATE_WAITABLE_TIMER_HIGH_RESOLUTION</c> 的等待定时器（Win10 1803+，精度约 0.5 ms），
 ///     按绝对截止时间累加间隔（不累积漂移），到点只做一次极短的 Dispatcher 投递。
 /// </remarks>
-internal sealed class FramePacer : IDisposable
+internal sealed partial class FramePacer : IDisposable
 {
     /// <summary>高精度等待定时器（缺了这个标志，SetWaitableTimer 只有系统时钟粒度）。</summary>
     private const uint CreateWaitableTimerHighResolution = 0x00000002;
@@ -56,7 +56,8 @@ internal sealed class FramePacer : IDisposable
         _intervalTicks = Math.Max(1, (long)(intervalMs * Stopwatch.Frequency / 1000.0));
         _onTick = onTick;
 
-        _timer = CreateWaitableTimerExW(IntPtr.Zero, null, CreateWaitableTimerHighResolution, TimerAllAccess);
+        // 不命名定时器（name = null），所以签名直接收 IntPtr，省掉字符串编组
+        _timer = CreateWaitableTimerExW(IntPtr.Zero, IntPtr.Zero, CreateWaitableTimerHighResolution, TimerAllAccess);
         if (_timer != IntPtr.Zero)
         {
             _waits = [new TimerWaitHandle(_timer), _quit];
@@ -163,15 +164,18 @@ internal sealed class FramePacer : IDisposable
         }
     }
 
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern IntPtr CreateWaitableTimerExW(IntPtr attributes, string? name, uint flags, uint access);
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial IntPtr CreateWaitableTimerExW(IntPtr attributes, IntPtr name, uint flags, uint access);
 
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool SetWaitableTimer(
-        IntPtr timer, ref long dueTime, int period, IntPtr completionRoutine, IntPtr arg, bool resume);
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWaitableTimer(
+        IntPtr timer, ref long dueTime, int period, IntPtr completionRoutine, IntPtr arg,
+        [MarshalAs(UnmanagedType.Bool)] bool resume);
 
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool CloseHandle(IntPtr handle);
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseHandle(IntPtr handle);
 
     /// <summary>把裸句柄包成 <see cref="WaitHandle" />，以便和退出信号一起等。</summary>
     private sealed class TimerWaitHandle : WaitHandle

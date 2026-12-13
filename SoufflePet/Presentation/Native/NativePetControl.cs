@@ -180,10 +180,17 @@ public class NativePetControl(SouffleSettings settings) : OpenGlControlBase
     private int _clippingMaskBufferSize;
 
     /// <summary>
-    ///     裁剪遮罩缓冲边长上限：再大的档位对窗口尺寸的桌宠没有可见收益，
-    ///     而显存与每帧遮罩填充率按面积增长（3 张缓冲 × 2048² × 4B ≈ 50 MB）。
+    ///     裁剪遮罩缓冲的档位（正方边长，设备像素）：由小到大，最后一档即上限。
     /// </summary>
-    private const int MaxClippingMaskBufferSize = 2048;
+    /// <remarks>
+    ///     不取 2 的幂：遮罩缓冲只被 CLAMP_TO_EDGE + LINEAR 采样，没有 mipmap 也没有 UV 环绕，
+    ///     非 2 的幂在桌面上是同样的速度；而 2 的幂档位会把 680 设备像素的窗口顶到 1024²
+    ///     （边长多 1.5 倍即面积多 2.25 倍）。1024 及以下 64 px 一档，让档位贴着窗口走。
+    ///     上限 2048：再大的档位对桌宠尺寸的窗口没有可见收益，而显存与每帧遮罩填充率按面积增长
+    ///     （3 张缓冲 × 2048² × 4B ≈ 50 MB）。
+    /// </remarks>
+    private static readonly int[] ClippingMaskBufferTiers =
+        [256, 320, 384, 448, 512, 576, 640, 704, 768, 832, 896, 960, 1024, 1280, 1536, 1792, 2048];
 
     /// <summary>视口尺寸失效标志：UI 线程在 Bounds 变化处置位，渲染线程重算后清除（volatile 保证跨线程可见）。</summary>
     private volatile bool _vpDirty = true;
@@ -698,10 +705,11 @@ public class NativePetControl(SouffleSettings settings) : OpenGlControlBase
     ///     480×680 的窗口（125% 缩放即 600×850 设备像素）后，单个遮罩覆盖的区域约 350 px，
     ///     等于把 128 px 的遮罩放大近 3 倍，
     ///     边缘就会出现 2~3 px 的台阶与糊边——即被遮罩部件的锯齿。
-    ///     这里取窗口设备像素高度的 2 的幂（600×850 → 1024²）：单元格（边长的 1/2，
+    ///     这里取不小于窗口设备像素高度 95% 的最小档位（600×850 → 832²）：单元格（边长的 1/2，
     ///     4 组遮罩共用一个通道时）大致覆盖屏幕上最大的遮罩区域，遮罩纹素与屏幕像素接近 1:1。
+    ///     遮罩越多每个单元格越小、覆盖的区域也越小，两者同向变化，所以按窗口取档即可。
     ///     模型按高度贴合窗口，滚轮放大后屏幕上的遮罩区域同步变大，因此把视图缩放一并计入档位
-    ///     （放大到 1.2 倍以上才升到 2048²，重建遮罩缓冲只发生在跨档位时）。
+    ///     （重建遮罩缓冲只发生在跨档位时）。
     /// </remarks>
     private void SyncClippingMaskBufferSize()
     {
@@ -710,8 +718,16 @@ public class NativePetControl(SouffleSettings settings) : OpenGlControlBase
         var scale = _lapp?.View.GetScale() ?? 1f;
         if (scale < 1f) scale = 1f;
 
-        var side = 256;
-        while (side < _vpH * scale && side < MaxClippingMaskBufferSize) side <<= 1;
+        // 档位比需求小 5% 以内照用：那点差距只相当于把遮罩放大不到 1.05 倍，肉眼与 1:1 无差，
+        // 而滚轮一格是 1.1 倍——需求常常刚好比某个档位多出几像素，按"不小于"取档会让整档翻上去
+        var need = _vpH * scale * 0.95f;
+        var side = ClippingMaskBufferTiers[^1];
+        foreach (var tier in ClippingMaskBufferTiers)
+        {
+            if (tier < need) continue;
+            side = tier;
+            break;
+        }
         if (side == _clippingMaskBufferSize) return;
 
         _clippingMaskBufferSize = side;
@@ -1112,7 +1128,7 @@ public class NativePetControl(SouffleSettings settings) : OpenGlControlBase
                 if (source == null
                     || string.IsNullOrWhiteSpace(setting.OutputLive2D)
                     || HostDrivenParameters.Contains(setting.OutputLive2D)
-                    || setting.InputRangeLower == setting.InputRangeUpper)
+                    || Math.Abs(setting.InputRangeLower - setting.InputRangeUpper) < 0.001f)
                 {
                     continue;
                 }
