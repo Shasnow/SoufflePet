@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Numerics;
@@ -50,6 +51,26 @@ public class NativePetControl(SouffleSettings settings) : OpenGlControlBase
 
     /// <summary>上一帧的 Stopwatch 时间戳（QPC，单调且亚微秒分辨率，不受 NTP 校时拨动影响）。</summary>
     private long _lastStamp;
+
+    /// <summary>
+    ///     生效的帧率上限（0 = 跟随显示器刷新率），由 UI 线程按设置 / <c>SOUFFLEPET_MAX_FPS</c>
+    ///     写入，渲染线程只读。
+    /// </summary>
+    /// <remarks>
+    ///     限帧时**只能按上限频率请求渲染**（见 <see cref="_capPacer" />），不能照自续帧的做法
+    ///     每个合成帧都请求一次再把画面丢掉：那样窗口合成器会反复出示没有更新的内容，在 180 Hz
+    ///     屏上肉眼就是模型残影，而截图 / 录屏抓不到（NVIDIA 独显与 Intel 集显两台机器均复现）。
+    ///     默认值因此是 0（跟随刷新率），限帧只作为省电选项。
+    /// </remarks>
+    private volatile int _capFps;
+
+    /// <summary>
+    ///     限帧模式下的出帧节拍器：到点只请求一帧，其余时间不向合成器提交。
+    ///     不限帧时为 null，渲染回调自己续帧（跟随合成器帧时钟）。
+    /// </summary>
+    private FramePacer? _capPacer;
+
+    private int _capPacerFps = -1;
 
     /// <summary>口型律动音量（0~1）：由窗口从 ILipSyncService 每帧推送，渲染前写给模型的 LipSyncValue。</summary>
     private volatile float _lipSyncValue;
@@ -134,6 +155,9 @@ public class NativePetControl(SouffleSettings settings) : OpenGlControlBase
     /// <summary>是否允许自续帧（窗口隐藏时置 false，避免看不见时仍满速空转）。</summary>
     private volatile bool _renderLoopEnabled = true;
 
+    /// <summary>控件当前是否挂在可视树上（UI 线程写，节拍器 Tick 读）：脱离后不再向控件请求渲染。</summary>
+    private volatile bool _attached;
+
     /// <summary>渲染帧计数（渲染线程累加，窗口层每秒取走一次用于统计 FPS）。</summary>
     private int _renderedFrames;
 
@@ -148,6 +172,18 @@ public class NativePetControl(SouffleSettings settings) : OpenGlControlBase
 
     /// <summary>缓存的视口像素尺寸（仅渲染线程读写）。</summary>
     private int _vpW, _vpH;
+
+    /// <summary>
+    ///     当前生效的裁剪遮罩缓冲边长（设备像素，0 = 尚未设置）。
+    ///     仅渲染线程读写，用于判定窗口尺寸变化后是否需要按新档位重建遮罩缓冲。
+    /// </summary>
+    private int _clippingMaskBufferSize;
+
+    /// <summary>
+    ///     裁剪遮罩缓冲边长上限：再大的档位对窗口尺寸的桌宠没有可见收益，
+    ///     而显存与每帧遮罩填充率按面积增长（3 张缓冲 × 2048² × 4B ≈ 50 MB）。
+    /// </summary>
+    private const int MaxClippingMaskBufferSize = 2048;
 
     /// <summary>视口尺寸失效标志：UI 线程在 Bounds 变化处置位，渲染线程重算后清除（volatile 保证跨线程可见）。</summary>
     private volatile bool _vpDirty = true;
@@ -168,9 +204,11 @@ public class NativePetControl(SouffleSettings settings) : OpenGlControlBase
             // 重新显示时撤销待执行的卸载：模型还没释放就继续用，首帧会按需重新加载
             _unloadRequested = false;
             StartRenderLoop();
+            _capPacer?.SetPaused(false);
         }
         else
         {
+            _capPacer?.SetPaused(true);
             StopRenderLoop();
         }
     }
@@ -211,7 +249,78 @@ public class NativePetControl(SouffleSettings settings) : OpenGlControlBase
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        _attached = true;
         _hwnd = TopLevel.GetTopLevel(this)?.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+        settings.PropertyChanged += OnSettingsPropertyChanged;
+
+        ApplyFrameCap();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _attached = false;
+        settings.PropertyChanged -= OnSettingsPropertyChanged;
+        StopCapPacer();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SouffleSettings.MaxFps)) ApplyFrameCap();
+    }
+
+    /// <summary>当前是否允许向控件请求渲染：控件还挂在可视树上，且窗口没有被隐藏。</summary>
+    private bool CanRequestFrame => _attached && _renderLoopEnabled;
+
+    /// <summary>
+    ///     按当前设置（可被 <c>SOUFFLEPET_MAX_FPS</c> 覆盖）重建限帧节拍器：
+    ///     0 = 不限帧，恢复"渲完立刻请求下一帧"；&gt;0 = 只在到点时请求一帧。
+    /// </summary>
+    private void ApplyFrameCap()
+    {
+        var cap = EffectiveMaxFps();
+        if (cap <= 0)
+        {
+            StopCapPacer();
+            _capFps = 0;
+            // 隐藏时不请求：等重新显示由 StartRenderLoop 拉起续帧链，避免隐藏期间多渲染一帧
+            if (CanRequestFrame) RequestNextFrameRendering();
+            return;
+        }
+
+        _capFps = cap;
+        if (_capPacer != null && _capPacerFps == cap)
+        {
+            _capPacer.SetPaused(!_renderLoopEnabled);
+            return;
+        }
+
+        StopCapPacer();
+        _capPacerFps = cap;
+        _capPacer = new FramePacer(1000.0 / cap, OnPacerTick);
+        _capPacer.SetPaused(!_renderLoopEnabled);
+        if (CanRequestFrame) RequestNextFrameRendering();
+    }
+
+    private void OnPacerTick()
+    {
+        if (CanRequestFrame) RequestNextFrameRendering();
+    }
+
+    private void StopCapPacer()
+    {
+        _capPacer?.Dispose();
+        _capPacer = null;
+        _capPacerFps = -1;
+    }
+
+    /// <summary>生效的帧率上限：设置值可被 <c>SOUFFLEPET_MAX_FPS</c> 覆盖（基准测试用，0 = 跟随刷新率）。</summary>
+    private int EffectiveMaxFps()
+    {
+        if (int.TryParse(Environment.GetEnvironmentVariable("SOUFFLEPET_MAX_FPS"), out var env) && env >= 0)
+            return env;
+
+        return settings.MaxFps;
     }
 
     /// <summary>布局改变 Bounds（UI 线程）时标记视口尺寸失效，渲染线程下帧才重算，避免每帧轮询。</summary>
@@ -331,6 +440,7 @@ public class NativePetControl(SouffleSettings settings) : OpenGlControlBase
         if (_inited) return;
         _inited = true;
         Logger.Debug("OnOpenGlInit enter");
+
         try
         {
             // Cubism Framework 初始化（官方 Native Samples 的标准流程）
@@ -461,6 +571,7 @@ public class NativePetControl(SouffleSettings settings) : OpenGlControlBase
 
         _lapp.Live2dManager.RemoveModel(_model);
         _model = null;
+        _clippingMaskBufferSize = 0; // 新模型带的是新渲染器，遮罩缓冲需要重新按窗口尺寸设置
         IsPointerOverModel = false;
         Logger.Information("live2d model unloaded while hidden (GPU memory released)");
     }
@@ -504,6 +615,11 @@ public class NativePetControl(SouffleSettings settings) : OpenGlControlBase
             // 上次加载已失败（模型文件不存在）时不再逐帧重试，等窗口层显式重载。
             if (_model == null && _renderLoopEnabled && !_loadFailed) LoadModel();
 
+            // 注意：限帧时由 _capPacer 决定什么时候请求渲染，渲染回调里**只负责画**，
+            // 不做"到点才画、其余帧丢掉画面"的跳帧——那会让合成器出示没有更新的画面，
+            // 在高刷屏上就是肉眼可见、截图/录屏抓不到的残影。
+            var now = Stopwatch.GetTimestamp();
+
             // 注意：渲染回调在渲染线程执行，此时 VisualRoot 尚未挂载，RenderScaling 取不到，
             // 模型会缩小并被锚定到窗口左下角（GL 视口原点在左下）。
             // 视口尺寸只在 Bounds 变化（OnPropertyChanged 置 _vpDirty）时重算，不做每帧轮询；
@@ -516,10 +632,12 @@ public class NativePetControl(SouffleSettings settings) : OpenGlControlBase
             }
             gl.Viewport(0, 0, _vpW, _vpH);
 
+            // 裁剪遮罩分辨率：必须在 _lapp.Run 之前调整，本帧的遮罩才会按新尺寸渲染
+            SyncClippingMaskBufferSize();
+
             // 帧步长：按真实经过时间推进动作/物理/眨眼，帧率高低不影响动画速度。
             // 恢复钳位：显示器关闭/窗口隐藏期间渲染链停摆，恢复后首帧的经过时间可达
             // 数分钟，直接当步长会让动作瞬间跳完（物理/眨眼状态突变），夹回正常步长
-            var now = Stopwatch.GetTimestamp();
             var span = (float)Stopwatch.GetElapsedTime(_lastStamp, now).TotalSeconds;
             _lastStamp = now;
             if (span > 0.25f) span = 1f / 60f;
@@ -548,8 +666,9 @@ public class NativePetControl(SouffleSettings settings) : OpenGlControlBase
             if (_frames % 300 == 0)
                 Logger.Verbose("render frames={Frames} span={Span:F3}", _frames, span);
 
-            // 自续帧：渲染完立刻请求下一帧，节奏交给合成器帧时钟（显示器 vsync），不限帧。
-            if (_renderLoopEnabled) RequestNextFrameRendering();
+            // 自续帧：不限帧时渲完立刻请求下一帧，节奏交给合成器帧时钟（显示器 vsync）；
+            // 限帧时由 _capPacer 按上限频率出帧，这里不再补请求。
+            if (CanRequestFrame && _capFps == 0) RequestNextFrameRendering();
         }
         catch (Exception ex)
         {
@@ -566,6 +685,38 @@ public class NativePetControl(SouffleSettings settings) : OpenGlControlBase
         _lapp?.Dispose();
         _lapp = null;
         _model = null;
+        _clippingMaskBufferSize = 0; // 上下文重建后是新渲染器，重设遮罩缓冲尺寸
+    }
+
+    /// <summary>
+    ///     按当前窗口尺寸设置裁剪遮罩（clipping mask）缓冲的分辨率。
+    /// </summary>
+    /// <remarks>
+    ///     遮罩先渲染到一张渲染纹理、再在着色器里按 LINEAR 采样回屏幕，所以它的分辨率直接决定
+    ///     被遮罩部件边缘的锐度。SDK 默认 256²：一张纹理要按 2×2 或 3×3 分给同一通道的多组遮罩，
+    ///     本模型 41 组遮罩分到 3 张缓冲、每组只剩 128² 单元格；而画布 5000×9000 px 缩进
+    ///     480×680 的窗口（125% 缩放即 600×850 设备像素）后，单个遮罩覆盖的区域约 350 px，
+    ///     等于把 128 px 的遮罩放大近 3 倍，
+    ///     边缘就会出现 2~3 px 的台阶与糊边——即被遮罩部件的锯齿。
+    ///     这里取窗口设备像素高度的 2 的幂（600×850 → 1024²）：单元格（边长的 1/2，
+    ///     4 组遮罩共用一个通道时）大致覆盖屏幕上最大的遮罩区域，遮罩纹素与屏幕像素接近 1:1。
+    ///     模型按高度贴合窗口，滚轮放大后屏幕上的遮罩区域同步变大，因此把视图缩放一并计入档位
+    ///     （放大到 1.2 倍以上才升到 2048²，重建遮罩缓冲只发生在跨档位时）。
+    /// </remarks>
+    private void SyncClippingMaskBufferSize()
+    {
+        if (_model?.Renderer is not CubismRenderer_OpenGLES2 renderer) return;
+
+        var scale = _lapp?.View.GetScale() ?? 1f;
+        if (scale < 1f) scale = 1f;
+
+        var side = 256;
+        while (side < _vpH * scale && side < MaxClippingMaskBufferSize) side <<= 1;
+        if (side == _clippingMaskBufferSize) return;
+
+        _clippingMaskBufferSize = side;
+        renderer.SetClippingMaskBufferSize(side, side);
+        Logger.Debug("clipping mask buffer={Size}px viewport={Width}x{Height}", side, _vpW, _vpH);
     }
 
     /// <summary>滚轮缩放：factor>1 放大、&lt;1 缩小，围绕窗口中心，限 0.4~3.0 倍。</summary>

@@ -22,6 +22,13 @@ public class CubismRenderer_OpenGLES2 : CubismRenderer
     /// モデルが参照するテクスチャとレンダラでバインドしているテクスチャとのマップ
     /// </summary>
     private readonly Dictionary<int, int> _textures;
+
+    /// <summary>已经下发给纹理的各向异性值（-1 = 尚未下发）：只在纹理变化后重新设置一次</summary>
+    private float _anisotropyApplied = -1f;
+
+    /// <summary>每帧保存 / 恢复视口用的缓冲（复用，避免逐帧分配）</summary>
+    private readonly int[] _lastViewport = new int[4];
+
     /// <summary>
     /// 描画オブジェクトのインデックスを描画順に並べたリスト
     /// </summary>
@@ -273,6 +280,7 @@ public class CubismRenderer_OpenGLES2 : CubismRenderer
     public void BindTexture(int modelTextureNo, int glTextureNo)
     {
         _textures[modelTextureNo] = glTextureNo;
+        _anisotropyApplied = -1f; // 换了纹理，下一帧重新下发一次各向异性
     }
 
     /// <summary>
@@ -289,16 +297,25 @@ public class CubismRenderer_OpenGLES2 : CubismRenderer
     /// </summary>
     public unsafe void SetClippingMaskBufferSize(float width, float height)
     {
-        if (_drawableClippingManager == null)
+        if (_drawableClippingManager != null)
         {
-            return;
+            int renderTextureCount = _drawableClippingManager.RenderTextureCount;
+
+            _drawableClippingManager = new CubismClippingManager_OpenGLES2(GL);
+            _drawableClippingManager.SetClippingMaskBufferSize(width, height);
+            _drawableClippingManager.Initialize(Model, renderTextureCount, DrawableObjectType.Drawable);
         }
 
-        int renderTextureCount = _drawableClippingManager.RenderTextureCount;
+        // Offscreen 遮罩也要换掉管理器：缓冲本身在 DoDrawModel 里按尺寸差异懒重建，
+        // 但 ClippingMaskBufferSize 挂在管理器上，不换管理器尺寸永远不会变
+        if (_offscreenClippingManager != null)
+        {
+            int offscreenRenderTextureCount = _offscreenClippingManager.RenderTextureCount;
 
-        _drawableClippingManager = new CubismClippingManager_OpenGLES2(GL);
-        _drawableClippingManager.SetClippingMaskBufferSize(width, height);
-        _drawableClippingManager.Initialize(Model, renderTextureCount, DrawableObjectType.Drawable);
+            _offscreenClippingManager = new CubismClippingManager_OpenGLES2(GL);
+            _offscreenClippingManager.SetClippingMaskBufferSize(width, height);
+            _offscreenClippingManager.Initialize(Model, offscreenRenderTextureCount, DrawableObjectType.Offscreen);
+        }
     }
 
     /// <summary>
@@ -476,15 +493,6 @@ public class CubismRenderer_OpenGLES2 : CubismRenderer
 
         GL.BindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, 0);
         GL.BindBuffer(GL.GL_ARRAY_BUFFER, 0);
-
-        if (Anisotropy > 0.0f)
-        {
-            for (int i = 0; i < _textures.Count; i++)
-            {
-                GL.BindTexture(GL.GL_TEXTURE_2D, _textures[i]);
-                GL.TexParameterf(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MAX_ANISOTROPY_EXT, Anisotropy);
-            }
-        }
     }
 
     protected override void SaveProfile()
@@ -501,12 +509,23 @@ public class CubismRenderer_OpenGLES2 : CubismRenderer
     {
         Shader.GenerateShaders();
 
+        // 各向异性只在纹理 / 设置变化后下发一次：原先放在每帧被调用 4~5 次的 PreDraw 里，
+        // 等于每帧重复数十次 BindTexture + TexParameterf（ANGLE 下每次都要走一层翻译）
+        if (Anisotropy > 0.0f && _anisotropyApplied != Anisotropy)
+        {
+            _anisotropyApplied = Anisotropy;
+            foreach (int texture in _textures.Values)
+            {
+                GL.BindTexture(GL.GL_TEXTURE_2D, texture);
+                GL.TexParameterf(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MAX_ANISOTROPY_EXT, Anisotropy);
+            }
+        }
+
         BeforeDrawModelRenderTarget();
 
         int lastFBO;
         GL.GetIntegerv(GL.GL_FRAMEBUFFER_BINDING, out lastFBO);
-        int[] lastViewport = new int[4];
-        GL.GetIntegerv(GL.GL_VIEWPORT, lastViewport);
+        GL.GetIntegerv(GL.GL_VIEWPORT, _lastViewport);
 
         //------------ Drawable クリッピングマスク ------------
         if (_drawableClippingManager != null)
@@ -531,7 +550,7 @@ public class CubismRenderer_OpenGLES2 : CubismRenderer
             }
             else
             {
-                _drawableClippingManager.SetupClippingContext(Model, this, lastFBO, lastViewport, DrawableObjectType.Drawable);
+                _drawableClippingManager.SetupClippingContext(Model, this, lastFBO, _lastViewport, DrawableObjectType.Drawable);
             }
         }
 
@@ -558,7 +577,7 @@ public class CubismRenderer_OpenGLES2 : CubismRenderer
             }
             else
             {
-                _offscreenClippingManager.SetupClippingContext(Model, this, lastFBO, lastViewport, DrawableObjectType.Offscreen);
+                _offscreenClippingManager.SetupClippingContext(Model, this, lastFBO, _lastViewport, DrawableObjectType.Offscreen);
             }
         }
 
@@ -572,7 +591,7 @@ public class CubismRenderer_OpenGLES2 : CubismRenderer
             GL.Clear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT);
         }
 
-        DrawObjectLoop(lastFBO, lastViewport);
+        DrawObjectLoop(lastFBO, _lastViewport);
 
         AfterDrawModelRenderTarget();
     }

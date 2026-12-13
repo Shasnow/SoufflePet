@@ -21,6 +21,7 @@ SoufflePet 想做的不是「带聊天框的桌宠」，而是把**陪伴**和**
 - 修掉了会让模型「抽搐眨眼」的整数除法 bug，以及只处理队列首个动作、原生导出名写错等一批上游问题；
 - 把矩阵乘法交给 `System.Numerics` / SIMD，实测从 ~60ns 降到 ~9ns；
 - 重写渲染缓冲：位置数据原地更新、UV 与索引只上传一次，去掉每帧全量重传和大量冗余的状态复位；
+- 渲染默认跟随显示器刷新率；托盘「帧率上限」可切 90 / 60 / 30 FPS 省电（限帧由高精度节拍器按上限出帧，而不是每个合成帧都重绘一次再丢掉画面——后者在 180 Hz 屏上会出现肉眼可见、截图 / 录屏拍不到的残影；节拍器用等待定时器而不是 `DispatcherTimer`，后者的 15 ms 粒度会让 60 档在 11~28 ms 之间乱跳。档位取刷新率的整数分之一最稳：180 Hz 屏用 90 / 60 / 30，144 Hz 屏用 72 / 48 / 36）；裁剪遮罩缓冲按窗口像素提到 1024²，被遮罩部件的边缘不再有 2~3 px 台阶；
 - 为桌宠补上视线开关、手柄参数钩子、外部口型输入等能力，模型作者设计的物理效果才能真正跑起来。
 
 改动细节见[「对 Live2DCSharpSDK 的本地改造」](#对-live2dcsharpsdk-的本地改造)。
@@ -89,7 +90,7 @@ dotnet test SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj            
 | 右键 | 交互菜单：戳一戳、摸摸头、切换模型 / 表情 / 动作 |
 | 滚轮 | 缩放模型 |
 
-托盘图标左键直接呼出对话窗口，右键菜单提供显示 / 隐藏、重置模型、主窗口与退出；关闭窗口默认只是隐藏到托盘。
+托盘图标左键直接呼出对话窗口，右键菜单提供显示 / 隐藏、重置模型、主窗口、帧率上限与退出；关闭窗口默认只是隐藏到托盘。
 
 ## Agent
 
@@ -249,7 +250,7 @@ React 单页应用与宿主桥（`AppWebWindow` / JSON-RPC）实现并冻结 v1 
 
 **Bug 修复**：眨眼间隔的整数除法（恒为 0）、动作队列只处理首个 motion、原生导出名 `csmGetRenderOrders` 写错、表达式淡入淡出权重跨实例共享等。
 
-**性能与渲染**：`CubismMatrix44.MultiplyByMatrix` 改用 `System.Numerics.Matrix4x4`（约 60ns → 9ns）；裁剪包围盒计算缓存原生数组指针并用 `Vector<float>` 做无分支归约；`CubismRenderer_OpenGLES2` 改为每 drawable 独立缓冲，位置原地 `BufferSubData`、UV / 索引 `STATIC_DRAW` 仅上传一次；`LAppModel.Update` 修正待机循环动作下的眨眼门控。
+**性能与渲染**：`CubismMatrix44.MultiplyByMatrix` 改用 `System.Numerics.Matrix4x4`（约 60ns → 9ns）；裁剪包围盒计算缓存原生数组指针并用 `Vector<float>` 做无分支归约；`CubismRenderer_OpenGLES2` 改为每 drawable 独立缓冲，位置原地 `BufferSubData`、UV / 索引 `STATIC_DRAW` 仅上传一次；`LAppModel.Update` 修正待机循环动作下的眨眼门控；`SetClippingMaskBufferSize` 一并重建 offscreen 遮罩管理器，宿主按窗口设备像素把裁剪遮罩缓冲从 SDK 默认的 256² 提到 1024²～2048²——41 组遮罩分 3 张缓冲时每组只剩 128² 单元格，放大到屏幕上的遮罩区域就是被遮罩部件边缘那圈 2~3 px 台阶。
 
 ## 资源说明
 

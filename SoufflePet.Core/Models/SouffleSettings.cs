@@ -76,6 +76,10 @@ public partial class SouffleSettings : ObservableObject
     public partial bool IsShowFps { get; set; }
 
     [ObservableProperty]
+    [Description("渲染帧率上限：0 = 跟随显示器刷新率（默认）；90/60/30 省 CPU/GPU，取刷新率约整数分之一的档位出帧最稳（180 Hz 屏：90/60/30）")]
+    public partial int MaxFps { get; set; }
+
+    [ObservableProperty]
     [Description("是否开机自启动（写入当前用户 HKCU/.../Run 注册表项）")]
     public partial bool StartWithWindows { get; set; }
 
