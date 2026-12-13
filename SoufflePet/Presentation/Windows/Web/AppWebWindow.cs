@@ -37,6 +37,9 @@ public sealed partial class AppWebWindow : Window, IAppWindowCommands
     private const int HtBottomLeft = 16;
     private const int HtBottomRight = 17;
 
+    private const int GwlStyle = -16;
+    private const int WsThickFrame = 0x00040000;
+
     private const int DwmwaWindowCornerPreference = 33;
     private const int DwmwaBorderColor = 34;
     private const int DwmwcpDoNotRound = 1;
@@ -46,6 +49,8 @@ public sealed partial class AppWebWindow : Window, IAppWindowCommands
 
     private const uint SwpNoSize = 0x0001;
     private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
     private static readonly IntPtr HwndTopmost = new(-1);
     private static readonly IntPtr HwndNoTopmost = new(-2);
 
@@ -230,8 +235,40 @@ public sealed partial class AppWebWindow : Window, IAppWindowCommands
     {
         var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
         if (hwnd == IntPtr.Zero) return;
-        NativeMethods.ReleaseCapture();
-        NativeMethods.SendMessage(hwnd, NativeMethods.WmNcLButtonDown, NativeMethods.HtCaption, IntPtr.Zero);
+
+        // 系统的拖拽贴边（拖到屏幕顶部最大化、拖到左右边缘对半分）只对带缩放边框的窗口生效。
+        // WindowDecorations.None 让 Avalonia 不设 WS_THICKFRAME，所以只在拖拽期间临时补上，
+        // 结束后立刻清掉：长期带着它会让 Avalonia 的客户区↔窗口矩形换算（AdjustWindowRectEx）
+        // 多算一圈边框，程序化设置的窗口尺寸每次都会被撑大一点。
+        var style = GetWindowLong(hwnd, GwlStyle);
+        SetWindowLong(hwnd, GwlStyle, style | WsThickFrame);
+        try
+        {
+            NativeMethods.ReleaseCapture();
+            NativeMethods.SendMessage(hwnd, NativeMethods.WmNcLButtonDown, NativeMethods.HtCaption, IntPtr.Zero);
+            ClampMaximizedToWorkArea(hwnd);
+        }
+        finally
+        {
+            // 只清自己那一位：拖拽期间 Avalonia 可能已重算过样式（贴边最大化就会触发），
+            // 直接写回拖拽前的值会把 WS_MAXIMIZE 一起抹掉，窗口会掉回普通状态。
+            var current = GetWindowLong(hwnd, GwlStyle);
+            SetWindowLong(hwnd, GwlStyle, current & ~WsThickFrame);
+        }
+    }
+
+    /// <summary>
+    /// 贴边最大化后把窗口矩形夹回工作区。带 WS_THICKFRAME 的窗口最大化时会被系统放大到工作区之外
+    /// （四边各多一圈边框），而 Avalonia 把整个窗口矩形当作客户区返回，不夹回来的话页面会比屏幕
+    /// 大一圈、边缘被裁掉。窗口矩形就是客户区，所以直接改窗口矩形即可，最大化状态保持不变。
+    /// </summary>
+    private void ClampMaximizedToWorkArea(IntPtr hwnd)
+    {
+        if (!IsZoomed(hwnd)) return;
+        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        if (screen is null) return;
+        var work = screen.WorkingArea;
+        SetWindowPos(hwnd, IntPtr.Zero, work.X, work.Y, work.Width, work.Height, SwpNoZOrder | SwpNoActivate);
     }
 
     public void BeginResize(string edge)
@@ -666,6 +703,16 @@ public sealed partial class AppWebWindow : Window, IAppWindowCommands
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetCursorPos(out Point point);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static partial int GetWindowLong(IntPtr hWnd, int index);
+
+    [LibraryImport("user32.dll", EntryPoint = "SetWindowLongW")]
+    private static partial int SetWindowLong(IntPtr hWnd, int index, int value);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsZoomed(IntPtr hWnd);
 
     [LibraryImport("dwmapi.dll")]
     private static partial int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
