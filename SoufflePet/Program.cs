@@ -3,10 +3,15 @@
 
 using System;
 using System.IO;
+using System.Runtime.Versioning;
 using Avalonia;
 using Serilog;
 using Serilog.Filters;
 using SoufflePet.Core.Infrastructure;
+
+// 宿主只面向 Windows（WGL 渲染、user32 P/Invoke），据此声明平台：
+// 否则 NAudio / Avalonia 等库上的 SupportedOSPlatform("windows") 标注会在调用点刷 CA1416
+[assembly: SupportedOSPlatform("windows")]
 
 namespace SoufflePet;
 

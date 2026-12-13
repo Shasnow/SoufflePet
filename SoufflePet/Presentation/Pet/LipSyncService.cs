@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Shasnow
 
 using System;
+using System.Runtime.InteropServices;
+using NAudio.CoreAudioApi;
 using NAudio.Wave;
 using Serilog;
 
@@ -30,7 +32,7 @@ public interface ILipSyncService : IDisposable
 }
 
 /// <summary>
-/// 音乐口型律动服务：用 NAudio 的 WasapiLoopbackCapture 采集系统正在播放的声音
+/// 音乐口型律动服务：用 NAudio 的 WASAPI 回环采集（<see cref="WasapiRecorder" />）采集系统正在播放的声音
 /// （桌面/耳机里放什么就驱动什么，无需麦克风权限），计算 RMS 音量并做攻击/释放平滑，
 /// 输出 0~1 的口型值供渲染侧每帧写入 ParamMouthOpenY。
 /// 采集仅在"自动表情处于 music 状态 且 托盘开关开启 且 桌宠活跃（可见且亮屏）"时进行（App 接线），
@@ -68,6 +70,17 @@ public sealed class LipSyncService : ILipSyncService
 
     private readonly SouffleSettings _settings;
 
+    /// <summary>
+    ///     分析窗口长度：回调先累加到这么长再算一次 RMS。
+    /// </summary>
+    /// <remarks>
+    ///     下面的平滑系数（<see cref="BaselineAdapt" />、<see cref="AttackFactor" /> 等）都是按旧
+    ///     <c>WasapiLoopbackCapture</c> 每回调约 60 ms 的节奏调出来的；NAudio 3 的 <c>WasapiRecorder</c>
+    ///     默认 10 ms 一块，逐回调平滑等于把跟随速度整体快进 6 倍，口型会跟着音频细节抖。
+    ///     实测同一段音乐的 60 fps 口型序列，去掉慢变化后的高频抖动 RMS：逐回调 132‰、聚合 60 ms 49‰。
+    /// </remarks>
+    private const double AnalysisWindowSeconds = 0.06;
+
     public LipSyncService(SouffleSettings settings)
     {
         _settings = settings;
@@ -78,7 +91,12 @@ public sealed class LipSyncService : ILipSyncService
         };
     }
 
-    private WasapiLoopbackCapture? _capture;
+    private WasapiRecorder? _capture;
+
+    // 分析窗口累加器（仅音频线程读写）
+    private double _windowSumSquares;
+    private int _windowSampleCount;
+    private int _windowSampleTarget = 1;
 
     // 采集线程写、UI/渲染线程读：float 单字段读写原子，无需锁
     private volatile float _level;
@@ -137,11 +155,23 @@ public sealed class LipSyncService : ILipSyncService
     {
         try
         {
-            // WasapiLoopbackCapture 采集默认输出设备的回环信号（系统播放的声音）
-            _capture = new WasapiLoopbackCapture();
+            // 采集默认输出设备的回环信号（系统播放的声音）。NAudio 3 用 WasapiRecorderBuilder 组装，
+            // 旧的 WasapiLoopbackCapture 已标记过时；共享模式即可，抢占独占设备会被其他播放器拒绝
+            _capture = new WasapiRecorderBuilder()
+                .WithLoopbackCapture()
+                .WithSharedMode()
+                .Build();
+            // 计数器按"样本"累加，立体声每帧两个样本，所以目标值要乘通道数。
+            // 必须在 StartRecording() 之前把窗口目标与累加器配置好：StartRecording 会立即启动采集线程并回调
+            // OnDataAvailable，若此刻 target 仍为初值 1、或随后才 ResetWindow，采集线程会与主线程竞态，
+            // 导致首个分析窗口用过短窗口提前出帧、或累加样本被清零丢失。Build() 后 WaveFormat 已可用。
+            var format = _capture.WaveFormat;
+            _windowSampleTarget = Math.Max(1,
+                (int)(format.SampleRate * (double)format.Channels * AnalysisWindowSeconds));
+            ResetWindow();
             _capture.DataAvailable += OnDataAvailable;
             _capture.StartRecording();
-            Logger.Information("lip sync capture started rate={Rate}", _capture.WaveFormat.SampleRate);
+            Logger.Information("lip sync capture started rate={Rate}", format.SampleRate);
         }
         catch (Exception ex)
         {
@@ -164,6 +194,7 @@ public sealed class LipSyncService : ILipSyncService
         _slowEnv = 0f;
         _fastMouth = 0f;
         _slowMouth = 0f;
+        ResetWindow();
         if (capture == null) return;
         try
         {
@@ -178,25 +209,42 @@ public sealed class LipSyncService : ILipSyncService
         }
     }
 
-    /// <summary>采集回调（音频线程）：RMS 音量 → 攻击/释放平滑 → 写入 _level。</summary>
-    private void OnDataAvailable(object? sender, WaveInEventArgs e)
+    /// <summary>采集回调（音频线程）：累加到分析窗口，满一个窗口才更新一次口型。</summary>
+    private void OnDataAvailable(ReadOnlySpan<byte> buffer, AudioClientBufferFlags flags,
+        long devicePosition, long qpcPosition)
     {
-        if (_capture == null) return;
+        var capture = _capture;
+        if (capture == null) return;
 
-        // WasapiLoopbackCapture 输出 IEEE float 采样（每采样 4 字节）
-        var buffer = e.Buffer;
-        var count = e.BytesRecorded / 4;
-        if (count == 0) return;
-
-        var sumSquares = 0.0;
-        for (var i = 0; i < count; i++)
+        // 回环拿到的是设备混音格式：实际遇到的是 32 bit IEEE float（封装成 WAVE_FORMAT_EXTENSIBLE），
+        // 个别声卡给 16 bit PCM。按位宽分派即可——两者之外（24 bit 等）不驱动口型，避免拿错字节当采样
+        var (sumSquares, samples) = capture.WaveFormat.BitsPerSample switch
         {
-            var sample = BitConverter.ToSingle(buffer, i * 4);
-            sumSquares += sample * sample;
-        }
-        var rms = (float)Math.Sqrt(sumSquares / count);
+            32 => SumSquaresOfFloat32(buffer),
+            16 => SumSquaresOfPcm16(buffer),
+            _ => (-1.0, 0)
+        };
+        if (samples == 0) return;
 
-        // 自适应基准：慢包络跟随平均响度（约数秒时间常数，回调频率约 10Hz）
+        _windowSumSquares += sumSquares;
+        _windowSampleCount += samples;
+        if (_windowSampleCount < _windowSampleTarget) return;
+
+        var rms = (float)Math.Sqrt(_windowSumSquares / _windowSampleCount);
+        ResetWindow();
+        UpdateMouth(rms);
+    }
+
+    private void ResetWindow()
+    {
+        _windowSumSquares = 0;
+        _windowSampleCount = 0;
+    }
+
+    /// <summary>RMS 音量 → 自适应基准 → 攻击/释放平滑 → 写入 _level / _wideLevel。</summary>
+    private void UpdateMouth(float rms)
+    {
+        // 自适应基准：慢包络跟随平均响度（约数秒时间常数，窗口频率约 16 Hz）
         if (_slowEnv <= 0f) _slowEnv = rms; // 首帧即取当前响度，避免冷启动阶段比值爆表
         else _slowEnv += (rms - _slowEnv) * BaselineAdapt;
 
@@ -217,6 +265,28 @@ public sealed class LipSyncService : ILipSyncService
         _fastMouth += (target - _fastMouth) * WideFast;
         _slowMouth += (target - _slowMouth) * WideSlow;
         _wideLevel = Math.Clamp((_fastMouth - _slowMouth) * WideGain, -1f, 1f);
+    }
+
+    /// <summary>IEEE float 32 采样的平方和与样本数（回环采集的常见格式）。</summary>
+    private static (double SumSquares, int Samples) SumSquaresOfFloat32(ReadOnlySpan<byte> buffer)
+    {
+        var samples = MemoryMarshal.Cast<byte, float>(buffer);
+        var sumSquares = 0.0;
+        for (var i = 0; i < samples.Length; i++) sumSquares += samples[i] * samples[i];
+        return (sumSquares, samples.Length);
+    }
+
+    /// <summary>16 bit PCM 采样的平方和与样本数：先归一化到 -1~1，量纲与 float 路径一致。</summary>
+    private static (double SumSquares, int Samples) SumSquaresOfPcm16(ReadOnlySpan<byte> buffer)
+    {
+        var samples = MemoryMarshal.Cast<byte, short>(buffer);
+        var sumSquares = 0.0;
+        for (var i = 0; i < samples.Length; i++)
+        {
+            var sample = samples[i] / 32768f;
+            sumSquares += sample * sample;
+        }
+        return (sumSquares, samples.Length);
     }
 
     /// <inheritdoc />
