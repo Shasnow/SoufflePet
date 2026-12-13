@@ -95,7 +95,7 @@ public sealed partial class PluginService
             Directory.CreateDirectory(_configDirectory);
             await File.WriteAllTextAsync(
                 ConfigPath(descriptor.Manifest.Id),
-                mergedConfig?.ToJsonString(ManifestWriteOptions) ?? "null",
+                mergedConfig?.ToJsonString(SouffleJson.DocumentPascal) ?? "null",
                 cancellationToken).ConfigureAwait(false);
 
             descriptor.Manifest.Config = mergedConfig is null

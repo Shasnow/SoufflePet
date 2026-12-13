@@ -15,11 +15,6 @@ public sealed class McpToolCache
 {
     private static readonly ILogger Logger = Log.ForContext<McpToolCache>();
     private static readonly string CacheFilePath = Path.Combine(AppContext.BaseDirectory, "mcp-tools.json");
-    private static readonly JsonSerializerOptions JsonSerializerOptions = new()
-    {
-        WriteIndented = true,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-    };
 
     private readonly Dictionary<string, List<McpToolInfo>> _servers;
 
@@ -32,7 +27,7 @@ public sealed class McpToolCache
         try
         {
             var servers = JsonSerializer.Deserialize<Dictionary<string, List<McpToolInfo>>>(
-                File.ReadAllText(CacheFilePath), JsonSerializerOptions);
+                File.ReadAllText(CacheFilePath), SouffleJson.DocumentPascal);
             return new McpToolCache(servers ?? []);
         }
         catch (Exception ex)
@@ -61,7 +56,7 @@ public sealed class McpToolCache
     {
         try
         {
-            File.WriteAllText(CacheFilePath, JsonSerializer.Serialize(_servers, JsonSerializerOptions));
+            File.WriteAllText(CacheFilePath, JsonSerializer.Serialize(_servers, SouffleJson.DocumentPascal));
         }
         catch (Exception ex)
         {

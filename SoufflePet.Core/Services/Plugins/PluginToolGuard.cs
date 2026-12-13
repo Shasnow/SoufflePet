@@ -25,11 +25,6 @@ internal sealed class PluginToolGuard(
     /// <summary>审批气泡里参数预览的最大长度。</summary>
     private const int ApprovalDetailMaxLength = 2000;
 
-    private static readonly JsonSerializerOptions ApprovalDetailJsonOptions = new()
-    {
-        WriteIndented = true,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
 
     /// <summary>实际暴露给模型的工具名（冲突时带插件前缀）。</summary>
     public override string Name => name;
@@ -96,7 +91,7 @@ internal sealed class PluginToolGuard(
         {
             body = JsonSerializer.Serialize(
                 arguments.ToDictionary(pair => pair.Key, pair => pair.Value),
-                ApprovalDetailJsonOptions);
+                SouffleJson.DocumentPascal);
         }
         catch (Exception ex) when (ex is NotSupportedException or JsonException)
         {

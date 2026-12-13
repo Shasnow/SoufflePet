@@ -36,13 +36,6 @@ public sealed class Live2DModelService(SouffleSettings settings) : ILive2DModelS
 {
     private static readonly ILogger Logger = Log.ForContext<Live2DModelService>();
 
-    /// <summary>改 model3.json 时保留中文原文、缩进格式（默认编码器会把中文转成 \uXXXX）。</summary>
-    private static readonly JsonSerializerOptions WriteOptions = new()
-    {
-        WriteIndented = true,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
     public string ModelsRoot => ResolveModelsRoot(settings);
 
     /// <summary>
@@ -245,7 +238,7 @@ public sealed class Live2DModelService(SouffleSettings settings) : ILive2DModelS
             addedMotions++;
         }
 
-        File.WriteAllText(modelJsonPath, root.ToJsonString(WriteOptions));
+        File.WriteAllText(modelJsonPath, root.ToJsonString(SouffleJson.DocumentPascal));
         return (addedExpressions, addedMotions);
     }
 

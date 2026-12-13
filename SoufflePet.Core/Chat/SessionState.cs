@@ -47,15 +47,6 @@ public static class SessionStateFile
     private static readonly ILogger Logger = Log.ForContext(typeof(SessionStateFile));
     private static readonly Lock Gate = new();
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        WriteIndented = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
     /// <summary>读取会话状态；文件缺失或损坏时返回空状态。</summary>
     public static SessionState Read(string directory)
     {
@@ -64,7 +55,7 @@ public static class SessionStateFile
 
         try
         {
-            return JsonSerializer.Deserialize<SessionState>(File.ReadAllText(path), JsonOptions)
+            return JsonSerializer.Deserialize<SessionState>(File.ReadAllText(path), SouffleJson.StoreCamelCase)
                    ?? new SessionState();
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
@@ -93,7 +84,7 @@ public static class SessionStateFile
 
                 Directory.CreateDirectory(directory);
                 var temp = path + ".tmp";
-                File.WriteAllText(temp, JsonSerializer.Serialize(state, JsonOptions));
+                File.WriteAllText(temp, JsonSerializer.Serialize(state, SouffleJson.StoreCamelCase));
                 File.Move(temp, path, overwrite: true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

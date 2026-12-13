@@ -64,14 +64,7 @@ public sealed partial class PluginService : IPluginService
     private const int MaxToolNameLength = 64;
 
     private const string ManifestFileName = "plugin.json";
-
-    /// <summary>写入插件配置文件时保持缩进与中文原样，方便用户直接查看。</summary>
-    private static readonly JsonSerializerOptions ManifestWriteOptions = new()
-    {
-        WriteIndented = true,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
+    
     private readonly SouffleSettings _settings;
     private readonly ILoggerFactory _loggerFactory;
     private readonly PlatformService _platformService;
