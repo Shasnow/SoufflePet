@@ -60,7 +60,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         return Task.CompletedTask;
     }
 
-    private ChatSessionManager CreateManager(FakeLlm llm)
+    private ChatSessionManager CreateManager(ILlmChatService llm)
     {
         _factory = new ChatSessionFactory(_settings, llm, _access, _questions, _files, _statistics);
         _manager = new ChatSessionManager(_settings, _factory, _store);
@@ -284,6 +284,45 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.Contains(session.Snapshot.Messages, message => message.Text.Contains("已压缩上下文"));
         // 工具循环中途压缩同样要留下摘要气泡
         Assert.Contains(session.Snapshot.Messages, message => message.Kind == ChatMessageKinds.Summary);
+    }
+
+    [Fact]
+    public async Task TurnGuardRepeatsCompactionWithinTheSameTurn()
+    {
+        // 修复目标：一轮对话内上下文反复超窗时应当能反复压缩，而不是只压一次、要等下一轮对话。
+        // 做法：压缩切分不再只落在用户轮上——只剩当前这一轮且它自身超预算时，
+        // 保留本轮提问 + 最近一段工具往返，把中间较早的工具调用/结果折进摘要，于是本轮内还能继续压缩。
+        _settings.DefaultContextWindowTokens = 64 * 1024; // 触发线约 48.3K、保留预算约 6.5K
+
+        var llm = new MultiRoundFakeLlm();
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+
+        // 第 1 回合：建立一条更早的历史（响应回报 1K，水位不触发）
+        await session.SendAsync(new string('a', 40_000), null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        // 第 2 回合：多轮工具循环，每轮都回报 90K（远超触发线），并让工具结果逐步把本轮撑大
+        await session.SendAsync("问题二", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        // 同一轮里守卫被问了很多次，且发生了不止一次压缩（修复前只会压一次，其余都因「无可压缩」而放弃）
+        Assert.True(llm.GuardCompacted.Count >= 3, $"本轮应多次询问守卫，实际 {llm.GuardCompacted.Count} 次");
+        var compactedTimes = llm.GuardCompacted.Count(compacted => compacted);
+        Assert.True(compactedTimes >= 2, $"同一轮内应发生多次压缩，实际 {compactedTimes} 次");
+        Assert.True(llm.GuardCompacted[0], "第一次守卫：水位超线且有更早的历史可折叠，应触发压缩");
+
+        // 每次压缩都会留下一条「已压缩上下文」提示与一条摘要气泡
+        Assert.Equal(compactedTimes,
+            session.Snapshot.Messages.Count(message => message.Text.Contains("已压缩上下文")));
+        Assert.Equal(compactedTimes,
+            session.Snapshot.Messages.Count(message => message.Kind == ChatMessageKinds.Summary));
+
+        // 且不是靠水位变小才停：结束时上报的输入量仍在触发线之上
+        var usage = session.Snapshot.ContextUsage;
+        Assert.NotNull(usage);
+        Assert.True((usage!.InputTokens ?? 0) >= usage.TriggerTokens,
+            $"结束时上报输入 {usage.InputTokens} 不应低于触发线 {usage.TriggerTokens}（否则就变成“水位不足”而非“无可压缩”）");
     }
 
     [Fact]
@@ -1740,6 +1779,66 @@ public sealed class ChatSessionTests : IAsyncLifetime
             await Task.Yield();
             yield return new LlmTextDelta(summary);
             // 真服务的摘要请求同样带用量：压缩开销必须能被计入会话用量与统计
+            yield return new LlmUsageEvent(100, 20, 0);
+        }
+    }
+
+    /// <summary>
+    /// 模拟 <see cref="LlmChatService"/> 的工具循环：第 2 个回合起跑多轮，每轮请求前问一次上下文守卫
+    /// （round &gt; 0，与真实实现一致），并按脚本产出用量与工具结果。
+    /// 工具结果逐步把本轮撑大，用于验证「同一轮对话内可以反复压缩」——
+    /// 现有 <see cref="FakeLlm"/> 每次 <see cref="StreamAsync"/> 只问一次守卫，无法覆盖多轮。
+    /// </summary>
+    private sealed class MultiRoundFakeLlm : ILlmChatService
+    {
+        /// <summary>第 2 回合跑的工具轮数：工具结果累加到超过保留预算后，守卫才有多余内容可折叠。</summary>
+        private const int Rounds = 8;
+
+        private int _call;
+
+        /// <summary>本轮内每次守卫是否真的发生了压缩（true = 返回了重建后的历史）。</summary>
+        public List<bool> GuardCompacted { get; } = [];
+
+        public async IAsyncEnumerable<LlmStreamEvent> StreamAsync(
+            ChatModelConfig model,
+            IReadOnlyList<Microsoft.Extensions.AI.ChatMessage> history,
+            [EnumeratorCancellation] CancellationToken cancellationToken,
+            IChatSession? session = null)
+        {
+            await Task.Yield();
+            if (_call++ == 0)
+            {
+                // 第 1 回合：只建立一条更早的历史，响应回报很小的用量（不触发压缩）
+                yield return new LlmTextDelta("回复一");
+                yield return new LlmUsageEvent(1000, 0, 0, 1000);
+                yield break;
+            }
+
+            // 第 2 回合：多轮工具循环。每轮产出一条中等大小的工具结果并回报远超触发线的用量；
+            // 下一轮请求前问一次守卫（round > 0，与真实实现一致）。
+            for (var round = 0; round < Rounds; round++)
+            {
+                if (round > 0)
+                {
+                    GuardCompacted.Add(session is not null
+                        && await session.CompactIfNeededAsync(cancellationToken) is not null);
+                }
+
+                yield return new LlmTextDelta($"轮{round}");
+                yield return new LlmUsageEvent(90_000, 0, 0, 90_000);
+                yield return new LlmToolCallStartedEvent($"c{round}", "read_file", "{}");
+                yield return new LlmToolCallEvent($"c{round}", "read_file", "{}", new string('x', 8_000));
+            }
+        }
+
+        public async IAsyncEnumerable<LlmStreamEvent> SummarizeAsync(
+            ChatModelConfig model,
+            IReadOnlyList<Microsoft.Extensions.AI.ChatMessage> history,
+            string instruction,
+            [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            await Task.Yield();
+            yield return new LlmTextDelta("已压缩的对话摘要");
             yield return new LlmUsageEvent(100, 20, 0);
         }
     }

@@ -60,6 +60,100 @@ public static class ContextCompaction
         return 0;
     }
 
+    /// <summary>
+    /// 压缩时保留的原文（压缩结果 = 摘要 + 这段原文）。
+    /// 优先按用户轮边界切分（与 <see cref="SplitIndex" /> 一致）；
+    /// 当只剩当前这一轮、而这一轮自身已超出保留预算时（工具循环把本轮撑大），
+    /// 保留本轮提问原文 + 最近一段完整的工具往返，把中间较早的工具调用与结果折进摘要。
+    /// 这样同一轮对话内可以反复压缩，又不会把用户的原始提问一并折掉。
+    /// 提问自身就超出保留预算时同样保留：压缩后的历史必须以提问开头，否则请求本身不可用。
+    /// 返回 <c>null</c> 表示没有可压缩的部分（整段历史都在保留预算内，或没有可折叠的内容）。
+    /// </summary>
+    public static List<ChatMessage>? SplitForCompaction(IReadOnlyList<ChatMessage> history, int keepTokens)
+    {
+        if (history.Count == 0) return null;
+
+        // 还有更早的用户轮：按提问切分，保留预算内的最近若干轮
+        var split = SplitIndex(history, keepTokens);
+        if (split > 0) return [.. history.Skip(split)];
+
+        // SplitIndex 返回 0 有两种可能：整段历史都在保留预算内（无需压缩），
+        // 或只剩当前这一轮且它自身就超出预算（工具循环把这一轮撑大）
+        if (TokenEstimator.EstimateMessages(history) <= keepTokens) return null;
+
+        // 只剩当前这一轮：先给本轮提问留出预算，再从末尾往前挑一个能放下的助手消息作为保留段起点
+        var head = -1;
+        for (var i = history.Count - 1; i >= 0; i--)
+        {
+            if (history[i].Role != ChatRole.User) continue;
+            head = i;
+            break;
+        }
+
+        var budget = keepTokens;
+        if (head >= 0)
+        {
+            var headTokens = TokenEstimator.EstimateMessages([history[head]]);
+            // 提问自身已超过保留预算时不再从预算里扣（否则为负）：提问仍必须留下，
+            // 只把更早的工具往返折进摘要——压缩后的历史若不以提问开头，请求本身就不可用
+            budget = headTokens < keepTokens ? keepTokens - headTokens : 0;
+        }
+
+        // 分界必须是助手消息：切在工具结果上会让结果失去对应的调用，
+        // 切在提问之前又等于没保留原文，两种情况都会让请求不可用
+        var start = -1;
+        var fallback = -1;
+        var total = 0;
+        for (var i = history.Count - 1; i > head; i--)
+        {
+            total += TokenEstimator.EstimateMessages([history[i]]);
+            if (history[i].Role != ChatRole.Assistant) continue;
+            if (fallback < 0) fallback = i;   // 最近的助手消息：预算放不下时至少保留这一段工具往返
+            if (total <= budget) start = i;   // 预算内的更早分界：可以保留更多原文
+        }
+
+        if (start <= head + 1) start = fallback;
+        // 没有安全起点，或起点紧挨着提问（中间没有可折叠的内容）
+        if (start <= head + 1) return null;
+
+        var tail = new List<ChatMessage>(history.Count - start + 1);
+        if (head >= 0) tail.Add(history[head]);
+        tail.AddRange(history.Skip(start));
+        return tail;
+    }
+
+    /// <summary>
+    /// 去掉消息正文开头已有的摘要块（连同引导用的 system_reminder）：
+    /// 同一轮里再次压缩时旧摘要会被新摘要取代，不能让它层层叠加在历史里。
+    /// 只认压缩自己挂在正文最前面的那一块（必须以 <see cref="SummaryReminder" /> 开头）；
+    /// 用户自己输入或粘贴的同名标记出现在别处，按普通正文原样保留。
+    /// </summary>
+    public static ChatMessage StripSummary(ChatMessage message)
+    {
+        var text = message.Text.TrimStart();
+        if (!text.StartsWith(SummaryReminder, StringComparison.Ordinal)) return message;
+
+        var openTag = $"<{SummaryTag}>";
+        var closeTag = $"</{SummaryTag}>";
+        // 说明与开标记之间只允许空白，否则说明不是这一块摘要的引导，不做剥离
+        var open = text.IndexOf(openTag, SummaryReminder.Length, StringComparison.Ordinal);
+        if (open < 0) return message;
+        if (!text.AsSpan(SummaryReminder.Length, open - SummaryReminder.Length).Trim().IsEmpty) return message;
+
+        var close = text.IndexOf(closeTag, open + openTag.Length, StringComparison.Ordinal);
+        if (close < 0) return message;
+
+        var remainder = text[(close + closeTag.Length)..].TrimStart('\r', '\n');
+        List<AIContent> contents = [new TextContent(remainder)];
+        foreach (var content in message.Contents)
+        {
+            // 文本由剩下的正文承载，这里只保留图片等非文本内容
+            if (content is not TextContent) contents.Add(content);
+        }
+
+        return new ChatMessage(message.Role, contents);
+    }
+
     /// <summary>摘要块使用的 XML 标记名；摘要说明作为 system reminder 随摘要一起注入请求历史。</summary>
     public const string SummaryTag = "conversation_summary";
 
@@ -111,7 +205,8 @@ public static class ContextCompaction
             return result;
         }
 
-        var original = history[index];
+        // 去掉首条用户消息上已经挂过的旧摘要：再次压缩时新摘要会取代旧摘要，不能层层叠加
+        var original = StripSummary(history[index]);
         var text = $"{block}\n\n{original.Text}";
         List<AIContent> contents = [new TextContent(text)];
         foreach (var content in original.Contents)

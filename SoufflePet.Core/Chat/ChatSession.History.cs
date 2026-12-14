@@ -331,8 +331,9 @@ public sealed partial class ChatSession
 
     /// <summary>
     /// 压缩实现：调用方须已确认当前可以压缩（非生成中）并给出模型。
-    /// 拆分点只看 token 预算（<see cref="ContextCompaction.SplitIndex" />），与轮数无关：
-    /// 摘要请求携带完整历史，替换后的历史 = 摘要块 + 预算内的最近原文。
+    /// 拆分点只看 token 预算（<see cref="ContextCompaction.SplitForCompaction" />），与轮数无关：
+    /// 摘要请求携带完整历史，替换后的历史 = 摘要块 + 预算内的最近原文；
+    /// 只剩当前这一轮且它自身超预算时，保留本轮提问与最近一段工具往返，让同一轮内也能反复压缩。
     /// 摘要失败或为空时保留原上下文（<see cref="CompactionOutcome.Compacted" /> = false），
     /// 由调用方决定是否退回按轮数丢弃。
     /// </summary>
@@ -352,12 +353,15 @@ public sealed partial class ChatSession
         {
             // 摘要输入是完整历史（含要保留的部分），这样摘要能看到全貌；tail 只用于替换后的历史
             all = [.. _history];
-            var keepFrom = ContextCompaction.SplitIndex(all, ContextCompaction.KeepTokens(ResolveContextWindow(model)));
-            if (keepFrom <= 0) return new CompactionOutcome(CompactionStatus.NothingToCompact, "当前上下文都落在保留预算内，无需压缩。");
-
-            tail = all.Skip(keepFrom).ToList();
+            var keepTokens = ContextCompaction.KeepTokens(ResolveContextWindow(model));
+            // 切分点：优先按用户轮；只剩当前这一轮且它自身超预算时，保留本轮提问 + 最近一段工具往返
+            var retained = ContextCompaction.SplitForCompaction(all, keepTokens);
+            if (retained is null)
+                return new CompactionOutcome(CompactionStatus.NothingToCompact, "当前上下文都落在保留预算内，无需压缩。");
+            tail = retained;
             // 被摘要吞掉的用户消息数：旧摘要挂在首条用户消息上，它本身就代表之前已覆盖的前缀
-            discardedUserTurns = all.Take(keepFrom).Count(message => message.Role == ChatRole.User);
+            discardedUserTurns = all.Count(message => message.Role == ChatRole.User)
+                - tail.Count(message => message.Role == ChatRole.User);
             previousCoverage = _memory.SummaryCoveredTurns;
             hadSummary = _memory.Summary is not null;
         }
