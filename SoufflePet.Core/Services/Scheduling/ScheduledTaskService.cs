@@ -53,7 +53,8 @@ public interface IScheduledTaskService : IDisposable
         ScheduledTaskSchedule schedule,
         string? workspacePath = null,
         string? modelKey = null,
-        string? sessionId = null);
+        string? sessionId = null,
+        bool? enabled = null);
     ScheduledTask? UpdateScheduledTask(
         string id,
         string? name,
@@ -183,7 +184,8 @@ public sealed class ScheduledTaskService : IScheduledTaskService
         ScheduledTaskSchedule schedule,
         string? workspacePath = null,
         string? modelKey = null,
-        string? sessionId = null)
+        string? sessionId = null,
+        bool? enabled = null)
     {
         var task = new ScheduledTask();
         RunOnUiThread(() =>
@@ -192,6 +194,8 @@ public sealed class ScheduledTaskService : IScheduledTaskService
             task.Content = content;
             ApplyRoute(task, workspacePath, modelKey, sessionId);
             ApplySchedule(task, schedule);
+            // 不传启用状态时沿用模型默认值（启用）
+            if (enabled is { } value) task.Enabled = value;
             _settings.ScheduledTasks.Add(task);
             RefreshCore();
         });

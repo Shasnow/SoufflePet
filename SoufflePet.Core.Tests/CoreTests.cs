@@ -362,6 +362,37 @@ public sealed class ScheduledTaskTests
     }
 
     [Fact]
+    public void CreatesTaskWithRequestedEnabledState()
+    {
+        var settings = new SouffleSettings();
+        using var service = new ScheduledTaskService(settings, new SyncDispatcher());
+        var schedule = new ScheduledTaskSchedule(ScheduledTaskKind.Daily, new TimeSpan(9, 0, 0));
+
+        // create 现在接受启用状态：显式传 false 建出的任务必须是停用，不传沿用默认的启用
+        Assert.False(service.CreateScheduledTask("暂停", "先别跑", schedule, enabled: false).Enabled);
+        Assert.True(service.CreateScheduledTask("启用", "正常跑", schedule).Enabled);
+        Assert.True(service.CreateScheduledTask("显式启用", "正常跑", schedule, enabled: true).Enabled);
+    }
+
+    [Fact]
+    public void ExplainsDuplicateTaskNamesInsteadOfMissingId()
+    {
+        var first = new ScheduledTask { Id = "task-1", Name = "日报" };
+        var second = new ScheduledTask { Id = "task-2", Name = "日报" };
+
+        // 名称命中多个任务：提示改用 id，而不是含糊地说「没有找到」
+        var ambiguous = ChatTools.TaskLookupFailed("日报", [first, second]);
+        Assert.Contains("2 个定时任务", ambiguous);
+        Assert.Contains("id=task-1", ambiguous);
+        Assert.Contains("id=task-2", ambiguous);
+
+        // 名称只命中一个或什么都没命中：走统一的未找到提示
+        Assert.Contains("没有找到", ChatTools.TaskLookupFailed("巡检", [first]));
+        Assert.Contains("没有找到", ChatTools.TaskLookupFailed("task-9", [first]));
+        Assert.Contains("请提供任务 id", ChatTools.TaskLookupFailed("  ", [first]));
+    }
+
+    [Fact]
     public void TriggerCarriesSpecifiedSession()
     {
         var settings = new SouffleSettings();
@@ -377,6 +408,68 @@ public sealed class ScheduledTaskTests
 
         Assert.NotNull(fired);
         Assert.Equal("session-a", fired.SessionId);
+    }
+
+    [Fact]
+    public void DescribesSingleTaskWithFullContent()
+    {
+        // 列表只给 80 字预览，查看单条任务要给出内容全文与运行态信息
+        var content = new string('要', 200);
+        var task = new ScheduledTask
+        {
+            Id = "task-1",
+            Name = "日报",
+            Content = content,
+            Kind = ScheduledTaskKind.Daily,
+            TimeOfDay = new TimeSpan(9, 0, 0),
+            SessionId = "session-a",
+            ModelKey = "gpt-x",
+            LastRunAt = new DateTime(2026, 12, 14, 9, 0, 0),
+        };
+
+        var text = ChatTools.DescribeTask(task);
+
+        Assert.Contains("定时任务「日报」", text);
+        Assert.Contains("id=task-1", text);
+        Assert.Contains("状态：启用", text);
+        Assert.Contains("调度：每日 09:00", text);
+        Assert.Contains("上次触发：2026-12-14 09:00", text);
+        Assert.Contains("模型：gpt-x", text);
+        // 内容全文都在，没有被列表预览长度截断
+        Assert.Contains(content, text);
+        Assert.DoesNotContain("…", text);
+    }
+
+    [Fact]
+    public void DescribesStoppedTaskWithoutLastRun()
+    {
+        var task = new ScheduledTask { Name = "巡检", Content = "检查服务", Enabled = false };
+
+        var text = ChatTools.DescribeTask(task);
+
+        Assert.Contains("状态：停用", text);
+        Assert.Contains("下次触发：已停用", text);
+        Assert.Contains("上次触发：从未触发", text);
+        Assert.Contains("投递：默认分组", text);
+        Assert.DoesNotContain("模型：", text);
+    }
+
+    [Fact]
+    public void DescribesCompletedOnceTaskWithEmptyContent()
+    {
+        var task = new ScheduledTask
+        {
+            Name = "一次性提醒",
+            Content = "  ",
+            Kind = ScheduledTaskKind.Once,
+            Completed = true,
+            Enabled = false,
+        };
+
+        var text = ChatTools.DescribeTask(task);
+
+        Assert.Contains("（单次任务已执行完毕）", text);
+        Assert.Contains("内容：(空)", text);
     }
 
     /// <summary>测试用同步调度：调用即执行，不需要真实 UI 线程。</summary>

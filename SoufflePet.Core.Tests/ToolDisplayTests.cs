@@ -34,6 +34,11 @@ public sealed class ToolDisplayTests
     [InlineData("set_plugin_enabled", "{\"pluginId\":\"browser-use\",\"enabled\":true}", "启用插件 · browser-use")]
     [InlineData("set_plugin_enabled", "{\"pluginId\":\"browser-use\",\"enabled\":false}", "停用插件 · browser-use")]
     [InlineData("reload_plugins", "{}", "重新扫描插件")]
+    [InlineData("list_scheduled_tasks", "{}", "列出定时任务")]
+    [InlineData("scheduled_task", "{\"action\":\"get\",\"id\":\"task-1\"}", "查看任务 · task-1")]
+    [InlineData("scheduled_task", "{\"action\":\"create\",\"name\":\"喝水提醒\"}", "新建任务 · 喝水提醒")]
+    [InlineData("scheduled_task", "{\"action\":\"update\",\"id\":\"task-1\"}", "修改任务 · task-1")]
+    [InlineData("scheduled_task", "{\"action\":\"delete\",\"id\":\"task-1\"}", "删除任务 · task-1")]
     public void DescribesBuiltInTools(string name, string arguments, string expected) =>
         Assert.Equal(expected, ToolDisplay.Describe(name, arguments));
 
@@ -110,7 +115,7 @@ public sealed class ToolDisplayTests
             null!, null!, null!, null!, null!, null!, null!);
 
         // 防止列表本身是空的导致断言变成空转
-        Assert.True(tools.BuiltInToolNames.Count >= 30);
+        Assert.True(tools.BuiltInToolNames.Count >= 25);
 
         var missing = tools.BuiltInToolNames
             .Where(name => ToolDisplay.Describe(name, "{}") is null)

@@ -87,9 +87,7 @@ public static class ToolDisplay
             "wait_agent" => Compose("等待子代理", ReadString(root, "agent")),
             "send_message" => Compose("给子代理发消息", ReadString(root, "agent")),
             "list_scheduled_tasks" => "列出定时任务",
-            "create_scheduled_task" => Compose("新建任务", ReadString(root, "name")),
-            "update_scheduled_task" => Compose("修改任务", ReadString(root, "id")),
-            "delete_scheduled_task" => Compose("删除任务", ReadString(root, "id")),
+            "scheduled_task" => ScheduledTaskTitle(root),
             "get_statistics" => Compose("查询统计", ReadString(root, "item")),
             _ => null,
         };
@@ -132,6 +130,25 @@ public static class ToolDisplay
     /// <summary>把动词与参数摘要拼成标题；摘要为空时只保留动词。</summary>
     private static string Compose(string verb, string? subject) =>
         Clip(subject) is { } value ? $"{verb} · {value}" : verb;
+
+    /// <summary>
+    /// scheduled_task 的标题：按 action 选动词，create 取任务名，get / update / delete 取任务 id；
+    /// 列出由独立的 list_scheduled_tasks 规则负责。动作名是模型自由填写的参数、不受规则表覆盖，
+    /// 因此即使参数为空或 action 未识别，也返回「定时任务」占位标题，
+    /// 保证「每个内置工具都能生成标题」的约定成立。
+    /// </summary>
+    private static string? ScheduledTaskTitle(JsonElement? root)
+    {
+        var action = ReadString(root, "action")?.Trim().ToLowerInvariant();
+        return action switch
+        {
+            "get" => Compose("查看任务", ReadString(root, "id")),
+            "create" => Compose("新建任务", ReadString(root, "name")),
+            "update" => Compose("修改任务", ReadString(root, "id")),
+            "delete" => Compose("删除任务", ReadString(root, "id")),
+            _ => "定时任务",
+        };
+    }
 
     /// <summary>把参数值压成单行、折叠连续空白并按需截断。</summary>
     private static string? Clip(string? text, int max = MaxSubjectLength)

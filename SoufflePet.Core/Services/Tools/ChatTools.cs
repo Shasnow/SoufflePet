@@ -102,6 +102,9 @@ public sealed partial class ChatTools
     /// <summary>定时任务内容在列表与审批面板里的预览长度，超出截断。</summary>
     private const int TaskContentPreviewLength = 80;
 
+    /// <summary>查看单条定时任务时回传的任务内容上限，超出截断。</summary>
+    private const int TaskContentDetailMaxLength = 4000;
+
     /// <summary>定时任务允许的最小间隔（分钟）。</summary>
     private const int MinTaskIntervalMinutes = 1;
 
@@ -269,17 +272,10 @@ public sealed partial class ChatTools
                 "list_scheduled_tasks",
                 "列出当前的所有定时任务"),
             AIFunctionFactory.Create(
-                CreateScheduledTask,
-                "create_scheduled_task",
-                "新建一条定时任务"),
-            AIFunctionFactory.Create(
-                UpdateScheduledTask,
-                "update_scheduled_task",
-                "修改一条定时任务"),
-            AIFunctionFactory.Create(
-                DeleteScheduledTask,
-                "delete_scheduled_task",
-                "删除一条定时任务"),
+                ScheduledTask,
+                ScheduledTaskToolName,
+                "定时任务工具：用 action 选择操作——get 查看单条详情、"
+                + "create 新建、update 修改、delete 删除"),
             AIFunctionFactory.Create(
                 GetStatistics,
                 "get_statistics",

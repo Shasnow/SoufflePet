@@ -8,10 +8,49 @@ using System.Text;
 namespace SoufflePet.Core.Services.Tools;
 
 /// <summary>
-/// 定时任务的列出、新建、修改、删除与调度参数解析。
+/// 定时任务工具：列出由独立的 <c>list_scheduled_tasks</c> 承载；查看 / 新建 / 修改 / 删除由
+/// <c>scheduled_task</c> 承载，由 <c>action</c> 参数（get / create / update / delete）选择行为。
 /// </summary>
 public sealed partial class ChatTools
 {
+    /// <summary>定时任务工具名：审批气泡与工具声明共用同一个字符串，避免两处手写脱钩。</summary>
+    private const string ScheduledTaskToolName = "scheduled_task";
+
+    /// <summary>
+    /// 定时任务工具的唯一入口：<paramref name="action" /> 选择行为（get / create / update / delete），
+    /// 其余参数按行为取用，不适用的参数忽略。各行为的参数校验与结果见对应的私有方法。
+    /// </summary>
+    private Task<string> ScheduledTask(
+        [Description("操作：get=查看单条详情、create=新建、update=修改、delete=删除")] string action,
+        [Description("任务 id 或唯一的任务名称（get / update / delete 必填；可先用 list_scheduled_tasks 查询）")] string? id = null,
+        [Description("任务名称，例如「喝水提醒」")] string? name = null,
+        [Description("任务内容，例如「提醒我该喝水了」")] string? content = null,
+        [Description("调度方式：once=单次、daily=每日、weekly=每周、monthly=每月、interval=固定间隔；create 不传按单次处理，update 不传保持原调度")] string? kind = null,
+        [Description("触发时刻，24 小时制 HH:mm，例如 09:30；interval 方式不需要")] string? time = null,
+        [Description("once 方式的触发日期 yyyy-MM-dd，例如 2026-10-27；不传表示今天")] string? date = null,
+        [Description("weekly 方式选中的星期，逗号分隔，1=周一 … 7=周日，例如 \"1,3,5\"；留空表示每天")] string? weekdays = null,
+        [Description("monthly 方式每月几号触发，1-31；当月没有该日期时按当月最后一天（如 31 号在 2 月按 28/29 号）")] int? dayOfMonth = null,
+        [Description("interval 方式的间隔分钟数，1-10080；不传默认 60")] int? intervalMinutes = null,
+        [Description("是否启用；create 不传默认启用，update 不传保持原样")] bool? enabled = null,
+        [Description("任务执行时使用的工作区目录；相对路径按当前会话工作区解析，不传则投递到全局定时任务会话；update 传空字符串表示改回全局")] string? workspace = null,
+        [Description("投递目标会话 id 或标题；指定后提醒直接进入该会话（工作区不再生效）。不传则使用任务独立会话；update 传空字符串表示改回任务独立会话")] string? session = null,
+        CancellationToken cancellationToken = default)
+    {
+        var verb = action?.Trim().ToLowerInvariant() ?? string.Empty;
+        return verb switch
+        {
+            "get" => Task.FromResult(GetScheduledTask(id ?? string.Empty)),
+            "create" => CreateScheduledTask(
+                name ?? string.Empty, content ?? string.Empty, kind, time, date, weekdays, dayOfMonth,
+                intervalMinutes, enabled, workspace, session, cancellationToken),
+            "update" => UpdateScheduledTask(
+                id ?? string.Empty, name, content, kind, time, date, weekdays, dayOfMonth, intervalMinutes,
+                enabled, workspace, session, cancellationToken),
+            "delete" => DeleteScheduledTask(id ?? string.Empty, cancellationToken),
+            _ => Task.FromResult(UnknownTaskAction(action)),
+        };
+    }
+
     /// <summary>列出全部定时任务（数据取自调度服务，这里只负责转成可读文本）。</summary>
     private string ListScheduledTasks()
     {
@@ -32,6 +71,38 @@ public sealed partial class ChatTools
         return builder.ToString();
     }
 
+    /// <summary>
+    /// 查看单条定时任务：给出列表里被截断的内容全文，以及调度、投递目标、上次与下次触发等详情。
+    /// id 或唯一名称都可以定位（与修改 / 删除工具一致）。
+    /// </summary>
+    private string GetScheduledTask(
+        [Description("任务 id 或唯一的任务名称")] string id)
+        => _scheduledTasks.FindTask(id) is { } task
+            ? DescribeTask(task)
+            : TaskLookupFailed(id, _scheduledTasks.ListScheduledTasks());
+
+    /// <summary>把一条定时任务转成详情文本（列表里只给截断预览，这里给全文与运行态信息）。</summary>
+    internal static string DescribeTask(ScheduledTask task)
+    {
+        var builder = new StringBuilder()
+            .Append("定时任务「").Append(task.Name).Append("」（id=").Append(task.Id).Append("）")
+            .Append("\n状态：").Append(task.Enabled ? "启用" : "停用")
+            .Append(task.Completed ? "（单次任务已执行完毕）" : string.Empty)
+            .Append("\n调度：").Append(task.ScheduleText)
+            .Append("\n下次触发：").Append(task.NextRunText)
+            .Append("\n上次触发：").Append(task.LastRunAt is { } last
+                ? last.ToString("yyyy-MM-dd HH:mm")
+                : "从未触发")
+            .Append("\n投递：").Append(TaskTargetText(task.SessionId, task.WorkspacePath));
+        if (!string.IsNullOrWhiteSpace(task.ModelKey))
+            builder.Append("\n模型：").Append(task.ModelKey);
+
+        builder.Append("\n内容：").Append(task.Content.Trim() is { Length: > 0 } content
+            ? Truncate(content, TaskContentDetailMaxLength)
+            : "(空)");
+        return builder.ToString();
+    }
+
     /// <summary>新建定时任务：校验参数后交给调度服务落盘。</summary>
     private async Task<string> CreateScheduledTask(
         [Description("任务名称，例如「喝水提醒」")] string name,
@@ -42,6 +113,7 @@ public sealed partial class ChatTools
         [Description("weekly 方式选中的星期，逗号分隔，1=周一 … 7=周日，例如 \"1,3,5\"；留空表示每天")] string? weekdays = null,
         [Description("monthly 方式每月几号触发，1-31；当月没有该日期时按当月最后一天（如 31 号在 2 月按 28/29 号）")] int? dayOfMonth = null,
         [Description("interval 方式的间隔分钟数，1-10080；不传默认 60")] int? intervalMinutes = null,
+        [Description("是否启用；不传默认启用")] bool? enabled = null,
         [Description("任务执行时使用的工作区目录；相对路径按当前会话工作区解析，不传则投递到全局定时任务会话")] string? workspace = null,
         [Description("投递目标会话 id 或标题；指定后提醒直接进入该会话（工作区不再生效）。不传则使用任务独立会话")] string? session = null,
         CancellationToken cancellationToken = default)
@@ -61,14 +133,17 @@ public sealed partial class ChatTools
 
         var taskName = string.IsNullOrWhiteSpace(name) ? "新任务" : name.Trim();
         var taskContent = content.Trim();
-        var preview = ScheduledTaskService.PreviewTask(null, taskName, taskContent, schedule, enabled: null);
-        var detail = $"新建任务「{preview.Name}」（{preview.ScheduleText}，投递到：{TaskTargetText(sessionId, workspacePath)}）\n"
+        var preview = ScheduledTaskService.PreviewTask(null, taskName, taskContent, schedule, enabled);
+        var detail = $"新建任务「{preview.Name}」（{preview.ScheduleText}，{(preview.Enabled ? "启用" : "停用")}，"
+            + $"投递到：{TaskTargetText(sessionId, workspacePath)}）\n"
             + $"内容：{ContentPreview(preview.Content)}";
-        if (!await _access.RequestApprovalAsync("create_scheduled_task", detail, cancellationToken).ConfigureAwait(false))
+        if (!await _access.RequestApprovalAsync(ScheduledTaskToolName, detail, cancellationToken).ConfigureAwait(false))
             return ApprovalDenied(cancellationToken, "新建定时任务");
 
-        var created = _scheduledTasks.CreateScheduledTask(taskName, taskContent, schedule, workspacePath, sessionId: sessionId);
-        return $"已新建定时任务「{created.Name}」（{created.ScheduleText}，投递到：{TaskTargetText(created.SessionId, created.WorkspacePath)}），"
+        var created = _scheduledTasks.CreateScheduledTask(
+            taskName, taskContent, schedule, workspacePath, sessionId: sessionId, enabled: enabled);
+        return $"已新建定时任务「{created.Name}」（{created.ScheduleText}，{(created.Enabled ? "启用" : "停用")}，"
+            + $"投递到：{TaskTargetText(created.SessionId, created.WorkspacePath)}），"
             + $"下次触发 {created.NextRunText}。";
     }
 
@@ -88,7 +163,7 @@ public sealed partial class ChatTools
         [Description("新的投递目标会话 id 或标题；指定后工作区不再生效，传空字符串表示改回任务独立会话；不传保持原样")] string? session = null,
         CancellationToken cancellationToken = default)
     {
-        if (_scheduledTasks.FindTask(id) is not { } task) return TaskMissing(id);
+        if (_scheduledTasks.FindTask(id) is not { } task) return TaskLookupFailed(id, _scheduledTasks.ListScheduledTasks());
 
         var targetKind = task.Kind;
         if (kind is not null && !TryParseKind(kind, out targetKind)) return UnrecognizedKind(kind);
@@ -140,14 +215,14 @@ public sealed partial class ChatTools
             + $"当前：{task.ScheduleText}，{(task.Enabled ? "启用" : "停用")}，投递到：{TaskTargetText(task.SessionId, task.WorkspacePath)}\n"
             + $"改动后：{preview.ScheduleText}，{(preview.Enabled ? "启用" : "停用")}，投递到：{TaskTargetText(targetSession, targetWorkspace)}\n"
             + $"内容：{ContentPreview(preview.Content)}";
-        if (!await _access.RequestApprovalAsync("update_scheduled_task", detail, cancellationToken).ConfigureAwait(false))
+        if (!await _access.RequestApprovalAsync(ScheduledTaskToolName, detail, cancellationToken).ConfigureAwait(false))
             return ApprovalDenied(cancellationToken, "修改定时任务");
 
         return _scheduledTasks.UpdateScheduledTask(
             task.Id, newName, newContent, schedule, enabled, workspacePath, sessionId: sessionId) is { } updated
             ? $"已修改定时任务「{updated.Name}」（{updated.ScheduleText}，投递到：{TaskTargetText(updated.SessionId, updated.WorkspacePath)}），"
                 + $"下次触发 {updated.NextRunText}。"
-            : TaskMissing(id);
+            : TaskLookupFailed(id, _scheduledTasks.ListScheduledTasks());
     }
 
     /// <summary>删除定时任务：先查后交给调度服务删除。</summary>
@@ -155,15 +230,15 @@ public sealed partial class ChatTools
         [Description("要删除的任务 id")] string id,
         CancellationToken cancellationToken = default)
     {
-        if (_scheduledTasks.FindTask(id) is not { } task) return TaskMissing(id);
+        if (_scheduledTasks.FindTask(id) is not { } task) return TaskLookupFailed(id, _scheduledTasks.ListScheduledTasks());
 
         var detail = $"删除任务「{task.Name}」（{task.ScheduleText}）\n内容：{ContentPreview(task.Content)}";
-        if (!await _access.RequestApprovalAsync("delete_scheduled_task", detail, cancellationToken).ConfigureAwait(false))
+        if (!await _access.RequestApprovalAsync(ScheduledTaskToolName, detail, cancellationToken).ConfigureAwait(false))
             return ApprovalDenied(cancellationToken, "删除定时任务");
 
         return _scheduledTasks.DeleteScheduledTask(task.Id) is { } removed
             ? $"已删除定时任务「{removed.Name}」。"
-            : TaskMissing(id);
+            : TaskLookupFailed(id, _scheduledTasks.ListScheduledTasks());
     }
 
     /// <summary>校验并把模型的调度参数组装成强类型对象：全部参数解析成功才返回。</summary>
@@ -430,8 +505,29 @@ public sealed partial class ChatTools
             ? $"{action}已取消。"
             : $"用户拒绝{action}，不要重试，改为告知用户已被拒绝。";
 
-    private static string TaskMissing(string id) =>
-        $"没有找到 id 为「{id}」的定时任务，请先用 list_scheduled_tasks 确认。";
+    /// <summary>
+    /// 没找到任务时的提示：id 与名称都不命中时给出通用提示；名称命中多个任务时说明是重名，
+    /// 并列出可用的 id，避免模型把「无法唯一确定」当成「名称不可用」反复重试。
+    /// </summary>
+    internal static string TaskLookupFailed(string id, IReadOnlyList<ScheduledTask> tasks)
+    {
+        var key = id.Trim();
+        if (key.Length == 0) return "请提供任务 id 或唯一的任务名称，可先用 list_scheduled_tasks 查看。";
+
+        var matches = tasks
+            .Where(task => string.Equals(task.Name, key, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        if (matches.Length > 1)
+        {
+            return $"名称「{key}」对应 {matches.Length} 个定时任务，请改用 id："
+                + string.Join("、", matches.Select(task => $"{task.Name}（id={task.Id}）")) + "。";
+        }
+
+        return $"没有找到 id 或名称为「{key}」的定时任务，请先用 list_scheduled_tasks 确认。";
+    }
+
+    private static string UnknownTaskAction(string? action) =>
+        $"无法识别的操作「{action}」，请用 action=get / create / update / delete。";
 
     private static string UnrecognizedKind(string? kind) =>
         $"无法识别的调度方式「{kind}」，请用 once / daily / weekly / monthly / interval。";

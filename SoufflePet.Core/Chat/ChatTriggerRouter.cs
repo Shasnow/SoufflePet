@@ -243,7 +243,7 @@ public sealed class ChatTriggerRouter : IDisposable
 
             var target = string.IsNullOrWhiteSpace(trigger.SessionId) ? string.Empty : "（指定会话）";
             var display = $"⏰ 定时任务「{trigger.Name}」{target}：{Preview(trigger.Content)}";
-            // 带上任务 id：模型在唤醒轮里可直接用 update_scheduled_task / delete_scheduled_task 操作该任务
+            // 带上任务 id：模型在唤醒轮里可直接用 scheduled_task 操作该任务
             var prompt = $"<scheduled_task id=\"{EscapeAttribute(trigger.TaskId)}\" name=\"{EscapeAttribute(trigger.Name)}\">\n" +
                          $"你被定时任务「{trigger.Name}」唤醒，请执行以下内容：\n" +
                          $"{trigger.Content}\n</scheduled_task>";
