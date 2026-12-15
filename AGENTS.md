@@ -39,6 +39,7 @@ node scripts/check-docs.mjs --list                 # 列出所有面向智能体
 
 - **不做向后兼容**：项目未正式发布、快速迭代，外部契约以外的地方不为旧行为留兼容分支。JSON-RPC 方法、DTO 字段、`plugin.json`、存储键名、配置键属于外部契约，只增不改语义，语义变更必须升 `protocolVersion`。
 - **不做「大扫除」**：只改与任务相关的文件；顺手重构会把 diff 搅浑、让审查失效。
+- **最小必要**：能用现有类型直接表达，就不新增包装、镜像或抽象。落盘结构直接复用领域类型（例如 `state.json` 的 `contextParts` 就是 `PromptPart`），不为「隔离 schema」再声明一套字段相同的存储类；只有确实需要不同字段、缺省值容错或固定键名时才单独建类。复用后改动该类型的字段语义时，要同时考虑已落盘的旧数据。
 - **新约定的落点**：如果一条约定以后还会被反复提醒，把它写成 `scripts/check-docs.mjs` 的一条规则（配 `scripts/check-docs.test.mjs` 用例），**不要**写进本文件。本文件只保留「该做但没法自动判定」的取舍。
 - **先读代码再改契约**：React 桥的传输与错误码在 `SoufflePet/web/src/bridge/protocol.ts`，DTO 在 `contracts.ts` 与宿主 `Presentation/Web/Dto/Dto.cs`，方法 / 事件 / ChatOp 白名单由 `pnpm --dir SoufflePet/web check:contract` 校验。改契约时先改代码，再跑它；方法或事件漏实现会被当场拦下。
 

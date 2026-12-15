@@ -70,6 +70,8 @@ public sealed partial class ChatMemory
     private int? _summaryCoveredTurns;
     private int? _contextInputTokens;
     private int? _contextEstimateAtCount;
+    /// <summary>与实测值同源的上下文分项（落盘在 state.json）：重启后据此恢复「上下文构成」。</summary>
+    private IReadOnlyList<PromptPart>? _contextParts;
 
     /// <summary>
     /// 用户级数据根目录：默认 <c>%USERPROFILE%\.souffle</c>。

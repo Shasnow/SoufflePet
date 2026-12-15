@@ -30,6 +30,13 @@ public sealed class SessionState
     public int? ContextEstimateAtCount { get; set; }
 
     /// <summary>
+    /// 与 <see cref="ContextInputTokens" /> 同源的上下文分项（系统提示词 / 工具 / 历史等）：
+    /// 分项本身由请求组装时估算，重启后无法凭空重建，落盘后才能继续展示「上下文构成」。
+    /// 只与实测值一起保存——没有实测值时估算分项不入库。
+    /// </summary>
+    public List<PromptPart>? ContextParts { get; set; }
+
+    /// <summary>
     /// 当前摘要覆盖了多少个用户轮次（从会话开头数起）；null 表示未知（旧版本摘要），
     /// 回滚时按未知处理、清除摘要。用于判断回滚后摘要前缀是否仍然完整。
     /// </summary>
@@ -39,6 +46,7 @@ public sealed class SessionState
                            && WindowTurns is null
                            && ContextInputTokens is null
                            && ContextEstimateAtCount is null
+                           && ContextParts is null
                            && SummaryCoveredTurns is null;
 }
 

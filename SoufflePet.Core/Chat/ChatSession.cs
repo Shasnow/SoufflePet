@@ -110,7 +110,7 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
     private int? _contextEstimateAtCount;
     /// <summary>最近一次组装请求的估算分项（内存，不落盘）：请求在途时界面用它显示「≈ 估算」。</summary>
     private IReadOnlyList<PromptPart> _contextPartsEstimate = [];
-    /// <summary>与实测值对齐后的分项（按实测值等比缩放）；实测值被清空后同时失效。</summary>
+    /// <summary>与实测值对齐后的分项（按实测值等比缩放）；实测值被清空后同时失效。随实测值落盘，重启时恢复。</summary>
     private IReadOnlyList<PromptPart>? _contextPartsCounted;
     private ChatAskState? _ask;
     private UserQuestionRequest? _askRequest;
@@ -164,9 +164,11 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
 
         // 恢复上次记录的上下文占用，重启后底部水位条不会退回 —；
         // 压缩 / 按轮数丢弃时已经清过落盘缓存，这里直接读回可用值。
-        // 估算基线一并恢复：重启后分项还没重建，但实测值仍是权威总量。
+        // 估算基线与分项一并恢复：重启后分项还没重建，但实测值仍是权威总量，
+        // 恢复同源分项才能继续展示「上下文构成」，而不是等下一次请求重新组装。
         _contextTokensFromUsage = _memory.ContextInputTokens;
         _contextEstimateAtCount = _memory.ContextEstimateAtCount;
+        _contextPartsCounted = _memory.ContextParts;
     }
 
     public string Id { get; }

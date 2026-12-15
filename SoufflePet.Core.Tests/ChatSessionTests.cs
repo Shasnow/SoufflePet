@@ -516,6 +516,61 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RestoresContextPartsFromDiskAfterRestart()
+    {
+        async IAsyncEnumerable<LlmStreamEvent> StreamAsync()
+        {
+            await Task.Yield();
+            yield return new LlmTextDelta("回复");
+            yield return new LlmUsageEvent(1_000, 10, 0, LastInputTokens: 1_000);
+        }
+
+        var llm = new FakeLlm((_, _, _) => StreamAsync());
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+
+        // 模拟请求组装：服务层把这一版请求的分项估算交给会话，响应回来后再按实测值校准
+        ((IChatSession)session).OnPromptComposed(
+        [
+            new PromptPart(ContextPartKinds.System, 800, [new PromptPartItem("人设", null, 800)]),
+            new PromptPart(ContextPartKinds.Chat, 200, [new PromptPartItem("对话历史", null, 200)]),
+        ], 1_000);
+
+        await session.SendAsync("第一问", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        var before = session.Snapshot.ContextUsage;
+        Assert.NotNull(before);
+        Assert.True(before!.Counted);
+        Assert.NotNull(before.Parts);
+
+        var id = session.Id;
+        await manager.DisposeAsync();
+        _manager = null!;
+
+        // 重启后「上下文构成」仍在：分项与实测值同源，一起从 state.json 恢复
+        var reloaded = new ChatSessionManager(_settings, _factory, _store);
+        try
+        {
+            var opened = await reloaded.OpenAsync(id, CancellationToken.None);
+            var usage = opened.Snapshot.ContextUsage;
+            Assert.NotNull(usage);
+            Assert.True(usage!.Counted);
+            Assert.NotNull(usage.Parts);
+            Assert.Equal(
+                before.Parts!.Select(part => (part.Kind, part.Tokens)),
+                usage.Parts!.Select(part => (part.Kind, part.Tokens)));
+            Assert.Equal(
+                before.Parts.SelectMany(part => part.Items).Select(item => item.Name),
+                usage.Parts.SelectMany(part => part.Items).Select(item => item.Name));
+        }
+        finally
+        {
+            await reloaded.DisposeAsync();
+        }
+    }
+
+    [Fact]
     public async Task CompactRejectsWhileGenerating()
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

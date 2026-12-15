@@ -113,6 +113,34 @@ public sealed class ChatMemoryTests : IDisposable
     }
 
     [Fact]
+    public void SaveContextUsagePersistsPartsForRestart()
+    {
+        var settings = new SouffleSettings { ChatMemoryEnabled = true };
+        var memory = new ChatMemory(settings, _root);
+        var parts = new List<PromptPart>
+        {
+            new(ContextPartKinds.System, 900, [new PromptPartItem("AGENTS.md", "工作区", 900)]),
+            new(ContextPartKinds.Chat, 300, [new PromptPartItem("对话历史", null, 300, Count: 3)]),
+        };
+        memory.SaveContextUsage(1024, 1000, parts);
+
+        // 分项随实测值一起落盘：重启后「上下文构成」不用等下一次请求重新组装
+        var reloaded = new ChatMemory(settings, _root);
+        Assert.NotNull(reloaded.ContextParts);
+        var restored = reloaded.ContextParts!;
+        Assert.Equal(2, restored.Count);
+        Assert.Equal(ContextPartKinds.System, restored[0].Kind);
+        Assert.Equal(900, restored[0].Tokens);
+        Assert.Equal("AGENTS.md", Assert.Single(restored[0].Items).Name);
+        Assert.Equal("工作区", restored[0].Items[0].Tag);
+        Assert.Equal(3, restored[1].Items[0].Count);
+
+        // 没有实测值时分项同样不成立，与估算基线一起清掉
+        reloaded.SaveContextUsage(null, 1000);
+        Assert.Null(new ChatMemory(settings, _root).ContextParts);
+    }
+
+    [Fact]
     public void SummaryCoverageSurvivesRollbackOnlyWhenPrefixRemains()
     {
         var settings = new SouffleSettings { ChatMemoryEnabled = true };

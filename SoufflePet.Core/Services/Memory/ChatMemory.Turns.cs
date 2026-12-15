@@ -308,13 +308,14 @@ public sealed partial class ChatMemory
         SessionStateFile.Update(_root, state => state.WindowTurns = turns);
     }
 
-    /// <summary>从会话目录的 state.json 恢复窗口轮数、上下文水位与摘要覆盖范围。</summary>
+    /// <summary>从会话目录的 state.json 恢复窗口轮数、上下文水位、分项与摘要覆盖范围。</summary>
     private void LoadState()
     {
         var state = SessionStateFile.Read(_root);
         _windowTurns = state.WindowTurns ?? 0;
         _contextInputTokens = state.ContextInputTokens;
         _contextEstimateAtCount = state.ContextEstimateAtCount;
+        _contextParts = state.ContextParts;
         _summaryCoveredTurns = state.SummaryCoveredTurns;
     }
 
@@ -412,6 +413,7 @@ public sealed partial class ChatMemory
             _windowTurns = windowTurns;
             _contextInputTokens = contextInputTokens;
             _contextEstimateAtCount = null;
+            _contextParts = null;
         }
 
         SessionStateFile.Update(_root, state =>
@@ -419,6 +421,7 @@ public sealed partial class ChatMemory
             state.WindowTurns = windowTurns > 0 ? windowTurns : null;
             state.ContextInputTokens = contextInputTokens;
             state.ContextEstimateAtCount = null;
+            state.ContextParts = null;
         });
     }
 
@@ -436,27 +439,36 @@ public sealed partial class ChatMemory
     }
 
     /// <summary>
-    /// 记录上下文水位：服务端实测值与「产生它时那一版请求的估算总量」一起写。
-    /// 两者都在同一份 <c>state.json</c> 里，一次读改写完成（每轮响应都会调用，避免翻倍写盘）；
+    /// 记录上下文水位：服务端实测值、产生它时那一版请求的估算总量与同源分项一起写。
+    /// 三者都在同一份 <c>state.json</c> 里，一次读改写完成（每轮响应都会调用，避免翻倍写盘）；
     /// 两个值都为 null 表示清空，与已有值完全相同时不重复写盘。
     /// </summary>
-    public void SaveContextUsage(int? tokens, int? estimateAtCount)
+    /// <param name="parts">
+    /// 与实测值对齐后的分项；为 null 或空表示没有可展示的构成（重启后「上下文构成」不显示）。
+    /// 分项只在有实测值时才成立，没有实测值时会连同估算基线一起被丢弃。
+    /// </param>
+    public void SaveContextUsage(int? tokens, int? estimateAtCount, IReadOnlyList<PromptPart>? parts = null)
     {
         var input = tokens is > 0 ? tokens : null;
         // 估算基线只在有实测值时才成立：没有实测值时它没有对应关系，必须一起清掉
         var estimate = input is not null && estimateAtCount is > 0 ? estimateAtCount : null;
+        // 分项同理：它对齐的是这个实测值，没有实测值时展示不了，也不入库
+        var savedParts = input is not null && parts is { Count: > 0 } ? parts : null;
 
         lock (_gate)
         {
-            if (_contextInputTokens == input && _contextEstimateAtCount == estimate) return;
+            if (_contextInputTokens == input && _contextEstimateAtCount == estimate
+                && PartsEqual(_contextParts, savedParts)) return;
             _contextInputTokens = input;
             _contextEstimateAtCount = estimate;
+            _contextParts = savedParts;
         }
 
         SessionStateFile.Update(_root, state =>
         {
             state.ContextInputTokens = input;
             state.ContextEstimateAtCount = estimate;
+            state.ContextParts = savedParts is null ? null : [.. savedParts];
         });
     }
 
@@ -470,6 +482,35 @@ public sealed partial class ChatMemory
         {
             lock (_gate) return _contextEstimateAtCount;
         }
+    }
+
+    /// <summary>
+    /// 与已落盘实测值同源的上下文分项（会话目录的 <c>state.json</c>）：
+    /// 重启后据此恢复「上下文构成」明细，不必等下一次请求重新组装。
+    /// </summary>
+    public IReadOnlyList<PromptPart>? ContextParts
+    {
+        get
+        {
+            lock (_gate) return _contextParts;
+        }
+    }
+
+    /// <summary>分项是否完全相同：落盘前据此避免每轮重复改写 state.json。</summary>
+    private static bool PartsEqual(IReadOnlyList<PromptPart>? left, IReadOnlyList<PromptPart>? right)
+    {
+        if (ReferenceEquals(left, right)) return true;
+        if (left is null || right is null || left.Count != right.Count) return false;
+
+        for (var i = 0; i < left.Count; i++)
+        {
+            if (left[i] is not { } a || right[i] is not { } b) return false;
+            if (a.Kind != b.Kind || a.Tokens != b.Tokens || a.Items.Count != b.Items.Count) return false;
+            for (var j = 0; j < a.Items.Count; j++)
+                if (a.Items[j] != b.Items[j]) return false;
+        }
+
+        return true;
     }
 
 }

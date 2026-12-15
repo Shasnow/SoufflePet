@@ -262,6 +262,7 @@ public sealed partial class ChatSession
 
         var counted = (int)Math.Min(usage.LastInputTokens, int.MaxValue);
         int estimate;
+        IReadOnlyList<PromptPart>? parts;
         ChatContextUsageState? state;
         lock (_gate)
         {
@@ -271,11 +272,13 @@ public sealed partial class ChatSession
             _contextPartsCounted = estimate > 0
                 ? ContextMeter.Calibrate(_contextPartsEstimate, estimate, counted)
                 : null;
+            parts = _contextPartsCounted;
             state = ContextUsageLocked();
         }
 
-        // 实测值与估算基线合并成一次读改写：用量事件每轮都会到达，分开写会让落盘次数翻倍
-        _memory.SaveContextUsage(counted, estimate > 0 ? estimate : null);
+        // 实测值、估算基线与同源分项合并成一次读改写：用量事件每轮都会到达，分开写会让落盘次数翻倍。
+        // 分项一并落盘，重启后「上下文构成」不必等下一次请求重新组装才有内容。
+        _memory.SaveContextUsage(counted, estimate > 0 ? estimate : null, parts);
 
         if (state is not null) Emit(new ChatOpContextUsage(state));
     }
