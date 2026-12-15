@@ -204,12 +204,12 @@ public sealed partial class ChatSession
             using var checkpointScope = ToolInvocationContext.EnterCheckpoint(
                 new TurnCheckpoint(_memory.SessionDirectory, turnTime,
                     _memory.WindowTurns, _memory.ContextInputTokens));
-            // 上下文水位：以上一次响应返回的实际输入量判断，达到窗口 90% 时先把较早历史压成摘要。
-            // 请求前不做本地估算：界面与压缩触发都只使用服务端报告的真实用量。
-            int? usedTokens;
-            lock (_gate) usedTokens = _contextTokensFromUsage;
-            if (usedTokens is { } tokens
-                && ContextCompaction.ShouldCompress(tokens, ResolveContextWindow(model)))
+            // 上下文水位：实测值优先；还没有实测（新会话 / 刚压缩）时用上一次组装请求的估算，
+            // 此时触发线会收紧，避免估算虚高导致误压。
+            ChatContextUsageState? contextUsage;
+            lock (_gate) contextUsage = ContextUsageLocked();
+            if (contextUsage is { Tokens: { } usedTokens }
+                && ContextCompaction.ShouldCompress(usedTokens, contextUsage.WindowTokens, contextUsage.Counted))
             {
                 var outcome = await CompactCoreAsync(model, announceResult: true, token).ConfigureAwait(false);
                 // 压缩失败时退回按轮数丢弃：否则这次请求仍按超窗的全量历史发出，只会换来上游的

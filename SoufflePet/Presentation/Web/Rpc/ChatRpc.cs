@@ -730,7 +730,19 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
                 .ToList());
 
     private static ChatContextUsageDto? MapContextUsage(ChatContextUsageState? usage) =>
-        usage is null ? null : new ChatContextUsageDto(usage.InputTokens, usage.WindowTokens, usage.TriggerTokens);
+        usage is null
+            ? null
+            : new ChatContextUsageDto(
+                usage.InputTokens,
+                usage.WindowTokens,
+                usage.TriggerTokens,
+                usage.Tokens,
+                usage.Counted,
+                usage.Parts?.Select(part => new ChatContextPartDto(
+                    part.Kind,
+                    part.Tokens,
+                    [.. part.Items.Select(item =>
+                        new ChatContextPartItemDto(item.Name, item.Tag, item.Tokens, item.Count))])).ToList());
 
     private static WorkspaceDto? MapWorkspace(ChatWorkspaceState? workspace) =>
         workspace is null ? null : new WorkspaceDto(workspace.Path, workspace.Name);

@@ -18,6 +18,12 @@ public static class ContextCompaction
     /// <summary>为模型输出预留的 token：避免请求本身把窗口顶满、拿不到回复。</summary>
     public const int ReservedOutputTokens = 4096;
 
+    /// <summary>
+    /// 水位来自本地估算时触发线的收紧系数：估算与真实分词器的偏差可能很大，
+    /// 压缩是破坏性操作，宁可晚一点压，也不要因估算虚高而误压。
+    /// </summary>
+    public const double EstimateTriggerRatio = 0.9;
+
     /// <summary>压缩后保留原文的预算：约占窗口的 10%，其余留给摘要、系统提示词与本轮回复。</summary>
     public const double OriginalKeepRatio = 0.1;
 
@@ -168,16 +174,29 @@ public static class ContextCompaction
         + "</system_reminder>";
 
     /// <summary>触发自动压缩的 token 数：窗口的 90% 再减去为输出预留的部分。</summary>
-    public static int TriggerTokens(int windowTokens) =>
-        windowTokens <= 0
-            ? 0
-            : Math.Max(0, (int)Math.Ceiling(windowTokens * TriggerRatio) - ReservedOutputTokens);
+    public static int TriggerTokens(int windowTokens) => TriggerTokens(windowTokens, counted: true);
+
+    /// <summary>
+    /// 触发压缩的 token 数。<paramref name="counted" /> 为 false 表示水位来自本地估算，
+    /// 触发线再按 <see cref="EstimateTriggerRatio" /> 收紧。
+    /// </summary>
+    public static int TriggerTokens(int windowTokens, bool counted)
+    {
+        if (windowTokens <= 0) return 0;
+
+        var trigger = Math.Max(0, (int)Math.Ceiling(windowTokens * TriggerRatio) - ReservedOutputTokens);
+        return counted ? trigger : (int)(trigger * EstimateTriggerRatio);
+    }
 
     /// <summary>占用是否已达到触发线（窗口未知时永不触发）。</summary>
-    public static bool ShouldCompress(int usedTokens, int windowTokens)
+    public static bool ShouldCompress(int usedTokens, int windowTokens) =>
+        ShouldCompress(usedTokens, windowTokens, counted: true);
+
+    /// <summary>占用是否已达到触发线；<paramref name="counted" /> 决定用哪条触发线。</summary>
+    public static bool ShouldCompress(int usedTokens, int windowTokens, bool counted)
     {
         if (windowTokens <= 0) return false;
-        return usedTokens >= TriggerTokens(windowTokens);
+        return usedTokens >= TriggerTokens(windowTokens, counted);
     }
 
     /// <summary>把摘要正文包成 <c>&lt;conversation_summary&gt;</c> 块。</summary>

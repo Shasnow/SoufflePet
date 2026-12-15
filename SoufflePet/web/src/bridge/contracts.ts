@@ -157,13 +157,35 @@ export interface ChatHistoryPageDto {
   hasMore: boolean
 }
 
-/** 上下文占用：一次请求发送的 token 数（服务端报告的实际输入量）与所用量模型的窗口大小。 */
+/** 上下文占用：一次请求发送的 token 数（服务端实测，或还没实测时的本地估算）与所用量模型的窗口大小。 */
 export interface ContextUsageDto {
-  /** 服务端最近一次响应报告的实际输入 token；还没有请求结果（新会话 / 刚重启 / 刚压缩）时为 null 或省略。 */
+  /** 服务端最近一次响应报告的实际输入 token；还没有实测值（新会话 / 刚启动 / 刚压缩）时为 null 或省略。 */
   inputTokens?: number | null
   windowTokens: number
-  /** 触发自动压缩的 token 数（窗口 90% 减去为输出预留的部分）；界面按它变色，与后端同一口径。 */
+  /** 触发自动压缩的 token 数；界面按它变色，与后端同一口径。 */
   triggerTokens: number
+  /** 界面显示口径：与当前这版请求对得上时就是实测值，否则是估算或锚定值；省略时回退到 inputTokens。 */
+  tokens?: number | null
+  /** 显示值是否来自服务端实测；false 或省略时界面给数字加 ≈。 */
+  counted?: boolean
+  /** 来源明细；刚启动、分项还没重建时省略。 */
+  parts?: ContextPartDto[] | null
+}
+
+/** 上下文分项：某个来源占了多少 token，以及占用最多的几条明细。 */
+export interface ContextPartDto {
+  /** system / tools / skills / memory / chat / files / results / upstream */
+  kind: string
+  tokens: number
+  items: ContextPartItemDto[]
+}
+
+/** 分项的一条明细（工具名、文件名、对话轮等）；count 是这一条合并的同类项数。 */
+export interface ContextPartItemDto {
+  name: string
+  tag?: string | null
+  tokens: number
+  count?: number
 }
 
 export interface SessionSummaryDto {

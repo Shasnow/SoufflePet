@@ -48,7 +48,7 @@
 | --- | --- | --- |
 | `Abstractions/` | `SoufflePet.Core.Abstractions` | 宿主能力抽象：`IPetController`、`IUiDispatcher` |
 | `Models/` | `SoufflePet.Core.Models` | 纯数据模型：设置、LLM 配置、会话记录、附件、MCP 配置、定时任务 |
-| `Chat/` | `SoufflePet.Core.Chat` | 会话状态机、会话管理器、索引/存储、触发路由、上下文压缩、命令解析、diff |
+| `Chat/` | `SoufflePet.Core.Chat` | 会话状态机、会话管理器、索引/存储、触发路由、上下文压缩与水位计量、命令解析、diff |
 | `Services/Llm/` | `SoufflePet.Core.Services.Llm` | 流式对话、系统提示词、工具循环、模型目录、token 估算、Web 搜索 |
 | `Services/Tools/` | `SoufflePet.Core.Services.Tools` | 主程序内置工具（文件、命令、搜索、会话、调度、统计、表情等） |
 | `Services/Subagents/` | `SoufflePet.Core.Services.Subagents` | 子代理创建与等待 |
@@ -112,6 +112,10 @@
 ### 3.1.1 会话回滚
 
 每一轮开始都会在会话目录 `checkpoints/` 生成一个统一检查点，记录该轮用户消息的精确时间与当时的窗口轮数、上下文水位，编辑工具改动文件前再把旧字节懒记进去。用户消息气泡的「回滚到此处」或 `/rollback`（别名 `rewind` / `checkpoint`）→ `ChatSession.RollbackToCheckpointAsync`：按检查点还原文件、按用户消息时间精确截断对话，并把窗口轮数/水位恢复成检查点时的值（界面水位与提示词前缀都回到该轮开始前）；摘要只在目标轮落入其覆盖范围时才清空，回滚到摘要之后的目标会保留摘要；重建后的整段状态通过 `session:reset` 一次性下发。回滚无法撤销，检查点也不再作为模型工具暴露。
+
+### 3.1.2 上下文水位与分项
+
+`LlmChatService` 每次组装请求时把系统块（人设 / 记忆 / 技能 / 工作区说明文件）、工具定义与历史一起交给 `PromptComposition`，按来源拆成 `system / tools / skills / memory / chat / files / results` 的分项估算，并通过 `IChatSession.OnPromptComposed` 回给会话。会话先用这份估算显示水位（界面加 `≈`）；服务端返回 `usage.input_tokens` 后，`ContextMeter` 把分项等比缩放到实测值，实测远大于估算时把差额单列 `upstream`。请求在途、新实测值还没回来时，水位用「上次实测 + 估算增量」锚定（`_contextEstimateAtCount` 与实测值一起落盘在 `state.json`）。自动压缩优先用实测值判断；只有估算可用时触发线收紧到九成，避免估算虚高误压。
 
 ### 3.2 平台消息
 

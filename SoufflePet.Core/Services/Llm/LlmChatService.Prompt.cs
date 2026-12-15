@@ -59,27 +59,43 @@ public sealed partial class LlmChatService
     }
 
     /// <summary>
-    /// 把工作目录下 AGENTS.md 与 SOUFFLE.md 的完整内容包成系统提示块追加到 builder；不缓存，每次对话重新读盘，
-    /// 文件不存在、内容为空或读取失败时跳过（失败只记日志，不影响本次对话）。
+    /// 工作区块：路径说明一块，工作区里的每个说明文件各一块。
+    /// 分块只为在组装点留下来源（AGENTS.md / SOUFFLE.md），按顺序拼接后与原先的单串逐字节一致。
     /// </summary>
-    internal static void BuildWorkspaceBlock(StringBuilder builder)
+    internal static IReadOnlyList<PromptBlock> BuildWorkspaceBlocks()
     {
         // 按当前会话的逻辑工作目录读取，不依赖进程 cwd：进程 cwd 可能已被另一个会话占用
         var current = WorkspaceContext.Current;
-        builder.AppendLine();
-        builder.AppendLine("## 工作区");
-        builder.AppendLine();
-        builder.AppendLine($"当前工作区：'{current}'");
+        var header = new StringBuilder();
+        header.AppendLine();
+        header.AppendLine("## 工作区");
+        header.AppendLine();
+        header.AppendLine($"当前工作区：'{current}'");
 
-        AppendWorkspaceFile(builder, current, AgentsFileName,
+        var blocks = new List<PromptBlock>(3)
+        {
+            new(ContextPartKinds.System, "工作区", header.ToString()),
+        };
+
+        AppendFileBlock(blocks, current, AgentsFileName,
             $"以下是工作区内 {AgentsFileName} 的内容，是本项目的约定与补充说明：");
-        AppendWorkspaceFile(builder, current, SouffleFileName,
+        AppendFileBlock(blocks, current, SouffleFileName,
             $"以下是工作区内 {SouffleFileName} 的内容，是本项目的长期记忆与补充上下文：");
+        return blocks;
     }
 
-    /// <summary>读取工作区内的单个说明文件并追加；不存在、为空或读取失败时不输出任何内容。</summary>
-    private static void AppendWorkspaceFile(
-        StringBuilder builder, string workspace, string fileName, string description)
+    /// <summary>工作区块的单串形式：各段按原顺序原样拼接。</summary>
+    internal static void BuildWorkspaceBlock(StringBuilder builder)
+    {
+        foreach (var block in BuildWorkspaceBlocks()) builder.Append(block.Text);
+    }
+
+    /// <summary>
+    /// 读取工作区内的单个说明文件并追加成一块；不缓存，每次对话重新读盘，
+    /// 文件不存在、内容为空或读取失败时跳过（失败只记日志，不影响本次对话）。
+    /// </summary>
+    private static void AppendFileBlock(
+        List<PromptBlock> blocks, string workspace, string fileName, string description)
     {
         var path = Path.Combine(workspace, fileName);
         try
@@ -89,10 +105,12 @@ public sealed partial class LlmChatService
             var content = File.ReadAllText(path);
             if (content.Trim().Length == 0) return;
 
+            var builder = new StringBuilder();
             builder.AppendLine();
             builder.AppendLine(description);
             builder.AppendLine();
             builder.AppendLine(content.TrimEnd());
+            blocks.Add(new PromptBlock(ContextPartKinds.Memory, fileName, builder.ToString()));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
             or NotSupportedException or ArgumentException)

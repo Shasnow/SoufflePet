@@ -69,6 +69,7 @@ public sealed partial class ChatMemory
     private string? _summary;
     private int? _summaryCoveredTurns;
     private int? _contextInputTokens;
+    private int? _contextEstimateAtCount;
 
     /// <summary>
     /// 用户级数据根目录：默认 <c>%USERPROFILE%\.souffle</c>。

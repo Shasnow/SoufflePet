@@ -1692,10 +1692,13 @@ public sealed class ChatSessionTests : IAsyncLifetime
             Assert.Equal(6, reopened.Snapshot.Messages.Count(message => message.Kind == ChatMessageKinds.User));
             Assert.Contains(reopened.Snapshot.Messages, message => message.Text == "问题1");
             // 水位改为按重建后的历史重新估算：回滚到多轮之前时检查点记的 42 与现有历史对不上，
-            // 界面与压缩判断都改用估算值，否则下一轮会带着超窗历史直接请求
+            // 界面与压缩判断都改用估算值，否则下一轮会带着超窗历史直接请求。
+            // 估算值不能冒充服务端实测：InputTokens 为空、Counted 为 false，界面会给数字加 ≈
             var usage = reopened.Snapshot.ContextUsage;
             Assert.NotNull(usage);
-            Assert.True(usage!.InputTokens > 42, $"水位应按 6 轮历史估算，实际 {usage.InputTokens}");
+            Assert.Null(usage!.InputTokens);
+            Assert.False(usage.Counted);
+            Assert.True(usage.Tokens > 42, $"水位应按 6 轮历史估算，实际 {usage.Tokens}");
             Assert.False(File.Exists(Path.Combine(directory, "summary.md")));
         }
         finally
@@ -1735,11 +1738,14 @@ public sealed class ChatSessionTests : IAsyncLifetime
         var result = await session.RollbackToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
         Assert.True(result.Success);
 
-        // 水位按重建后的历史重新估算，而不是停在最后一轮响应回报的 100
+        // 水位按重建后的历史重新估算，而不是停在最后一轮响应回报的 100；
+        // 这是本地估算，不能标成服务端实测（InputTokens 为空、Counted 为 false）
         var usage = session.Snapshot.ContextUsage;
         Assert.NotNull(usage);
-        Assert.True((usage!.InputTokens ?? 0) >= usage.TriggerTokens,
-            $"回滚后水位 {usage.InputTokens} 应不低于触发线 {usage.TriggerTokens}");
+        Assert.Null(usage!.InputTokens);
+        Assert.False(usage.Counted);
+        Assert.True((usage.Tokens ?? 0) >= usage.TriggerTokens,
+            $"回滚后水位 {usage.Tokens} 应不低于触发线 {usage.TriggerTokens}");
 
         // 下一轮开始前就压缩：请求历史变成「摘要 + 保留原文」，不再是 3 轮全量原文
         requested.Clear();
@@ -1754,7 +1760,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
     public async Task RollbackKeepsMeasuredUsageAsLowerBound()
     {
         // 估算只覆盖请求历史，不含系统提示词与工具定义；检查点记录的服务端实测值包含它们。
-        // 单轮回滚时历史几乎没变，实测更准，因此水位取「估算值」与「实测值」的较大者。
+        // 实测不低于本地估算时用实测（单轮回滚就是这种情况），水位仍是实测口径。
         _settings.DefaultContextWindowTokens = 64 * 1024;
 
         var llm = new FakeLlm((_, _, _) => Streams(new LlmTextDelta("回复")));
@@ -1774,6 +1780,38 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
         // 只剩一条用户提问，估算值很小；水位必须落在实测值上，而不是被估算值拉低
         Assert.Equal(60_000, session.Snapshot.ContextUsage?.InputTokens);
+    }
+
+    [Fact]
+    public async Task CompactionPushesUnknownUsageInsteadOfStaleValue()
+    {
+        // 手动压缩后水位变成未知：必须推送一次空值，否则界面会一直停在压缩前的高水位
+        _settings.DefaultContextWindowTokens = 64 * 1024;
+        var llm = new FakeLlm((_, _, _) => Streams(new LlmTextDelta("回复")), summary: "要点摘要");
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+
+        await session.SendAsync(new string('a', 160_000), null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await session.SendAsync("问题2", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        // 先让水位有一个值，压缩后它必须被清空并推送出去
+        ((IChatSession)session).OnPromptComposed(
+            [new PromptPart(ContextPartKinds.Chat, 40_000, [new PromptPartItem("对话历史", null, 40_000)])], 40_000);
+        Assert.NotNull(session.Snapshot.ContextUsage);
+
+        var published = new List<ChatContextUsageState?>();
+        session.OpsProduced += batch =>
+        {
+            foreach (var op in batch.Ops)
+                if (op is ChatOpContextUsage usage) published.Add(usage.ContextUsage);
+        };
+
+        await session.CompactAsync();
+
+        Assert.Contains(published, state => state is null);
+        Assert.Null(session.Snapshot.ContextUsage);
     }
 
     [Fact]

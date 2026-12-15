@@ -104,8 +104,14 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
     private CancellationTokenSource? _compactCts;
     private bool _disposed;
     private ChatUsageState? _usage;
-    /// <summary>服务端最近一次返回的实际输入 token（最后一段请求）；null 表示还没有可用数据。</summary>
+    /// <summary>服务端最近一次返回的实际输入 token（最后一段请求）；null 表示还没有可用数据或已被清空。</summary>
     private int? _contextTokensFromUsage;
+    /// <summary>产生上面那个实测值时，同一版请求的估算总量：与当前估算相等，说明实测值对应的就是现在这一版请求。</summary>
+    private int? _contextEstimateAtCount;
+    /// <summary>最近一次组装请求的估算分项（内存，不落盘）：请求在途时界面用它显示「≈ 估算」。</summary>
+    private IReadOnlyList<PromptPart> _contextPartsEstimate = [];
+    /// <summary>与实测值对齐后的分项（按实测值等比缩放）；实测值被清空后同时失效。</summary>
+    private IReadOnlyList<PromptPart>? _contextPartsCounted;
     private ChatAskState? _ask;
     private UserQuestionRequest? _askRequest;
     private ToolApprovalRequest? _approvalRequest;
@@ -157,8 +163,10 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
         TrimMessages();
 
         // 恢复上次记录的上下文占用，重启后底部水位条不会退回 —；
-        // 压缩 / 按轮数丢弃时已经清过落盘缓存，这里直接读回可用值
+        // 压缩 / 按轮数丢弃时已经清过落盘缓存，这里直接读回可用值。
+        // 估算基线一并恢复：重启后分项还没重建，但实测值仍是权威总量。
         _contextTokensFromUsage = _memory.ContextInputTokens;
+        _contextEstimateAtCount = _memory.ContextEstimateAtCount;
     }
 
     public string Id { get; }
