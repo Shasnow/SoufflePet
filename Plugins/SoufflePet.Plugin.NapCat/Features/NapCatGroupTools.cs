@@ -10,7 +10,7 @@ using SoufflePet.Plugins.NapCat.Configuration;
 
 namespace SoufflePet.Plugins.NapCat.Features;
 
-/// <summary>把群管理能力注册成宿主可调用的 AI 工具；未配置可管理群时不暴露任何工具。</summary>
+/// <summary>把群能力注册成宿主可调用的 AI 工具：成员列表始终可用，管理类工具仅在配置了可管理群时提供。</summary>
 internal sealed class NapCatGroupTools
 {
     private readonly NapCatGroupAdmin _admin;
@@ -22,9 +22,15 @@ internal sealed class NapCatGroupTools
         _config = config;
     }
 
-    /// <summary>向宿主的工具集合注册群管理工具。</summary>
+    /// <summary>向宿主的工具集合注册群工具。</summary>
     public void Register(ICollection<AIFunction> tools)
     {
+        // 成员列表是只读查询，不需要管理权限，任何群都可以查，用于确认要操作的对象
+        tools.Add(AIFunctionFactory.Create(
+            MemberListAsync,
+            "qq_group_member_list",
+            "读取指定 QQ 群的成员列表，用于确认要操作的对象。"));
+
         if (!_config.HasManagedGroups) return;
 
         tools.Add(AIFunctionFactory.Create(
@@ -46,11 +52,6 @@ internal sealed class NapCatGroupTools
             SetCardAsync,
             "qq_group_set_card",
             "修改指定 QQ 群中某个成员的群名片。"));
-
-        tools.Add(AIFunctionFactory.Create(
-            MemberListAsync,
-            "qq_group_member_list",
-            "读取指定 QQ 群的成员列表，用于确认要操作的对象。"));
     }
 
     private Task<string> BanMemberAsync(

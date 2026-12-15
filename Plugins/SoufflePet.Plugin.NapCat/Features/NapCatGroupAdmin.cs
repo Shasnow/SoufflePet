@@ -16,7 +16,7 @@ using SoufflePet.Plugins.NapCat.Contracts;
 
 namespace SoufflePet.Plugins.NapCat.Features;
 
-/// <summary>把群管理工具调用翻译成 OneBot action，并统一做可管理群校验。</summary>
+/// <summary>把群管理工具调用翻译成 OneBot action；除成员列表外，管理操作统一做可管理群校验。</summary>
 internal sealed class NapCatGroupAdmin
 {
     /// <summary>单次禁言时长上限：30 天。</summary>
@@ -146,14 +146,17 @@ internal sealed class NapCatGroupAdmin
             : $"已把群 {groupId} 中成员 {userId} 的群名片改为「{value}」。";
     }
 
-    /// <summary>读取群成员列表，供模型确认要操作的对象；成员较多时按 offset 翻页。</summary>
+    /// <summary>
+    /// 读取群成员列表，供模型确认要操作的对象；成员较多时按 offset 翻页。
+    /// 只读查询不要求该群在可管理列表中，只需要一个有效的群号。
+    /// </summary>
     public async Task<string> GetMemberListAsync(
         long groupId,
         int count,
         int offset,
         CancellationToken cancellationToken)
     {
-        EnsureGroup(groupId);
+        EnsureGroupId(groupId);
 
         var response = await SendActionAsync(
                 "get_group_member_list",
@@ -213,11 +216,17 @@ internal sealed class NapCatGroupAdmin
         return await _connection.SendActionAsync(action, parameters, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>校验群号在允许管理的范围内；留空表示不限制。</summary>
-    private void EnsureGroup(long groupId)
+    /// <summary>校验群号；只做参数校验，不检查是否在可管理范围内。</summary>
+    private static void EnsureGroupId(long groupId)
     {
         if (groupId <= 0)
             throw new ArgumentException("群号必须大于 0。", nameof(groupId));
+    }
+
+    /// <summary>校验群号在允许管理的范围内。</summary>
+    private void EnsureGroup(long groupId)
+    {
+        EnsureGroupId(groupId);
 
         if (!_config.CanManage(groupId))
             throw new InvalidOperationException($"群 {groupId} 不在允许管理的群列表中，操作已拒绝。");
