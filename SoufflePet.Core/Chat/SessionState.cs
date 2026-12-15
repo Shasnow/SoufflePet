@@ -9,7 +9,7 @@ using Serilog;
 namespace SoufflePet.Core.Chat;
 
 /// <summary>
-/// 会话目录下 <c>state.json</c> 的落盘结构：父会话、历史窗口轮数、上次响应报告的实际输入 token。
+/// 会话目录下 <c>state.json</c> 的落盘结构：父会话、历史窗口轮数、当前上下文占用。
 /// 字段只增不改，缺失字段按默认值处理。
 /// </summary>
 public sealed class SessionState
@@ -20,7 +20,7 @@ public sealed class SessionState
     /// <summary>上次对话保存的窗口轮数；0 / null 表示没有记录。</summary>
     public int? WindowTurns { get; set; }
 
-    /// <summary>上次响应报告的实际输入 token；null 表示没有可用数据。</summary>
+    /// <summary>当前上下文占用的 token 数（服务端实测，或回滚后按历史估算并已取实测为下限）；null 表示没有可用数据。</summary>
     public int? ContextInputTokens { get; set; }
 
     /// <summary>

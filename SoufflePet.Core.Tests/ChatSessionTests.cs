@@ -1691,13 +1691,89 @@ public sealed class ChatSessionTests : IAsyncLifetime
             // 摘要覆盖 8 轮 > 剩余 6 轮，摘要被清除；此时必须加载全部剩余 6 轮，而不是检查点的窄窗口 2 轮
             Assert.Equal(6, reopened.Snapshot.Messages.Count(message => message.Kind == ChatMessageKinds.User));
             Assert.Contains(reopened.Snapshot.Messages, message => message.Text == "问题1");
-            Assert.Equal(42, reopened.Snapshot.ContextUsage?.InputTokens);
+            // 水位改为按重建后的历史重新估算：回滚到多轮之前时检查点记的 42 与现有历史对不上，
+            // 界面与压缩判断都改用估算值，否则下一轮会带着超窗历史直接请求
+            var usage = reopened.Snapshot.ContextUsage;
+            Assert.NotNull(usage);
+            Assert.True(usage!.InputTokens > 42, $"水位应按 6 轮历史估算，实际 {usage.InputTokens}");
             Assert.False(File.Exists(Path.Combine(directory, "summary.md")));
         }
         finally
         {
             await reopenedManager.DisposeAsync();
         }
+    }
+
+    [Fact]
+    public async Task RollbackReestimatesContextUsageSoNextTurnCompacts()
+    {
+        // 修复目标：回滚多个轮次后，水位不能沿用检查点里的旧值，否则下一轮直接带着超窗历史请求，
+        // 要等这一轮响应回来后才压缩。做法：重建历史后按历史体量估算水位，下一轮开始前就会压缩。
+        _settings.DefaultContextWindowTokens = 64 * 1024; // 触发线约 48.3K、保留预算约 6.5K
+
+        var requested = new List<int>();
+        var llm = new FakeLlm((_, history, _) =>
+        {
+            requested.Add(history.Count);
+            // 每轮都只回报 100：水位始终低于触发线，前四轮都不会自动压缩
+            return Streams(new LlmTextDelta("回复"), new LlmUsageEvent(100, 10, 0, LastInputTokens: 100));
+        });
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+
+        var turnTimes = new List<DateTimeOffset>();
+        for (var i = 1; i <= 4; i++)
+        {
+            await session.SendAsync(new string('a', 100_000), null, CancellationToken.None);
+            await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            turnTimes.Add(session.Snapshot.Messages
+                .Last(message => message.Kind == ChatMessageKinds.User).Time);
+        }
+
+        // 回滚到第 4 轮之前：剩下 3 轮原文（约 75K token），远超触发线
+        var checkpoint = new TurnCheckpoint(session.SessionDirectory, turnTimes[3]);
+        var result = await session.RollbackToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
+        Assert.True(result.Success);
+
+        // 水位按重建后的历史重新估算，而不是停在最后一轮响应回报的 100
+        var usage = session.Snapshot.ContextUsage;
+        Assert.NotNull(usage);
+        Assert.True((usage!.InputTokens ?? 0) >= usage.TriggerTokens,
+            $"回滚后水位 {usage.InputTokens} 应不低于触发线 {usage.TriggerTokens}");
+
+        // 下一轮开始前就压缩：请求历史变成「摘要 + 保留原文」，不再是 3 轮全量原文
+        requested.Clear();
+        await session.SendAsync("新一轮", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(requested[0] < 6, $"下一轮请求的历史应已被压缩，实际 {requested[0]} 条");
+        Assert.Contains(session.Snapshot.Messages, message => message.Text.Contains("已压缩上下文"));
+    }
+
+    [Fact]
+    public async Task RollbackKeepsMeasuredUsageAsLowerBound()
+    {
+        // 估算只覆盖请求历史，不含系统提示词与工具定义；检查点记录的服务端实测值包含它们。
+        // 单轮回滚时历史几乎没变，实测更准，因此水位取「估算值」与「实测值」的较大者。
+        _settings.DefaultContextWindowTokens = 64 * 1024;
+
+        var llm = new FakeLlm((_, _, _) => Streams(new LlmTextDelta("回复")));
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+
+        await session.SendAsync("第一轮", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        var turnTime = session.Snapshot.Messages
+            .Last(message => message.Kind == ChatMessageKinds.User).Time;
+
+        // 检查点记录一个远超历史体量的实测占用（系统提示词与工具定义占了大头）
+        var checkpoint = new TurnCheckpoint(session.SessionDirectory, turnTime,
+            contextInputTokens: 60_000);
+        var result = await session.RollbackToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
+        Assert.True(result.Success);
+
+        // 只剩一条用户提问，估算值很小；水位必须落在实测值上，而不是被估算值拉低
+        Assert.Equal(60_000, session.Snapshot.ContextUsage?.InputTokens);
     }
 
     [Fact]

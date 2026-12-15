@@ -196,12 +196,17 @@ public sealed partial class ChatSession
     /// <summary>
     /// 回滚后用落盘记录重建界面消息与请求历史，返回被移除的可见消息数。
     /// 草稿替换为用户提问原文；windowTurns 是当前摘要仍然有效时未被覆盖的尾部轮数
-    /// （0 表示没有摘要、按剩余轮次全量加载），上下文水位恢复为检查点记录的值。
+    /// （0 表示没有摘要、按剩余轮次全量加载）。
+    /// 上下文水位按重建后的历史重新估算，不再直接沿用检查点记录的值——那是该轮开始时上一轮响应的
+    /// 输入量，压缩后可能已被清空，沿用 null 会让下一轮完全跳过压缩。
+    /// 但估算只覆盖请求历史，不含系统提示词与工具定义，所以仍取 <paramref name="measuredInputTokens" />
+    /// （服务端实测，含这两部分）作为下限。
     /// </summary>
-    private int RebuildAfterRollback(string draft, int windowTurns, int? contextInputTokens)
+    private int RebuildAfterRollback(string draft, int windowTurns, int? measuredInputTokens)
     {
-        // 先恢复窗口再重建历史：LoadRecentHistory 会按恢复后的轮数取窗口，前缀与检查点一致
-        _memory.RestoreContextWindow(windowTurns, contextInputTokens);
+        // 先恢复窗口再重建历史：LoadRecentHistory 会按恢复后的轮数取窗口，前缀与检查点一致；
+        // 水位传 null 表示未知，重建完再按历史体量重新写入
+        _memory.RestoreContextWindow(windowTurns, null);
 
         int removedMessages;
         lock (_gate)
@@ -212,7 +217,7 @@ public sealed partial class ChatSession
             _usage = null;
             _reply = null;
             _draft = draft;
-            _contextTokensFromUsage = contextInputTokens;
+            _contextTokensFromUsage = null;
 
             LoadRecentHistory();
             TrimMessages();
@@ -221,6 +226,24 @@ public sealed partial class ChatSession
             // 窗口轮数同步到现有历史，重启后的首次请求不会按旧水位裁剪
             _memory.SaveWindowTurns(CountHistoryUserTurns());
         }
+
+        // 带引用的工具结果重建时只是空占位，正文要等发请求前才读盘；先补全再估算，
+        // 否则大段文件内容会被算成 0，水位明显偏低
+        ResolveLazyToolResults();
+
+        int? tokens;
+        lock (_gate)
+        {
+            // 估算漏掉系统提示词与工具定义（不在请求历史里，体积却不小），
+            // 服务端实测值包含它们：历史几乎没变时（单轮回滚）实测更准，取较大者作为水位下限
+            var estimate = TokenEstimator.EstimateMessages(_history);
+            var value = Math.Max(estimate, measuredInputTokens ?? 0);
+            tokens = value > 0 ? value : null;
+            _contextTokensFromUsage = tokens;
+        }
+
+        // 水位同步落盘，重启后恢复的也是这份与现有历史对应的值
+        if (tokens is { } saved) _memory.SaveContextInputTokens(saved);
 
         ChatMessageState[] messages;
         ChatUsageState? usage;

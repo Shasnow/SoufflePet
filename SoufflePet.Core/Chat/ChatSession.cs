@@ -156,7 +156,7 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
         LoadRecentHistory();
         TrimMessages();
 
-        // 恢复上次响应报告的实际输入量，重启后底部水位条不会退回 —；
+        // 恢复上次记录的上下文占用，重启后底部水位条不会退回 —；
         // 压缩 / 按轮数丢弃时已经清过落盘缓存，这里直接读回可用值
         _contextTokensFromUsage = _memory.ContextInputTokens;
     }

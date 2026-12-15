@@ -420,7 +420,9 @@ public sealed partial class ChatMemory
     }
 
     /// <summary>
-    /// 上次响应报告的实际输入 token（会话目录的 <c>state.json</c>）：重启后恢复上下文水位，界面不再显示 <c>—</c>。
+    /// 当前上下文占用的 token 数（会话目录的 <c>state.json</c>）：重启后恢复水位，界面不再显示 <c>—</c>。
+    /// 值有两个来源：响应回报的服务端实测输入量，或历史被重建（回滚）后按历史体量的本地估算，
+    /// 后者已把实测值作为下限，因此可以当作「不低于真实请求量」的近似。
     /// 历史被压缩或按轮数丢弃后它就不再对应现有上下文，由会话负责清除。
     /// </summary>
     public int? ContextInputTokens
@@ -431,7 +433,7 @@ public sealed partial class ChatMemory
         }
     }
 
-    /// <summary>记录上次响应的实际输入 token；与已有值相同时不重复写盘。</summary>
+    /// <summary>记录当前上下文占用（服务端实测或回滚后的估算）；与已有值相同时不重复写盘。</summary>
     public void SaveContextInputTokens(int tokens)
     {
         if (tokens <= 0) return;
