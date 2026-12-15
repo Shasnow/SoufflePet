@@ -12,6 +12,7 @@ import type {
   ChatOp,
   ChatSnapshotDto,
   ConfigFieldDto,
+  ContextPartDto,
   GeneralSettingsPayload,
   Live2DModelDto,
   McpServerDto,
@@ -44,6 +45,39 @@ function iso(minutesAgo = 0): string {
 
 function timeLabel(minutesAgo = 0): string {
   return iso(minutesAgo)
+}
+
+/** mock 宿主的上下文分项：按固定比例拆开，让水位弹层有内容可看（真实分项由宿主组装请求时统计）。 */
+function contextParts(total: number): ContextPartDto[] {
+  const share = (ratio: number) => Math.round(total * ratio)
+  return [
+    {
+      kind: 'system',
+      tokens: share(0.3),
+      items: [
+        { name: '人设', tokens: share(0.2) },
+        { name: '工作区', tokens: share(0.1) },
+      ],
+    },
+    {
+      kind: 'tools',
+      tokens: share(0.24),
+      items: [
+        { name: 'read_file', tokens: share(0.08) },
+        { name: 'pwsh', tokens: share(0.06) },
+      ],
+    },
+    { kind: 'skills', tokens: share(0.1), items: [{ name: '技能清单', tokens: share(0.1) }] },
+    { kind: 'memory', tokens: share(0.06), items: [{ name: 'AGENTS.md', tokens: share(0.06) }] },
+    {
+      kind: 'chat',
+      tokens: share(0.3),
+      items: [
+        { name: 'turn 1', tokens: share(0.2) },
+        { name: 'turn 2', tokens: share(0.1) },
+      ],
+    },
+  ]
 }
 
 const WORKSPACE: WorkspaceDto = { path: 'D:/20114/CSharp/SoufflePet', name: 'SoufflePet' }
@@ -185,7 +219,14 @@ function executeMockCommand(
   if (command.name === 'compact') {
     const windowTokens = chat.contextUsage?.windowTokens ?? 128 * 1024
     const triggerTokens = chat.contextUsage?.triggerTokens ?? Math.ceil(windowTokens * 0.9) - 4096
-    const contextUsage = { inputTokens: 2400, windowTokens, triggerTokens }
+    const contextUsage = {
+      inputTokens: null,
+      windowTokens,
+      triggerTokens,
+      tokens: 2400,
+      counted: false,
+      parts: contextParts(2400),
+    }
     chat.contextUsage = contextUsage
     return {
       ok: true,
@@ -589,6 +630,9 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
         inputTokens: null,
         windowTokens: 128 * 1024,
         triggerTokens: Math.ceil(128 * 1024 * 0.9) - 4096,
+        tokens: 2400,
+        counted: false,
+        parts: contextParts(2400),
       },
     }
   }
@@ -1176,10 +1220,14 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
         current.usage = usage
         // 模拟宿主：每轮结束后推送上下文占用，底部水位条随之增长
         const windowTokens = current.contextUsage?.windowTokens ?? 128 * 1024
+        const usedTokens = 1200 + current.messages.length * 260
         const contextUsage = {
-          inputTokens: 1200 + current.messages.length * 260,
+          inputTokens: usedTokens,
           windowTokens,
           triggerTokens: current.contextUsage?.triggerTokens ?? Math.ceil(windowTokens * 0.9) - 4096,
+          tokens: usedTokens,
+          counted: true,
+          parts: contextParts(usedTokens),
         }
         current.contextUsage = contextUsage
         const summary = getSessionSummary(sessionId)

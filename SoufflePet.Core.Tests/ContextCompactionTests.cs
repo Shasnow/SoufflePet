@@ -110,6 +110,19 @@ public sealed class ContextCompactionTests
     }
 
     [Fact]
+    public void EstimatedWaterline_TightensTheTriggerLine()
+    {
+        // 估算态按九成收紧：3904 → 3513，宁可晚一点压，也不要因估算虚高而误压
+        Assert.Equal(3904, ContextCompaction.TriggerTokens(10000, counted: true));
+        Assert.Equal(3513, ContextCompaction.TriggerTokens(10000, counted: false));
+
+        Assert.False(ContextCompaction.ShouldCompress(3512, 10000, counted: false));
+        Assert.True(ContextCompaction.ShouldCompress(3513, 10000, counted: false));
+        // 实测态的触发线不受影响
+        Assert.False(ContextCompaction.ShouldCompress(3513, 10000, counted: true));
+    }
+
+    [Fact]
     public void WrapSummary_UsesConversationSummaryTag()
     {
         var block = ContextCompaction.WrapSummary("  要点一\n要点二  ");

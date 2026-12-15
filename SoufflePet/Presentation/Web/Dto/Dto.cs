@@ -111,7 +111,24 @@ public sealed record ChatMessageDto(
     ApprovalDetailDto? Approval = null,
     string? RawText = null);
 
-public sealed record ChatContextUsageDto(int? InputTokens, int WindowTokens, int TriggerTokens);
+/// <summary>
+/// 上下文占用：<paramref name="InputTokens" /> 是服务端报告的实际输入 token（没有实测时为 null），
+/// <paramref name="Tokens" /> 是界面显示口径（未实测时为估算），<paramref name="Counted" /> 说明显示值是否来自实测，
+/// <paramref name="Parts" /> 是同一口径下的来源明细。
+/// </summary>
+public sealed record ChatContextUsageDto(
+    int? InputTokens,
+    int WindowTokens,
+    int TriggerTokens,
+    int? Tokens = null,
+    bool Counted = false,
+    IReadOnlyList<ChatContextPartDto>? Parts = null);
+
+/// <summary>上下文分项：某个来源占了多少 token，以及占用最多的几条明细。</summary>
+public sealed record ChatContextPartDto(string Kind, int Tokens, IReadOnlyList<ChatContextPartItemDto> Items);
+
+/// <summary>分项的一条明细（工具名、文件名、对话轮等）；Count 是这一条合并的同类项数。</summary>
+public sealed record ChatContextPartItemDto(string Name, string? Tag, int Tokens, int Count = 1);
 
 public sealed record ChatSnapshotDto(
     string SessionId,

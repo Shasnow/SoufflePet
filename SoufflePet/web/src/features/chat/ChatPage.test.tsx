@@ -63,22 +63,56 @@ describe('ChatPage 上下文水位', () => {
 
   it('显示实际占用与百分比', () => {
     const { container } = open(
-      snapshotWithMeter({ inputTokens: 65536, windowTokens: 131072, triggerTokens: 113869 }),
+      snapshotWithMeter({
+        inputTokens: 65536,
+        windowTokens: 131072,
+        triggerTokens: 113869,
+        tokens: 65536,
+        counted: true,
+      }),
     )
 
     expect(container.querySelector('.context-usage-text')?.textContent).toBe('65.5K / 131.1K · 50%')
     expect(container.querySelector('.context-usage')?.className).not.toContain('text-warning')
   })
 
+  it('没有实测值时显示估算并加 ≈', () => {
+    const { container } = open(
+      snapshotWithMeter({
+        inputTokens: null,
+        windowTokens: 131072,
+        triggerTokens: 113869,
+        tokens: 65536,
+        counted: false,
+        parts: [{ kind: 'system', tokens: 40000, items: [{ name: '人设', tokens: 40000 }] }],
+      }),
+    )
+
+    expect(container.querySelector('.context-usage-text')?.textContent).toBe('≈65.5K / 131.1K · 50%')
+    expect(container.querySelector('.context-usage')?.getAttribute('title')).toContain('估算')
+  })
+
   it('到达宿主给的触发线时变黄，而不是按固定 90%', () => {
     const hot = open(
-      snapshotWithMeter({ inputTokens: 113869, windowTokens: 131072, triggerTokens: 113869 }),
+      snapshotWithMeter({
+        inputTokens: 113869,
+        windowTokens: 131072,
+        triggerTokens: 113869,
+        tokens: 113869,
+        counted: true,
+      }),
     )
     expect(hot.container.querySelector('.context-usage')?.className).toContain('text-warning')
 
     // 87% 时压缩已触发（触发线 = 90% 窗口 - 4K 预留），界面必须已经变黄
     const near = open(
-      snapshotWithMeter({ inputTokens: 110000, windowTokens: 131072, triggerTokens: 113869 }),
+      snapshotWithMeter({
+        inputTokens: 110000,
+        windowTokens: 131072,
+        triggerTokens: 113869,
+        tokens: 110000,
+        counted: true,
+      }),
     )
     expect(near.container.querySelector('.context-usage')?.className).not.toContain('text-warning')
   })

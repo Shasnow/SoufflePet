@@ -201,25 +201,49 @@ public sealed partial class LlmChatService(
     /// 并随消息进入历史，让「系统提示词 + 历史对话」这段前缀逐字节稳定，后续提问可以持续命中缓存。
     /// 调整顺序前请先读这段注释。
     /// </summary>
-    private string BuildSystemPrompt()
+    private string BuildSystemPrompt() => string.Concat(BuildSystemBlocks().Select(block => block.Text));
+
+    /// <summary>
+    /// 系统提示词的分块形式：拼接结果与 <see cref="BuildSystemPrompt" /> 逐字节一致，
+    /// 只是把每块的来源（人设 / 记忆 / 技能 / 工作区说明文件）保留下来，供上下文分项计量使用。
+    /// 分块顺序必须与上面注释里的顺序一致，否则前缀缓存会整段失效。
+    /// </summary>
+    private IReadOnlyList<PromptBlock> BuildSystemBlocks()
     {
+        var blocks = new List<PromptBlock>(8);
+
         // 人设：仅在设置里修改，极低变化；通常体量较大，放最前让稳定前缀尽量长
-        var systemPrompt = new StringBuilder("You are an AI agent powered by SoufflePet.\n\n");
-        systemPrompt.AppendLine("## 人设\n");
-        systemPrompt.AppendLine(settings.ChatSystemPrompt);
+        var persona = new StringBuilder("You are an AI agent powered by SoufflePet.\n\n");
+        persona.AppendLine("## 人设\n");
+        persona.AppendLine(settings.ChatSystemPrompt);
+        blocks.Add(new PromptBlock(ContextPartKinds.System, "人设", persona.ToString()));
 
         // 子代理：代码里的静态说明，恒定不变，紧跟人设
-        BuildSubagentBlock(systemPrompt);
-        // 消息平台：由插件注册的 IMessagePlatform 生成，随插件加载/卸载变化；全局共享，体量小
-        BuildPlatformBlock(systemPrompt);
-        // 记忆系统：全局记忆档案，remember/forget 变化且按 UpdatedAt 重排；全局共享
-        memory.BuildMemoryBlock(systemPrompt);
-        // 技能清单：扫描用户级与「当前工作区」的 skills/，随工作区切换变化，属会话级内容，放在全局块之后
-        skills.BuildCatalog(systemPrompt);
-        // 工作区：当前工作区路径 + AGENTS.md / SOUFFLE.md 全文，随会话切换与文件编辑变化，放最后
-        BuildWorkspaceBlock(systemPrompt);
+        var subagent = new StringBuilder();
+        BuildSubagentBlock(subagent);
+        blocks.Add(new PromptBlock(ContextPartKinds.System, "子代理", subagent.ToString()));
 
-        return systemPrompt.ToString();
+        // 消息平台：由插件注册的 IMessagePlatform 生成，随插件加载/卸载变化；全局共享，体量小
+        var platform = new StringBuilder();
+        BuildPlatformBlock(platform);
+        if (platform.Length > 0) blocks.Add(new PromptBlock(ContextPartKinds.System, "消息平台", platform.ToString()));
+
+        // 记忆系统：全局记忆档案，remember/forget 变化且按 UpdatedAt 重排；全局共享
+        var memoryBlock = new StringBuilder();
+        memory.BuildMemoryBlock(memoryBlock);
+        if (memoryBlock.Length > 0)
+            blocks.Add(new PromptBlock(ContextPartKinds.Memory, "长期记忆", memoryBlock.ToString()));
+
+        // 技能清单：扫描用户级与「当前工作区」的 skills/，随工作区切换变化，属会话级内容，放在全局块之后
+        var skillBlock = new StringBuilder();
+        skills.BuildCatalog(skillBlock);
+        if (skillBlock.Length > 0)
+            blocks.Add(new PromptBlock(ContextPartKinds.Skills, "技能清单", skillBlock.ToString()));
+
+        // 工作区：当前工作区路径 + AGENTS.md / SOUFFLE.md 全文，随会话切换与文件编辑变化，放最后
+        blocks.AddRange(BuildWorkspaceBlocks());
+
+        return blocks;
     }
 
     /// <summary>
@@ -294,7 +318,8 @@ public sealed partial class LlmChatService(
         // 追加到本轮用户消息末尾并随消息进入历史，让「系统提示词 + 历史对话」这段前缀
         // 逐字节稳定，后续提问可以持续命中缓存。调整顺序前请先读这段注释。
         var messages = new List<ChatMessage>(history.Count + 3);
-        var stringSystemPrompt = BuildSystemPrompt();
+        var systemBlocks = BuildSystemBlocks();
+        var stringSystemPrompt = string.Concat(systemBlocks.Select(block => block.Text));
         var systemPromptHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(stringSystemPrompt)));
         // 记录哈希：两次请求的哈希相同，说明系统提示词这段前缀没变、缓存仍有效，
         // 排查「命中率突然掉到 0」时先看这里有没有每轮都变。
@@ -357,6 +382,16 @@ public sealed partial class LlmChatService(
                 messages.AddRange(compactedHistory);
                 Logger.Warning("request rebuilt after mid-turn compaction round={Round} messages={Count}",
                     round, messages.Count);
+            }
+
+            // 分项计量：系统块 + 工具定义 + 历史（系统消息之后的部分）就是这一版请求的全部内容。
+            // 每轮重新计量：工具结果会撑大历史，压缩还会整段换掉历史。交给会话后，
+            // 界面在响应回来之前显示「≈ 估算」，响应回来后由会话用实测值校准。
+            if (session is not null)
+            {
+                var composed = PromptComposition.Build(
+                    new PromptCompositionInput(systemBlocks, tools, [.. messages.Skip(1)]));
+                session.OnPromptComposed(composed.Parts, composed.Estimate);
             }
 
             // OpenAI 适配器不会序列化 TextReasoningContent，这里把思考内容补成 reasoning_content

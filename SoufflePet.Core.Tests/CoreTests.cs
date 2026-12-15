@@ -76,7 +76,7 @@ public sealed class ChatMemoryTests : IDisposable
         var settings = new SouffleSettings { ChatMemoryEnabled = true };
         var memory = new ChatMemory(settings, _root);
         memory.SaveWindowTurns(5);
-        memory.SaveContextInputTokens(2048);
+        memory.SaveContextUsage(2048, 1800);
 
         memory.RestoreContextWindow(3, 999);
 
@@ -91,6 +91,25 @@ public sealed class ChatMemoryTests : IDisposable
         var cleared = new ChatMemory(settings, _root);
         Assert.Equal(0, cleared.WindowTurns);
         Assert.Null(cleared.ContextInputTokens);
+    }
+
+    [Fact]
+    public void SaveContextUsageWritesMeasuredAndEstimateTogether()
+    {
+        var settings = new SouffleSettings { ChatMemoryEnabled = true };
+        var memory = new ChatMemory(settings, _root);
+        memory.SaveContextUsage(4096, 3000);
+
+        // 实测值与估算基线在同一次读改写里落盘，重启后两者都能读回
+        var reloaded = new ChatMemory(settings, _root);
+        Assert.Equal(4096, reloaded.ContextInputTokens);
+        Assert.Equal(3000, reloaded.ContextEstimateAtCount);
+
+        // 没有实测值时估算基线不成立，跟着一起清掉
+        reloaded.SaveContextUsage(null, 3000);
+        var cleared = new ChatMemory(settings, _root);
+        Assert.Null(cleared.ContextInputTokens);
+        Assert.Null(cleared.ContextEstimateAtCount);
     }
 
     [Fact]

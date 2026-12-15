@@ -3,6 +3,7 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using Xunit;
 
@@ -43,6 +44,20 @@ public sealed class WorkspacePromptTests : IDisposable
         // 约定在前、记忆在后
         Assert.True(text.IndexOf("AGENTS.md", StringComparison.Ordinal)
             < text.IndexOf("SOUFFLE.md", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void BlocksConcatenateToTheLegacyPrompt()
+    {
+        Write("AGENTS.md", "项目约定：先跑构建再提交");
+        Write("SOUFFLE.md", "项目记忆：发布用 pnpm 打包");
+
+        using var scope = WorkspaceContext.Enter(_root);
+        var blocks = LlmChatService.BuildWorkspaceBlocks();
+
+        // 分块只是取来源边界：拼起来必须与单串输出逐字节一致（前缀缓存依赖它）
+        Assert.Equal(Build(), string.Concat(blocks.Select(block => block.Text)));
+        Assert.Equal(["工作区", "AGENTS.md", "SOUFFLE.md"], blocks.Select(block => block.Name));
     }
 
     [Fact]

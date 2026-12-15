@@ -17,6 +17,7 @@ import { useChatStore } from '@/stores/chatStore'
 import { useSessionStore } from '@/stores/sessionStore'
 import { useToastStore } from '@/stores/toastStore'
 import { GlobalUsageButton } from '@/ui/Usage'
+import { Popover } from '@/ui/Popover'
 import { formatCompactTokens } from '@/ui/format'
 import { chatRoute, navigate } from '@/app/router'
 import { Composer } from './Composer'
@@ -62,23 +63,85 @@ async function uploadFile(sessionId: string, file: File): Promise<string> {
 }
 
 /**
- * 上下文占用：服务端报告的实际输入 token / 模型窗口。
- * 数据由宿主在每轮响应结束后、压缩后与切换模型时推送；还没有请求结果时只显示窗口大小。
+ * 上下文占用：显示口径由宿主给出（服务端实测，或还没实测时的估算/锚定值），分母是模型窗口。
+ * 数据由宿主在请求组装后、每轮响应结束后、压缩后与切换模型时推送；
+ * 未实测的值前面加 ≈，点击水位条可展开来源明细。
  */
+const PART_LABELS: Record<string, string> = {
+  system: '系统提示词',
+  tools: '工具定义',
+  skills: '技能清单',
+  memory: '记忆与项目说明',
+  chat: '对话历史',
+  files: '读取的文件',
+  results: '工具结果',
+  upstream: '服务端额外开销',
+}
+
+/** 分项明细弹层：按 token 从大到小列出来源，每条给总量、占比条与最大的几条明细。 */
+function ContextUsageParts({ usage, used }: { usage: ContextUsageDto; used: number }) {
+  const parts = [...(usage.parts ?? [])].sort((left, right) => right.tokens - left.tokens)
+  return (
+    <div className="flex w-64 flex-col gap-2">
+      <div className="flex items-center justify-between text-[11px] text-text-3">
+        <span>上下文构成</span>
+        <span>{usage.counted ? '服务端实测' : '估算，响应后校准'}</span>
+      </div>
+      {parts.map((part) => {
+        const ratio = used > 0 ? part.tokens / used : 0
+        return (
+          <div key={part.kind} className="context-part">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="truncate text-text-2">{PART_LABELS[part.kind] ?? part.kind}</span>
+              <span className="flex-none tabular-nums text-text-3">
+                {formatCompactTokens(part.tokens)} · {Math.round(ratio * 100)}%
+              </span>
+            </div>
+            <span className="mt-1 block h-1 overflow-hidden rounded-full bg-surface-3" aria-hidden="true">
+              <span className="block h-full rounded-[inherit] bg-accent" style={{ width: `${ratio * 100}%` }} />
+            </span>
+            {part.items.length > 0 && (
+              <div className="mt-1 flex flex-col gap-0.5">
+                {part.items.slice(0, 4).map((item) => (
+                  <div
+                    key={`${item.name}-${item.tokens}`}
+                    className="flex items-center justify-between gap-2 text-[11px] text-text-3"
+                  >
+                    <span className="truncate">
+                      {item.count && item.count > 1 ? `${item.name} ×${item.count}` : item.name}
+                    </span>
+                    <span className="flex-none tabular-nums">{formatCompactTokens(item.tokens)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 function ContextUsageMeter({ usage }: { usage?: ContextUsageDto | null }) {
   if (!usage) return null
-  const used = usage.inputTokens ?? null
+  // 显示口径：宿主给的 tokens（实测或估算），没有时退回实测字段
+  const used = usage.tokens ?? usage.inputTokens ?? null
+  const counted = usage.counted === true
   const ratio = used != null && usage.windowTokens > 0 ? Math.min(1, used / usage.windowTokens) : 0
   const percent = used != null ? `${Math.round(ratio * 100)}%` : '—'
   // 变色与自动压缩同一口径：由宿主给出触发线（窗口 90% 减去为输出预留的 token），
   // 前端不再自己算 90%，否则压缩实际先于变色发生、黄条永远看不到
   const hot = used != null && usage.triggerTokens > 0 && used >= usage.triggerTokens
-  return (
+  const meter = (
     <div
       className={`context-usage inline-flex min-w-0 items-center gap-1.5 text-[11px] tabular-nums whitespace-nowrap ${
         hot ? 'text-warning' : 'text-text-3'
       }`}
-      title="上下文占用 = 系统提示词 + 工具定义 + 历史；取服务端报告的实际输入 token，请求前不做估算；达到触发线时自动压缩"
+      title={
+        counted
+          ? '上下文占用 = 系统提示词 + 工具定义 + 历史；取服务端报告的实际输入 token；达到触发线时自动压缩'
+          : '上下文占用 = 系统提示词 + 工具定义 + 历史；当前是估算值（≈），服务端返回用量后自动校准；达到触发线时自动压缩'
+      }
       aria-label={`上下文占用 ${percent}`}
     >
       <span>上下文</span>
@@ -91,10 +154,18 @@ function ContextUsageMeter({ usage }: { usage?: ContextUsageDto | null }) {
         />
       </span>
       <span className="context-usage-text">
-        {used != null ? `${formatCompactTokens(used)} / ` : '— / '}
+        {used != null ? `${counted ? '' : '≈'}${formatCompactTokens(used)} / ` : '— / '}
         {formatCompactTokens(usage.windowTokens)} · {percent}
       </span>
     </div>
+  )
+
+  // 没有分项（刚启动、还没组装过请求）时不弹空浮层
+  if (!usage.parts?.length) return meter
+  return (
+    <Popover side="top" align="end" trigger={meter}>
+      <ContextUsageParts usage={usage} used={used ?? 0} />
+    </Popover>
   )
 }
 

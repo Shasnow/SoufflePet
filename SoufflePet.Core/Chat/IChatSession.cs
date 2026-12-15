@@ -13,11 +13,21 @@ namespace SoufflePet.Core.Chat;
 public interface IChatSession
 {
     /// <summary>
-    /// 需要时压缩上下文。会话只按上一轮响应报告的实际输入量判断水位，不在这里估算即将发出的请求。
+    /// 需要时压缩上下文。水位优先用服务端实测，没有实测时用上一次组装请求的估算（带保守余量）。
     /// 返回 null 表示无需改动，请求按原样发出；返回历史表示已压缩，调用方要用它（配上系统提示词）
     /// 重建本次请求，否则工具循环会继续按压缩前那份超窗的消息发请求。
     /// </summary>
     Task<IReadOnlyList<ChatMessage>?> CompactIfNeededAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 请求刚组装好（系统块 + 工具定义 + 历史都已确定、尚未发出）时回调：
+    /// 会话据此记下这一版请求的分项估算，界面在响应回来之前就能显示「≈ 估算」，
+    /// 响应回来后用实测值校准同一组分项。默认空实现，测试替身不必关心。
+    /// </summary>
+    void OnPromptComposed(IReadOnlyList<Services.Llm.PromptPart> parts, int estimate)
+    {
+    }
+
 
     /// <summary>
     /// 系统提示词快照的落盘目录：会话返回自己的目录，快照随会话删除一起清理；

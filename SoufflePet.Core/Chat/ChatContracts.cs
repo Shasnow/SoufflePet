@@ -50,11 +50,22 @@ public sealed record ChatModelState(string Key, string Provider, string Name, st
 
 /// <summary>
 /// 当前上下文占用：服务端最近一次响应报告的实际输入 token 数（系统提示词 + 工具定义 + 历史）、
-/// 所用模型的窗口大小，以及触发自动压缩的 token 数（窗口的 90% 减去为输出预留的部分）——
-/// 界面按后者变色，与后端同一口径。<see cref="InputTokens" /> 为 null 表示还没有可用的实际用量
-/// （新会话 / 刚压缩 / 接口未回传 usage）。
+/// 所用模型的窗口大小，以及触发自动压缩的 token 数 —— 界面按后者变色，与后端同一口径。
+/// <see cref="InputTokens" /> 为 null 表示还没有可用的实测值（新会话 / 刚压缩 / 接口未回传 usage）。
 /// </summary>
-public sealed record ChatContextUsageState(int? InputTokens, int WindowTokens, int TriggerTokens);
+/// <param name="Tokens">
+/// 界面显示口径：实测值与当前这一版请求对得上时就是实测值（此时 <paramref name="Counted" /> = true），
+/// 否则是「上次实测 + 估算增量」的锚定值或纯估算（<paramref name="Counted" /> = false，界面加 ≈）。
+/// </param>
+/// <param name="Counted">显示值是否来自服务端实测。</param>
+/// <param name="Parts">同一口径下的来源明细；刚重启、分项还没重建时为 null。</param>
+public sealed record ChatContextUsageState(
+    int? InputTokens,
+    int WindowTokens,
+    int TriggerTokens,
+    int? Tokens = null,
+    bool Counted = false,
+    IReadOnlyList<PromptPart>? Parts = null);
 
 /// <summary>工作区。</summary>
 public sealed record ChatWorkspaceState(string Path, string Name);

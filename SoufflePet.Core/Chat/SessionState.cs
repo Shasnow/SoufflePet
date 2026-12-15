@@ -20,8 +20,14 @@ public sealed class SessionState
     /// <summary>上次对话保存的窗口轮数；0 / null 表示没有记录。</summary>
     public int? WindowTurns { get; set; }
 
-    /// <summary>当前上下文占用的 token 数（服务端实测，或回滚后按历史估算并已取实测为下限）；null 表示没有可用数据。</summary>
+    /// <summary>服务端实测的上下文占用 token 数；null 表示没有可用数据（本地估算不入库）。</summary>
     public int? ContextInputTokens { get; set; }
+
+    /// <summary>
+    /// 产生 <see cref="ContextInputTokens" /> 时同一版请求的本地估算总量：重启后据此判断
+    /// 这个实测值是否仍对应现在这一版请求（相等就是实测值，不等则按估算增量锚定）。
+    /// </summary>
+    public int? ContextEstimateAtCount { get; set; }
 
     /// <summary>
     /// 当前摘要覆盖了多少个用户轮次（从会话开头数起）；null 表示未知（旧版本摘要），
@@ -32,6 +38,7 @@ public sealed class SessionState
     public bool IsEmpty => ParentSessionId is null
                            && WindowTurns is null
                            && ContextInputTokens is null
+                           && ContextEstimateAtCount is null
                            && SummaryCoveredTurns is null;
 }
 

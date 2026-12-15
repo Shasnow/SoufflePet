@@ -314,6 +314,7 @@ public sealed partial class ChatMemory
         var state = SessionStateFile.Read(_root);
         _windowTurns = state.WindowTurns ?? 0;
         _contextInputTokens = state.ContextInputTokens;
+        _contextEstimateAtCount = state.ContextEstimateAtCount;
         _summaryCoveredTurns = state.SummaryCoveredTurns;
     }
 
@@ -410,19 +411,20 @@ public sealed partial class ChatMemory
         {
             _windowTurns = windowTurns;
             _contextInputTokens = contextInputTokens;
+            _contextEstimateAtCount = null;
         }
 
         SessionStateFile.Update(_root, state =>
         {
             state.WindowTurns = windowTurns > 0 ? windowTurns : null;
             state.ContextInputTokens = contextInputTokens;
+            state.ContextEstimateAtCount = null;
         });
     }
 
     /// <summary>
-    /// 当前上下文占用的 token 数（会话目录的 <c>state.json</c>）：重启后恢复水位，界面不再显示 <c>—</c>。
-    /// 值有两个来源：响应回报的服务端实测输入量，或历史被重建（回滚）后按历史体量的本地估算，
-    /// 后者已把实测值作为下限，因此可以当作「不低于真实请求量」的近似。
+    /// 服务端实测的上下文占用 token 数（会话目录的 <c>state.json</c>）：重启后恢复水位，界面不再显示 <c>—</c>。
+    /// 只记录响应回报的实际输入量——回滚后的本地估算不入库，避免重启后把估算当成精确值展示。
     /// 历史被压缩或按轮数丢弃后它就不再对应现有上下文，由会话负责清除。
     /// </summary>
     public int? ContextInputTokens
@@ -433,26 +435,41 @@ public sealed partial class ChatMemory
         }
     }
 
-    /// <summary>记录当前上下文占用（服务端实测或回滚后的估算）；与已有值相同时不重复写盘。</summary>
-    public void SaveContextInputTokens(int tokens)
+    /// <summary>
+    /// 记录上下文水位：服务端实测值与「产生它时那一版请求的估算总量」一起写。
+    /// 两者都在同一份 <c>state.json</c> 里，一次读改写完成（每轮响应都会调用，避免翻倍写盘）；
+    /// 两个值都为 null 表示清空，与已有值完全相同时不重复写盘。
+    /// </summary>
+    public void SaveContextUsage(int? tokens, int? estimateAtCount)
     {
-        if (tokens <= 0) return;
+        var input = tokens is > 0 ? tokens : null;
+        // 估算基线只在有实测值时才成立：没有实测值时它没有对应关系，必须一起清掉
+        var estimate = input is not null && estimateAtCount is > 0 ? estimateAtCount : null;
 
         lock (_gate)
         {
-            if (_contextInputTokens == tokens) return;
-            _contextInputTokens = tokens;
+            if (_contextInputTokens == input && _contextEstimateAtCount == estimate) return;
+            _contextInputTokens = input;
+            _contextEstimateAtCount = estimate;
         }
 
-        SessionStateFile.Update(_root, state => state.ContextInputTokens = tokens);
+        SessionStateFile.Update(_root, state =>
+        {
+            state.ContextInputTokens = input;
+            state.ContextEstimateAtCount = estimate;
+        });
     }
 
-    /// <summary>清除上下文水位的缓存（历史被替换后它已不对应当前上下文）。</summary>
-    public void ClearContextInputTokens()
+    /// <summary>
+    /// 产生已落盘实测值时同一版请求的本地估算总量（会话目录的 <c>state.json</c>）：
+    /// 重启后据此判断实测值是否仍对应现在这一版请求，不对应时按估算增量锚定。
+    /// </summary>
+    public int? ContextEstimateAtCount
     {
-        lock (_gate) _contextInputTokens = null;
-
-        SessionStateFile.Update(_root, state => state.ContextInputTokens = null);
+        get
+        {
+            lock (_gate) return _contextEstimateAtCount;
+        }
     }
 
 }

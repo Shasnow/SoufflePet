@@ -220,19 +220,18 @@ public sealed partial class ChatSession
         CancellationToken cancellationToken)
     {
         ChatModelConfig? model;
-        int? usedTokens;
+        ChatContextUsageState? usage;
         lock (_gate)
         {
             if (_disposed || !_generating) return null;
             model = SelectedModelLocked();
-            usedTokens = _contextTokensFromUsage;
+            usage = ContextUsageLocked();
         }
 
-        if (model is null || usedTokens is not { } tokens) return null;
+        if (model is null || usage is not { Tokens: { } tokens }) return null;
 
-        var window = ResolveContextWindow(model);
-        // 只用上一轮响应的实际输入量判断；工具结果带来的增长等下一次响应再计入
-        if (!ContextCompaction.ShouldCompress(tokens, window)) return null;
+        // 实测优先；没有实测时用「上次实测 + 估算增量」的锚定值，触发线随之收紧
+        if (!ContextCompaction.ShouldCompress(tokens, usage.WindowTokens, usage.Counted)) return null;
         var outcome = await CompactCoreAsync(model, announceResult: true, cancellationToken).ConfigureAwait(false);
         if (!outcome.Compacted)
         {
@@ -251,35 +250,73 @@ public sealed partial class ChatSession
     private int ResolveContextWindow(ChatModelConfig model) =>
         model.EffectiveContextWindow(_settings.DefaultContextWindowTokens);
 
-    /// <summary>请求结束后用服务端返回的实际输入量更新上下文水位；请求前不做任何估算。</summary>
+    /// <summary>
+    /// 请求结束后用服务端返回的实际输入量校准上下文水位：记下产生这个实测值时那一版请求的估算总量
+    /// （请求在途时据此锚定），并按实测值等比缩放各分项。
+    /// 校准基准只用 <see cref="LlmUsageEvent.LastInputTokens" />，不叠加缓存命中量：
+    /// M.E.AI 的 InputTokenCount 本身就是含缓存的 prompt 总量，再相加会重复计数。
+    /// </summary>
     private void ApplyUsage(LlmUsageEvent usage)
     {
         if (usage.LastInputTokens <= 0) return;
-        PublishContextUsage((int)Math.Min(usage.LastInputTokens, int.MaxValue));
-    }
 
-    /// <summary>历史被替换后，之前的实际用量不再对应现有上下文：清空并删除落盘缓存，等下一次响应更新。</summary>
-    private void ClearContextUsage()
-    {
-        _contextTokensFromUsage = null;
-        _memory.ClearContextInputTokens();
-    }
-
-    /// <summary>记录最新上下文占用并推给界面；null 表示未知（刚压缩 / 还没有响应）。</summary>
-    private void PublishContextUsage(int? tokens)
-    {
-        // 落盘缓存：重启后据此恢复水位，避免每次都从 — 开始
-        if (tokens is { } value) _memory.SaveContextInputTokens(value);
-        else _memory.ClearContextInputTokens();
-
-        ChatContextUsageState? usage;
+        var counted = (int)Math.Min(usage.LastInputTokens, int.MaxValue);
+        int estimate;
+        ChatContextUsageState? state;
         lock (_gate)
         {
-            _contextTokensFromUsage = tokens;
-            usage = ContextUsageLocked();
-            if (usage is null) return;
-            EmitLocked(new ChatOpContextUsage(usage));
+            estimate = ContextMeter.Total(_contextPartsEstimate);
+            _contextTokensFromUsage = counted;
+            _contextEstimateAtCount = estimate > 0 ? estimate : null;
+            _contextPartsCounted = estimate > 0
+                ? ContextMeter.Calibrate(_contextPartsEstimate, estimate, counted)
+                : null;
+            state = ContextUsageLocked();
         }
+
+        // 实测值与估算基线合并成一次读改写：用量事件每轮都会到达，分开写会让落盘次数翻倍
+        _memory.SaveContextUsage(counted, estimate > 0 ? estimate : null);
+
+        if (state is not null) Emit(new ChatOpContextUsage(state));
+    }
+
+    /// <summary>
+    /// 历史被替换（压缩 / 按轮数丢弃 / 回滚）后，实测值与分项都不再对应现有上下文：
+    /// 清空并落盘，下一次请求组装时立刻给出新的「≈ 估算」，水位不再有空白期。
+    /// </summary>
+    private void ClearContextUsage()
+    {
+        ChatContextUsageState? state;
+        lock (_gate)
+        {
+            _contextTokensFromUsage = null;
+            _contextEstimateAtCount = null;
+            _contextPartsEstimate = [];
+            _contextPartsCounted = null;
+            state = ContextUsageLocked();
+        }
+
+        _memory.SaveContextUsage(null, null);
+
+        // 水位变成未知也要推送：否则界面会一直停在历史被替换前的那份旧值
+        Emit(new ChatOpContextUsage(state));
+    }
+
+    /// <summary>
+    /// LLM 服务在请求组装完成、尚未发出时回调：记下这一版请求的分项估算并推给界面。
+    /// 此时还没有实测值，界面显示「≈ 估算」；响应回来后由 <see cref="ApplyUsage" /> 校准。
+    /// 总量一律由分项求和（与校准路径同一口径），<paramref name="estimate" /> 由调用方给出但不参与计算。
+    /// </summary>
+    void IChatSession.OnPromptComposed(IReadOnlyList<PromptPart> parts, int estimate)
+    {
+        ChatContextUsageState? state;
+        lock (_gate)
+        {
+            _contextPartsEstimate = parts;
+            state = ContextUsageLocked();
+        }
+
+        if (state is not null) Emit(new ChatOpContextUsage(state));
     }
 
     /// <summary>
@@ -436,8 +473,8 @@ public sealed partial class ChatSession
         _memory.SaveWindowTurns(keptTurns);
         RaiseSummary();
 
-        // 压缩后旧的实际用量不再对应现有上下文：清空水位，等下一次响应更新
-        PublishContextUsage(null);
+        // 压缩后旧的实际用量不再对应现有上下文：清空水位，下一次组装请求时立即恢复估算值
+        ClearContextUsage();
 
         var message = $"已压缩上下文：保留最近 {keptTurns} 轮原文" +
                       $"（约 {TokenEstimator.EstimateMessages(tail)} token），摘要 {summary.Length} 字。";
@@ -467,8 +504,8 @@ public sealed partial class ChatSession
         Logger.Warning("context over window, dropped {Dropped} turns after compaction failure session={Session}",
             dropped, Id);
         await AddNoticeAsync($"上下文仍然吃紧，已按轮数丢弃较早的 {dropped} 轮对话。").ConfigureAwait(false);
-        // 丢弃后旧的实际用量失效：清空水位，等下一次响应更新
-        PublishContextUsage(null);
+        // 丢弃后旧的实际用量失效：清空水位，下一次组装请求时立即恢复估算值
+        ClearContextUsage();
     }
 
     /// <summary>
@@ -603,14 +640,30 @@ public sealed partial class ChatSession
         _ask,
         ContextUsageLocked());
 
-    /// <summary>当前上下文占用：没有选中模型（窗口未知）时为 null。</summary>
+    /// <summary>
+    /// 当前上下文占用：没有选中模型（窗口未知）时为 null。
+    /// 实测值与当前这一版请求的分项对得上时用实测值（<c>Counted = true</c>）；
+    /// 请求已重新组装、新实测值还没回来时，用「上次实测 + 估算增量」锚定（<c>Counted = false</c>）；
+    /// 连实测值都没有时直接显示估算。
+    /// </summary>
     private ChatContextUsageState? ContextUsageLocked()
     {
         if (SelectedModelLocked() is not { } model) return null;
         var window = ResolveContextWindow(model);
-        return window > 0
-            ? new ChatContextUsageState(_contextTokensFromUsage, window, ContextCompaction.TriggerTokens(window))
-            : null;
+        if (window <= 0) return null;
+
+        // 三种显示口径（实测 / 锚定 / 估算）及其分项对齐都在 ContextMeter 里，这里只补窗口与触发线
+        var display = ContextMeter.Resolve(
+            _contextTokensFromUsage, _contextEstimateAtCount, _contextPartsEstimate, _contextPartsCounted);
+        return display is null
+            ? null
+            : new ChatContextUsageState(
+                _contextTokensFromUsage,
+                window,
+                ContextCompaction.TriggerTokens(window, display.Counted),
+                display.Tokens,
+                display.Counted,
+                display.Parts);
     }
 
     /// <summary>把当前上下文占用推给界面（模型切换后窗口大小可能变化）。</summary>

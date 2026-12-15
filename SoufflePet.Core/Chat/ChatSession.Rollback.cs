@@ -199,8 +199,8 @@ public sealed partial class ChatSession
     /// （0 表示没有摘要、按剩余轮次全量加载）。
     /// 上下文水位按重建后的历史重新估算，不再直接沿用检查点记录的值——那是该轮开始时上一轮响应的
     /// 输入量，压缩后可能已被清空，沿用 null 会让下一轮完全跳过压缩。
-    /// 但估算只覆盖请求历史，不含系统提示词与工具定义，所以仍取 <paramref name="measuredInputTokens" />
-    /// （服务端实测，含这两部分）作为下限。
+    /// 估算只覆盖请求历史，不含系统提示词与工具定义，所以当 <paramref name="measuredInputTokens" />
+    /// （服务端实测，含这两部分）不低于估算值时仍以实测为准；否则按估算显示（不标成实测）。
     /// </summary>
     private int RebuildAfterRollback(string draft, int windowTurns, int? measuredInputTokens)
     {
@@ -218,6 +218,9 @@ public sealed partial class ChatSession
             _reply = null;
             _draft = draft;
             _contextTokensFromUsage = null;
+            _contextEstimateAtCount = null;
+            _contextPartsEstimate = [];
+            _contextPartsCounted = null;
 
             LoadRecentHistory();
             TrimMessages();
@@ -231,19 +234,28 @@ public sealed partial class ChatSession
         // 否则大段文件内容会被算成 0，水位明显偏低
         ResolveLazyToolResults();
 
-        int? tokens;
+        int? measuredUsage;
         lock (_gate)
         {
-            // 估算漏掉系统提示词与工具定义（不在请求历史里，体积却不小），
-            // 服务端实测值包含它们：历史几乎没变时（单轮回滚）实测更准，取较大者作为水位下限
+            // 估算漏掉系统提示词与工具定义（不在请求历史里，体积却不小），检查点里的实测值包含它们。
+            // 实测不低于本地估算时用实测（更接近真实请求量）；本地估算更大时仍按估算显示，
+            // 但**不能**混进实测字段——否则界面会把带误差的估算当成精确值展示。
             var estimate = TokenEstimator.EstimateMessages(_history);
-            var value = Math.Max(estimate, measuredInputTokens ?? 0);
-            tokens = value > 0 ? value : null;
-            _contextTokensFromUsage = tokens;
+            measuredUsage = measuredInputTokens is { } measured && measured >= estimate ? measured : null;
+
+            _contextTokensFromUsage = measuredUsage;
+            // 分项已经对不上重建后的历史：历史体量先单独成一条估算分项，下一次组装请求时再补齐
+            List<PromptPart> parts = [];
+            if (measuredUsage is null && estimate > 0)
+                parts.Add(new PromptPart(ContextPartKinds.Chat, estimate,
+                    [new PromptPartItem("重建后的历史", null, estimate)]));
+            _contextPartsEstimate = parts;
+            _contextEstimateAtCount = null;
+            _contextPartsCounted = null;
         }
 
-        // 水位同步落盘，重启后恢复的也是这份与现有历史对应的值
-        if (tokens is { } saved) _memory.SaveContextInputTokens(saved);
+        // 只落盘服务端实测值；估算值等下一次请求组装时重建，重启后不会被当成精确值
+        _memory.SaveContextUsage(measuredUsage, null);
 
         ChatMessageState[] messages;
         ChatUsageState? usage;

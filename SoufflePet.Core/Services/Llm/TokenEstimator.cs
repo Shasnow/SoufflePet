@@ -13,13 +13,13 @@ namespace SoufflePet.Core.Services.Llm;
 public static class TokenEstimator
 {
     /// <summary>每条消息的固定开销（角色、分隔符等）。</summary>
-    private const int MessageOverhead = 4;
+    public const int MessageOverhead = 4;
 
     /// <summary>
     /// 一张图/一段音频的固定开销：媒体走 DataContent 多模态通道，没有可折算的字符数，
     /// 按 base64 长度估会把一张图算成几十万 token。取一个常见视觉模型的中位开销。
     /// </summary>
-    private const int MediaTokens = 1024;
+    public const int MediaTokens = 1024;
 
     /// <summary>估算一段文本的 token 数。</summary>
     public static int Estimate(string? text)
