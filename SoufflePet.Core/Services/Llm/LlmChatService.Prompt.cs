@@ -74,7 +74,7 @@ public sealed partial class LlmChatService
 
         var blocks = new List<PromptBlock>(3)
         {
-            new(ContextPartKinds.System, "工作区", header.ToString()),
+            new("工作区", header.ToString()),
         };
 
         AppendFileBlock(blocks, current, AgentsFileName,
@@ -110,7 +110,7 @@ public sealed partial class LlmChatService
             builder.AppendLine(description);
             builder.AppendLine();
             builder.AppendLine(content.TrimEnd());
-            blocks.Add(new PromptBlock(ContextPartKinds.Memory, fileName, builder.ToString()));
+            blocks.Add(new PromptBlock(fileName, builder.ToString()));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
             or NotSupportedException or ArgumentException)

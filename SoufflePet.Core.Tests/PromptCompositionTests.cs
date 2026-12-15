@@ -21,23 +21,24 @@ public sealed class PromptCompositionTests
         result.Parts.First(part => part.Kind == kind);
 
     [Fact]
-    public void SystemBlocksKeepTheirOwnKinds()
+    public void SystemBlocksBecomeOnePartWithBlockItems()
     {
         var result = Build(
             [
-                new PromptBlock(ContextPartKinds.System, "人设", new string('a', 400)),
-                new PromptBlock(ContextPartKinds.Skills, "技能清单", new string('c', 400)),
-                new PromptBlock(ContextPartKinds.Memory, "AGENTS.md", new string('b', 400)),
+                new PromptBlock("人设", new string('a', 800)),
+                new PromptBlock("技能清单", new string('c', 400)),
+                new PromptBlock("AGENTS.md", new string('b', 400)),
             ],
             []);
 
-        // 输出顺序固定：系统 → 工具 → 技能 → 记忆 → 对话 → 文件 → 结果
+        // 系统提示词整体算一项：块只作为明细出现，不再按技能 / 记忆拆成独立分项
+        Assert.Single(result.Parts);
+        var system = Part(result, ContextPartKinds.System);
         Assert.Equal(
-            [ContextPartKinds.System, ContextPartKinds.Skills, ContextPartKinds.Memory],
-            result.Parts.Select(part => part.Kind));
-        Assert.Equal("人设", Part(result, ContextPartKinds.System).Items[0].Name);
-        Assert.Equal("AGENTS.md", Part(result, ContextPartKinds.Memory).Items[0].Name);
-        Assert.Equal(result.Parts.Sum(part => part.Tokens), result.Estimate);
+            ["人设", "AGENTS.md", "技能清单"],
+            system.Items.Select(item => item.Name));
+        Assert.Equal(system.Tokens, system.Items.Sum(item => item.Tokens));
+        Assert.Equal(system.Tokens, result.Estimate);
     }
 
     [Fact]
@@ -111,25 +112,25 @@ public sealed class PromptCompositionTests
     [Fact]
     public void LongItemListsAreMergedIntoOther()
     {
-        // 30 个块各成一条明细：保留最大的 24 条，其余并成一条 other
+        // 30 个块各成一条明细：只保留最大的 4 条，其余并成一条 other
         var blocks = Enumerable.Range(0, 30)
-            .Select(index => new PromptBlock(ContextPartKinds.Memory, $"file-{index}.md", new string('m', 4 * (index + 1))))
+            .Select(index => new PromptBlock($"file-{index}.md", new string('m', 4 * (index + 1))))
             .ToList();
 
         var result = Build(blocks, []);
-        var memory = Part(result, ContextPartKinds.Memory);
-        var other = memory.Items[^1];
+        var system = Part(result, ContextPartKinds.System);
+        var other = system.Items[^1];
 
-        Assert.Equal(25, memory.Items.Count);
+        Assert.Equal(5, system.Items.Count);
         Assert.Equal("other", other.Name);
-        Assert.Equal(6, other.Count);
-        Assert.Equal(memory.Tokens, memory.Items.Sum(item => item.Tokens));
+        Assert.Equal(26, other.Count);
+        Assert.Equal(system.Tokens, system.Items.Sum(item => item.Tokens));
     }
 
     [Fact]
     public void EmptyHistoryStillReportsSystemAndTools()
     {
-        var result = Build([new PromptBlock(ContextPartKinds.System, "人设", "hello")], []);
+        var result = Build([new PromptBlock("人设", "hello")], []);
 
         Assert.Single(result.Parts);
         Assert.Equal(ContextPartKinds.System, result.Parts[0].Kind);

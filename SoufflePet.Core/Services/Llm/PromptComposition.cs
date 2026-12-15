@@ -12,17 +12,11 @@ namespace SoufflePet.Core.Services.Llm;
 /// </summary>
 public static class ContextPartKinds
 {
-    /// <summary>人设、子代理说明、消息平台、工作区路径等固定说明。</summary>
+    /// <summary>系统提示词整体：人设、子代理说明、消息平台、技能清单、记忆与工作区说明文件。</summary>
     public const string System = "system";
 
     /// <summary>工具定义（名称 + 说明 + 参数 schema）。</summary>
     public const string Tools = "tools";
-
-    /// <summary>技能清单。</summary>
-    public const string Skills = "skills";
-
-    /// <summary>长期记忆与工作区的 AGENTS.md / SOUFFLE.md。</summary>
-    public const string Memory = "memory";
 
     /// <summary>read_file 这类工具读回的文件正文。</summary>
     public const string Files = "files";
@@ -39,13 +33,12 @@ public static class ContextPartKinds
 
 /// <summary>
 /// 系统提示词的一个块：拼接起来就是完整的系统提示词。
-/// 分块只为在组装点保留来源边界（人设 / 记忆 / 技能 / 工作区文件），
+/// 分块只为在组装点保留来源边界（人设 / 平台 / 技能 / 记忆 / 工作区文件），供分项明细显示；
 /// 顺序与拼接结果必须与原先拼单串时逐字节一致——前缀缓存依赖它。
 /// </summary>
-/// <param name="Kind">来源（<see cref="ContextPartKinds" />）。</param>
 /// <param name="Name">块名（界面上的条目名，如 <c>AGENTS.md</c>）。</param>
 /// <param name="Text">块正文，含原有的换行与空行。</param>
-public sealed record PromptBlock(string Kind, string Name, string Text);
+public sealed record PromptBlock(string Name, string Text);
 
 /// <summary>分项下的一条明细（工具名、文件名、轮次等）。</summary>
 /// <param name="Name">条目名。</param>
@@ -68,13 +61,14 @@ public sealed record PromptCompositionResult(IReadOnlyList<PromptPart> Parts, in
 
 /// <summary>
 /// 把一次请求拆成按来源计量的分项（纯逻辑，便于单测）：
-/// 系统块按块自带的来源归类，工具按名称聚合，历史按「文件 / 工具结果 / 对话轮」拆开。
+/// 系统提示词整体算一项（明细是人设、平台、技能、记忆等块），工具按名称聚合，
+/// 历史按「文件 / 工具结果 / 对话轮」拆开。
 /// 只做估算，真正的校准由 <see cref="Chat.ContextMeter" /> 用服务端实测值完成。
 /// </summary>
 public static class PromptComposition
 {
-    /// <summary>每个分项最多保留的明细条数，其余并成一条 <c>other</c>。</summary>
-    private const int MaxItemsPerPart = 24;
+    /// <summary>每个分项最多保留的明细条数，其余并成一条 <c>other</c>（界面只看最大的几条）。</summary>
+    private const int MaxItemsPerPart = 4;
 
     /// <summary>结果正文来自文件的工具：它们的结果算作 <see cref="ContextPartKinds.Files" />。</summary>
     private const string ReadFileTool = "read_file";
@@ -84,8 +78,6 @@ public static class PromptComposition
     [
         ContextPartKinds.System,
         ContextPartKinds.Tools,
-        ContextPartKinds.Skills,
-        ContextPartKinds.Memory,
         ContextPartKinds.Chat,
         ContextPartKinds.Files,
         ContextPartKinds.Results,
@@ -97,10 +89,13 @@ public static class PromptComposition
     {
         var builders = new Dictionary<string, PartBuilder>(StringComparer.Ordinal);
 
+        // 系统提示词整段算一项：明细按块拆开（人设 / 平台 / 技能 / 记忆 / AGENTS.md …），
+        // 但不再把技能、记忆单列成独立分项——界面上的分类保持少而大
+        var system = Builder(builders, ContextPartKinds.System);
         foreach (var block in input.SystemBlocks)
         {
             if (block.Text.Length == 0) continue;
-            Builder(builders, block.Kind).Add(block.Name, TokenEstimator.Estimate(block.Text));
+            system.Add(block.Name, TokenEstimator.Estimate(block.Text));
         }
 
         AddTools(builders, input.Tools);
