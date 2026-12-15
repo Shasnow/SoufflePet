@@ -53,10 +53,12 @@ function contextParts(total: number): ContextPartDto[] {
   return [
     {
       kind: 'system',
-      tokens: share(0.3),
+      tokens: share(0.46),
       items: [
-        { name: '人设', tokens: share(0.2) },
-        { name: '工作区', tokens: share(0.1) },
+        { name: '人设', tokens: share(0.24) },
+        { name: '技能清单', tokens: share(0.1) },
+        { name: 'AGENTS.md', tokens: share(0.06) },
+        { name: '工作区', tokens: share(0.06) },
       ],
     },
     {
@@ -67,8 +69,6 @@ function contextParts(total: number): ContextPartDto[] {
         { name: 'pwsh', tokens: share(0.06) },
       ],
     },
-    { kind: 'skills', tokens: share(0.1), items: [{ name: '技能清单', tokens: share(0.1) }] },
-    { kind: 'memory', tokens: share(0.06), items: [{ name: 'AGENTS.md', tokens: share(0.06) }] },
     {
       kind: 'chat',
       tokens: share(0.3),

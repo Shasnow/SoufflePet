@@ -205,7 +205,7 @@ public sealed partial class LlmChatService(
 
     /// <summary>
     /// 系统提示词的分块形式：拼接结果与 <see cref="BuildSystemPrompt" /> 逐字节一致，
-    /// 只是把每块的来源（人设 / 记忆 / 技能 / 工作区说明文件）保留下来，供上下文分项计量使用。
+    /// 只是把每块的来源（人设 / 平台 / 技能 / 记忆 / 工作区说明文件）保留下来，供分项明细使用。
     /// 分块顺序必须与上面注释里的顺序一致，否则前缀缓存会整段失效。
     /// </summary>
     private IReadOnlyList<PromptBlock> BuildSystemBlocks()
@@ -216,29 +216,27 @@ public sealed partial class LlmChatService(
         var persona = new StringBuilder("You are an AI agent powered by SoufflePet.\n\n");
         persona.AppendLine("## 人设\n");
         persona.AppendLine(settings.ChatSystemPrompt);
-        blocks.Add(new PromptBlock(ContextPartKinds.System, "人设", persona.ToString()));
+        blocks.Add(new PromptBlock("人设", persona.ToString()));
 
         // 子代理：代码里的静态说明，恒定不变，紧跟人设
         var subagent = new StringBuilder();
         BuildSubagentBlock(subagent);
-        blocks.Add(new PromptBlock(ContextPartKinds.System, "子代理", subagent.ToString()));
+        blocks.Add(new PromptBlock("子代理", subagent.ToString()));
 
         // 消息平台：由插件注册的 IMessagePlatform 生成，随插件加载/卸载变化；全局共享，体量小
         var platform = new StringBuilder();
         BuildPlatformBlock(platform);
-        if (platform.Length > 0) blocks.Add(new PromptBlock(ContextPartKinds.System, "消息平台", platform.ToString()));
+        if (platform.Length > 0) blocks.Add(new PromptBlock("消息平台", platform.ToString()));
 
         // 记忆系统：全局记忆档案，remember/forget 变化且按 UpdatedAt 重排；全局共享
         var memoryBlock = new StringBuilder();
         memory.BuildMemoryBlock(memoryBlock);
-        if (memoryBlock.Length > 0)
-            blocks.Add(new PromptBlock(ContextPartKinds.Memory, "长期记忆", memoryBlock.ToString()));
+        if (memoryBlock.Length > 0) blocks.Add(new PromptBlock("长期记忆", memoryBlock.ToString()));
 
         // 技能清单：扫描用户级与「当前工作区」的 skills/，随工作区切换变化，属会话级内容，放在全局块之后
         var skillBlock = new StringBuilder();
         skills.BuildCatalog(skillBlock);
-        if (skillBlock.Length > 0)
-            blocks.Add(new PromptBlock(ContextPartKinds.Skills, "技能清单", skillBlock.ToString()));
+        if (skillBlock.Length > 0) blocks.Add(new PromptBlock("技能清单", skillBlock.ToString()));
 
         // 工作区：当前工作区路径 + AGENTS.md / SOUFFLE.md 全文，随会话切换与文件编辑变化，放最后
         blocks.AddRange(BuildWorkspaceBlocks());

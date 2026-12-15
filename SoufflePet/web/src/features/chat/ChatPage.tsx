@@ -70,8 +70,6 @@ async function uploadFile(sessionId: string, file: File): Promise<string> {
 const PART_LABELS: Record<string, string> = {
   system: '系统提示词',
   tools: '工具定义',
-  skills: '技能清单',
-  memory: '记忆与项目说明',
   chat: '对话历史',
   files: '读取的文件',
   results: '工具结果',

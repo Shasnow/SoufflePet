@@ -115,7 +115,7 @@
 
 ### 3.1.2 上下文水位与分项
 
-`LlmChatService` 每次组装请求时把系统块（人设 / 记忆 / 技能 / 工作区说明文件）、工具定义与历史一起交给 `PromptComposition`，按来源拆成 `system / tools / skills / memory / chat / files / results` 的分项估算，并通过 `IChatSession.OnPromptComposed` 回给会话。会话先用这份估算显示水位（界面加 `≈`）；服务端返回 `usage.input_tokens` 后，`ContextMeter` 把分项等比缩放到实测值，实测远大于估算时把差额单列 `upstream`。请求在途、新实测值还没回来时，水位用「上次实测 + 估算增量」锚定（`_contextEstimateAtCount` 与实测值一起落盘在 `state.json`）。自动压缩优先用实测值判断；只有估算可用时触发线收紧到九成，避免估算虚高误压。
+`LlmChatService` 每次组装请求时把系统块（人设 / 记忆 / 技能 / 工作区说明文件）、工具定义与历史一起交给 `PromptComposition`，按来源拆成 `system / tools / chat / files / results` 的分项估算（系统提示词整体算一项，系统块只作为它的明细），并通过 `IChatSession.OnPromptComposed` 回给会话。会话先用这份估算显示水位（界面加 `≈`）；服务端返回 `usage.input_tokens` 后，`ContextMeter` 把分项等比缩放到实测值，实测远大于估算时把差额单列 `upstream`。请求在途、新实测值还没回来时，水位用「上次实测 + 估算增量」锚定（`_contextEstimateAtCount` 与实测值一起落盘在 `state.json`）。自动压缩优先用实测值判断；只有估算可用时触发线收紧到九成，避免估算虚高误压。
 
 ### 3.2 平台消息
 
