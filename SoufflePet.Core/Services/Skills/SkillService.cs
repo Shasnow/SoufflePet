@@ -171,15 +171,11 @@ public sealed class SkillService(SouffleSettings settings) : ISkillService
         try
         {
             using var archive = ZipFile.OpenRead(archivePath);
-            var entries = archive.Entries
-                .Where(e => !string.IsNullOrEmpty(e.Name) && !IsJunk(e.FullName))
-                .ToList();
+            var entries = ZipPackage.ReadEntries(archive);
 
             // 取层级最浅的 SKILL.md 作为技能入口，它所在的目录就是技能目录
-            var entry = entries
-                .Where(e => string.Equals(e.Name, "SKILL.md", StringComparison.OrdinalIgnoreCase))
-                .OrderBy(e => e.FullName.Count(c => c == '/'))
-                .FirstOrDefault();
+            var entry = ZipPackage.FindShallowest(entries,
+                item => string.Equals(item.Name, "SKILL.md", StringComparison.OrdinalIgnoreCase));
             if (entry is null) return new SkillOperationResult(false, "压缩包里没有找到 SKILL.md");
 
             var prefix = entry.FullName[..^entry.Name.Length]; // 形如 "my-skill/"，根目录时为空串
@@ -190,23 +186,7 @@ public sealed class SkillService(SouffleSettings settings) : ISkillService
             var existed = Directory.Exists(target);
             Directory.CreateDirectory(target);
 
-            var targetRoot = Path.GetFullPath(target) + Path.DirectorySeparatorChar;
-            foreach (var item in entries)
-            {
-                if (!item.FullName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
-
-                var relative = item.FullName[prefix.Length..];
-                if (relative.Length == 0) continue;
-
-                var destination = Path.GetFullPath(
-                    Path.Combine(target, relative.Replace('/', Path.DirectorySeparatorChar)));
-
-                // 防目录穿越：解压结果必须仍落在技能目录内
-                if (!destination.StartsWith(targetRoot, StringComparison.OrdinalIgnoreCase)) continue;
-
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                item.ExtractToFile(destination, overwrite: true);
-            }
+            ZipPackage.ExtractUnder(entries, prefix, target);
 
             Logger.Information("skill installed {Skill} from {Archive}", folder, archivePath);
             return new SkillOperationResult(
@@ -290,31 +270,12 @@ public sealed class SkillService(SouffleSettings settings) : ISkillService
 
         foreach (var candidate in candidates)
         {
-            var name = Sanitize(candidate);
+            var name = ZipPackage.SanitizeName(candidate);
             if (name.Length > 0) return name;
         }
 
         return "skill";
     }
-
-    /// <summary>换成合法的目录名：不允许的字符换成连字符；多个候选都为空时由调用方继续尝试下一个。</summary>
-    private static string Sanitize(string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return string.Empty;
-
-        var invalid = Path.GetInvalidFileNameChars();
-        var builder = new StringBuilder(name.Trim().Length);
-        foreach (var ch in name.Trim())
-            builder.Append(invalid.Contains(ch) ? '-' : ch);
-
-        var result = builder.ToString().Trim(' ', '.', '-');
-        return result is "" or "." or ".." ? string.Empty : result;
-    }
-
-    /// <summary>压缩包里的系统垃圾（__MACOSX、.DS_Store 等）不参与安装。</summary>
-    private static bool IsJunk(string path) =>
-        path.StartsWith("__MACOSX/", StringComparison.OrdinalIgnoreCase)
-        || path.Split('/').Any(part => part.StartsWith('.'));
 
     /// <summary>技能目录在界面上的标签：工作目录内用相对路径，家目录用 ~ 开头，其余给绝对路径。</summary>
     public string DescribeDirectory(string directory)

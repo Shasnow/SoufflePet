@@ -329,11 +329,6 @@ public sealed partial class PluginService
         return name.Length == 0 ? fallback : name;
     }
 
-    /// <summary>压缩包里的系统垃圾（__MACOSX、.DS_Store 等）不参与安装。</summary>
-    private static bool IsJunk(string path) =>
-        path.StartsWith("__MACOSX/", StringComparison.OrdinalIgnoreCase)
-        || path.Split('/').Any(part => part.StartsWith('.'));
-
     private static Exception Unwrap(Exception exception) =>
         exception is TargetInvocationException { InnerException: { } inner } ? inner : exception;
 

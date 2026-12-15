@@ -897,7 +897,7 @@ public sealed partial class ChatSession
     }
 
     private static bool IsImagePath(string path) =>
-        Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp" or ".gif" or ".bmp";
+        ChatTools.ImageExtensions.Contains(Path.GetExtension(path));
 
     private static string? NormalizeDirectory(string? path)
     {

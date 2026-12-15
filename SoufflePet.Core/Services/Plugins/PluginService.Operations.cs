@@ -127,15 +127,11 @@ public sealed partial class PluginService
         try
         {
             using var archive = ZipFile.OpenRead(archivePath);
-            var entries = archive.Entries
-                .Where(e => !string.IsNullOrEmpty(e.Name) && !IsJunk(e.FullName))
-                .ToList();
+            var entries = ZipPackage.ReadEntries(archive);
 
             // 取层级最浅的 plugin.json 作为清单入口，它所在的目录就是插件根目录
-            var manifestEntry = entries
-                .Where(e => string.Equals(e.Name, ManifestFileName, StringComparison.OrdinalIgnoreCase))
-                .OrderBy(e => e.FullName.Count(c => c == '/'))
-                .FirstOrDefault();
+            var manifestEntry = ZipPackage.FindShallowest(entries,
+                entry => string.Equals(entry.Name, ManifestFileName, StringComparison.OrdinalIgnoreCase));
             if (manifestEntry is null) return new PluginInstallResult(false, "插件包里没有找到 plugin.json");
 
             PluginManifest manifest;
@@ -152,22 +148,7 @@ public sealed partial class PluginService
             Directory.CreateDirectory(target);
 
             var targetRoot = Path.GetFullPath(target) + Path.DirectorySeparatorChar;
-            foreach (var entry in entries)
-            {
-                if (!entry.FullName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
-
-                var relative = entry.FullName[prefix.Length..];
-                if (relative.Length == 0) continue;
-
-                var destination = Path.GetFullPath(
-                    Path.Combine(target, relative.Replace('/', Path.DirectorySeparatorChar)));
-
-                // 防目录穿越：解压结果必须仍落在插件目录内
-                if (!destination.StartsWith(targetRoot, StringComparison.OrdinalIgnoreCase)) continue;
-
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                entry.ExtractToFile(destination, overwrite: true);
-            }
+            ZipPackage.ExtractUnder(entries, prefix, target);
 
             var assemblyPath = Path.GetFullPath(Path.Combine(target, manifest.Assembly));
             if (!assemblyPath.StartsWith(targetRoot, StringComparison.OrdinalIgnoreCase) || !File.Exists(assemblyPath))

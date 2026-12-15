@@ -84,12 +84,6 @@ export function formatDuration(seconds: number): string {
   return minutes > 0 ? `${hours} 小时 ${minutes} 分钟` : `${hours} 小时`
 }
 
-export function previewText(text: string, max = 30): string {
-  const single = text.replace(/\s+/g, ' ').trim()
-  if (!single) return '新会话'
-  return single.length > max ? `${single.slice(0, max)}…` : single
-}
-
 export function firstLine(text: string): string | null {
   for (const line of text.split('\n')) {
     const trimmed = line.trim()

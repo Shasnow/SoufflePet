@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Shasnow
 
 import { describe, expect, it } from 'vitest'
-import { formatClock, formatDuration, formatMessageTime, formatPercent, formatTokens, previewText } from './format'
+import { formatClock, formatDuration, formatMessageTime, formatPercent, formatTokens } from './format'
 
 describe('format helpers', () => {
   it('formats token counts', () => {
@@ -18,11 +18,9 @@ describe('format helpers', () => {
     expect(formatDuration(3720)).toBe('1 小时 2 分钟')
   })
 
-  it('formats clock and previews without newlines', () => {
+  it('formats clock', () => {
     const iso = new Date(2026, 10, 5, 9, 7, 0).toISOString()
     expect(formatClock(iso)).toMatch(/^09:07$/)
-    expect(previewText('  hello\nworld  ')).toBe('hello world')
-    expect(previewText('x'.repeat(40))).toHaveLength(31)
   })
 
   it('adds the date to messages from other days', () => {

@@ -232,8 +232,3 @@ export function onAccentCss(onAccent: OnAccent, hue: number): string {
     ? oklchCss({ l: DARK_TEXT_L, c: 0.01, h: hue })
     : oklchCss({ l: LIGHT_TEXT_L, c: 0.005, h: hue })
 }
-
-export function formatPercent(value: number, digits = 1): string {
-  if (!Number.isFinite(value)) return '—'
-  return `${(value * 100).toFixed(digits)}%`
-}

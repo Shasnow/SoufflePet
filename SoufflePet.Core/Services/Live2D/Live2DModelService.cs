@@ -70,19 +70,15 @@ public sealed class Live2DModelService(SouffleSettings settings) : ILive2DModelS
         try
         {
             using var archive = OpenArchive(archivePath);
-            var entries = archive.Entries
-                .Where(e => !string.IsNullOrEmpty(e.Name) && !IsJunk(e.FullName))
-                .ToList();
+            var entries = ZipPackage.ReadEntries(archive);
 
             // 取层级最浅的 model3.json 作为模型入口，它所在的目录就是模型目录
-            var modelEntry = entries
-                .Where(e => e.Name.EndsWith(".model3.json", StringComparison.OrdinalIgnoreCase))
-                .OrderBy(e => e.FullName.Count(c => c == '/'))
-                .FirstOrDefault();
+            var modelEntry = ZipPackage.FindShallowest(entries,
+                entry => entry.Name.EndsWith(".model3.json", StringComparison.OrdinalIgnoreCase));
             if (modelEntry is null) return new Live2DModelResult(false, "压缩包里没有找到 model3.json");
 
             var prefix = modelEntry.FullName[..^modelEntry.Name.Length]; // 形如 "DeepSeek/"，根目录时为空串
-            var folder = Sanitize(prefix.Length > 0
+            var folder = ZipPackage.SanitizeName(prefix.Length > 0
                 ? prefix.TrimEnd('/').Split('/')[^1]
                 : Path.GetFileNameWithoutExtension(archivePath));
             if (folder.Length == 0) folder = "model";
@@ -91,23 +87,7 @@ public sealed class Live2DModelService(SouffleSettings settings) : ILive2DModelS
             var existed = Directory.Exists(target);
             Directory.CreateDirectory(target);
 
-            var targetRoot = Path.GetFullPath(target) + Path.DirectorySeparatorChar;
-            foreach (var item in entries)
-            {
-                if (!item.FullName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
-
-                var relative = item.FullName[prefix.Length..];
-                if (relative.Length == 0) continue;
-
-                var destination = Path.GetFullPath(
-                    Path.Combine(target, relative.Replace('/', Path.DirectorySeparatorChar)));
-
-                // 防目录穿越：解压结果必须仍落在模型目录内
-                if (!destination.StartsWith(targetRoot, StringComparison.OrdinalIgnoreCase)) continue;
-
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                item.ExtractToFile(destination, overwrite: true);
-            }
+            ZipPackage.ExtractUnder(entries, prefix, target);
 
             var stem = ModelStem(modelEntry.Name);
             var modelJson = Path.Combine(target, modelEntry.Name);
@@ -322,25 +302,6 @@ public sealed class Live2DModelService(SouffleSettings settings) : ILive2DModelS
             stream.Dispose();
             throw;
         }
-    }
-
-    /// <summary>压缩包里的系统垃圾（__MACOSX、.DS_Store 等）不参与导入。</summary>
-    private static bool IsJunk(string path) =>
-        path.StartsWith("__MACOSX/", StringComparison.OrdinalIgnoreCase)
-        || path.Split('/').Any(part => part.StartsWith('.'));
-
-    /// <summary>换成合法的目录名：不允许的字符换成连字符。</summary>
-    private static string Sanitize(string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return string.Empty;
-
-        var invalid = Path.GetInvalidFileNameChars();
-        var builder = new System.Text.StringBuilder(name.Trim().Length);
-        foreach (var ch in name.Trim())
-            builder.Append(invalid.Contains(ch) ? '-' : ch);
-
-        var result = builder.ToString().Trim(' ', '.', '-');
-        return result is "" or "." or ".." ? string.Empty : result;
     }
 
     /// <summary>path 是否位于 root 目录内（不包含 root 自身）；比较忽略大小写并兼容跨盘符。</summary>
