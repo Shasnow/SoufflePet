@@ -232,6 +232,7 @@ public sealed class ChatTriggerRouter : IDisposable
     /// <summary>
     /// 定时任务投递：指定了目标会话时直接进入该会话（不切换用户当前活动会话），
     /// 否则投递到该任务工作区下的同名独立会话（未指定工作区则全局）。
+    /// 目标会话正在处理对话时跳过本次触发，只在会话里留一条提示，不排队也不并发。
     /// </summary>
     private async Task RouteScheduledTaskAsync(ScheduledTaskTrigger trigger)
     {
@@ -240,6 +241,19 @@ public sealed class ChatTriggerRouter : IDisposable
             if (_disposed) return;
 
             var session = await ResolveScheduledTargetAsync(trigger).ConfigureAwait(false);
+
+            // 目标会话正忙（正在生成回复、处理排队消息或回滚）：本次定时任务直接跳过，
+            // 不排队也不并发——提醒插进用户正在进行的对话会打乱上下文，排队则可能延迟到失去提醒意义。
+            if (session.IsBusy)
+            {
+                Logger.Information(
+                    "skip scheduled task on busy session task={Task} session={Session}",
+                    trigger.Name,
+                    session.Id);
+                await session.AddNoticeAsync(
+                    $"⏰ 定时任务「{trigger.Name}」因目标会话正在处理对话，已跳过本次执行。").ConfigureAwait(false);
+                return;
+            }
 
             var target = string.IsNullOrWhiteSpace(trigger.SessionId) ? string.Empty : "（指定会话）";
             var display = $"⏰ 定时任务「{trigger.Name}」{target}：{Preview(trigger.Content)}";

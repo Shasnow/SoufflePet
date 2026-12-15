@@ -1256,6 +1256,43 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SkipsScheduledTriggerWhileTargetSessionIsBusy()
+    {
+        var gate = new TaskCompletionSource();
+        async IAsyncEnumerable<LlmStreamEvent> Blocking([EnumeratorCancellation] CancellationToken token)
+        {
+            await gate.Task.WaitAsync(token);
+            yield return new LlmTextDelta("收到");
+        }
+
+        var manager = CreateManager(new FakeLlm((_, _, token) => Blocking(token)));
+        var target = manager.ActiveSession!;
+
+        // 让目标会话进入忙碌：这轮回复卡在 gate 上，会话一直在生成
+        var sending = target.SendAsync("慢慢回答", null, CancellationToken.None);
+        Assert.NotNull(await WaitForAsync(() => target.IsBusy ? target : null));
+
+        var scheduler = new FakeScheduledTriggerSource();
+        using var platforms = new PlatformService();
+        using var router = new ChatTriggerRouter(manager, platforms, scheduler);
+
+        scheduler.Fire(new ScheduledTaskTrigger("task-1", "日报", "总结今天的进展", SessionId: target.Id));
+
+        // 忙碌时不投递任务内容，只在会话里留一条「已跳过」提示
+        var notice = await WaitForAsync(() => target.Snapshot.Messages.FirstOrDefault(message =>
+            message.Kind == ChatMessageKinds.Notice && message.Text.Contains("跳过")));
+        Assert.Contains("日报", notice.Text);
+
+        gate.SetResult();
+        await sending;
+        await target.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        // 本次触发没有被排队：会话里只有一开始那一轮回复
+        Assert.DoesNotContain(target.Snapshot.Messages, message => message.Text.Contains("总结今天的进展"));
+        Assert.Single(target.Snapshot.Messages, message => message.Kind == ChatMessageKinds.Assistant);
+    }
+
+    [Fact]
     public async Task ResolveAsyncDoesNotChangeActiveSession()
     {
         var manager = CreateManager(new FakeLlm((_, _, _) => Streams(new LlmTextDelta("ok"))));
