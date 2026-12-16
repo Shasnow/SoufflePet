@@ -8,20 +8,20 @@ namespace SoufflePet.Core.Models;
 /// <summary>ask_user 工具的问题参数：模型给出问题正文与预设选项，界面固定再附带一个自由输入项。</summary>
 public sealed class AskUserQuestion
 {
-    [Description("问题正文，一句话")]
+    [Description("The question text, one sentence")]
     public string Question { get; set; } = string.Empty;
 
-    [Description("预设选项，2-5 个；每项 { text, description }，description 可省略")]
+    [Description("Preset options, 2-5 items; each is { text, description }, description optional")]
     public AskUserOption[]? Options { get; set; }
 }
 
 /// <summary>ask_user 工具的一个预设选项：文本 + 可选说明。</summary>
 public sealed class AskUserOption
 {
-    [Description("选项文本，简短；用「（推荐）」标记推荐项")]
+    [Description("Option text, keep it short; mark a recommended option with \"(recommended)\"")]
     public string Text { get; set; } = string.Empty;
 
-    [Description("可选说明，一句话")]
+    [Description("Optional explanation, one sentence")]
     public string? Description { get; set; }
 }
 

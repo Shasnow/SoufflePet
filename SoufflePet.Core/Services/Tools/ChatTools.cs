@@ -161,125 +161,125 @@ public sealed partial class ChatTools
             AIFunctionFactory.Create(
                 WebSearch,
                 "web_search",
-                "联网搜索实时信息"),
+                "Search the web for current information"),
             AIFunctionFactory.Create(
                 GetExpressions,
                 "get_expressions",
-                "列出当前 Live2D 模型的可用表情，和当前显示的表情"),
+                "List the available expressions of the current Live2D model and the one being shown"),
             AIFunctionFactory.Create(
                 SetExpression,
                 "set_expression",
-                "切换桌宠的 Live2D 表情；空字符串表示恢复默认"),
+                "Switch the pet's Live2D expression; an empty string restores the default"),
             AIFunctionFactory.Create(
                 ReadFile,
                 "read_file",
-                "读取文件内容，支持文本、图片、音频"),
+                "Read file contents; supports text, images and audio"),
             AIFunctionFactory.Create(
                 RunPwshCommand,
                 "pwsh",
-                "执行 PowerShell 命令，返回退出码与输出"),
+                "Run a PowerShell command and return its exit code and output"),
             AIFunctionFactory.Create(
                 SpawnSubagent,
                 "subagent",
-                "创建子代理执行独立子任务：子代理在独立子会话里后台运行，立即返回，不会阻塞当前回复"),
+                "Create a subagent to run an independent subtask: it runs in the background in its own sub-session and returns immediately without blocking the current reply"),
             AIFunctionFactory.Create(
                 WaitForAgent,
                 "wait_agent",
-                "等待子代理当前一轮结束并返回它的结论；留空 agent 时等待全部直接子代理"),
+                "Wait for the subagent's current turn to finish and return its conclusion; leave agent empty to wait for all direct subagents"),
             AIFunctionFactory.Create(
                 SendMessageToAgent,
                 "send_message",
-                "继续给子代理发消息：空闲时开始新一轮，执行中则排队"),
+                "Send another message to a subagent: starts a new turn when it is idle, queues when it is running"),
             AIFunctionFactory.Create(
                 AskUser,
                 "ask_user",
-                "向用户提问以补全信息：每个问题给 2-5 个预设选项，"
-                + "界面会附带一个「其他」选项；用户全部回答后返回结果"),
+                "Ask the user questions to fill in missing information: give 2-5 preset options per question; "
+                + "the UI adds an \"Other\" option; returns the answers once the user replies to all of them"),
             AIFunctionFactory.Create(
                 Remember,
                 "remember",
-                "写入长期记忆；同一个 key 会覆盖旧值"),
+                "Write to long-term memory; the same key overwrites the old value"),
             AIFunctionFactory.Create(
                 Forget,
                 "forget",
-                "删除长期记忆里的一条记录"),
+                "Delete one entry from long-term memory"),
             AIFunctionFactory.Create(
                 ReadSkill,
                 "read_skill",
-                "读取某个技能的完整说明"),
+                "Read the full instructions of a skill"),
             AIFunctionFactory.Create(
                 ListPlugins,
                 "list_plugins",
-                "列出已发现插件的 id、版本、启用状态与提供的工具"),
+                "List discovered plugins with their id, version, enabled state and provided tools"),
             AIFunctionFactory.Create(
                 SetPluginEnabled,
                 "set_plugin_enabled",
-                "启用或停用某个插件：启用后其工具从下一轮对话开始可用"),
+                "Enable or disable a plugin: once enabled, its tools are available from the next turn"),
             AIFunctionFactory.Create(
                 ReloadPlugins,
                 "reload_plugins",
-                "重新扫描插件目录，发现新增或移除的插件；已加载插件保持运行状态"),
+                "Rescan the plugin directory to discover added or removed plugins; already loaded plugins keep running"),
             AIFunctionFactory.Create(
                 ListPlatformConversations,
                 "list_platform_conversations",
-                "列出所有消息平台上当前已知的会话（群聊 / 私聊）及其会话 id"),
+                "List all conversations (group / private) currently known on the message platforms with their conversation ids"),
             AIFunctionFactory.Create(
                 ListSessions,
                 "list_sessions",
-                "列出本地会话（不含子代理会话与定时任务会话），可只列某天更新过的会话"),
+                "List local conversations (excluding subagent and scheduled-task conversations); can list only those updated on a given day"),
             AIFunctionFactory.Create(
                 GetSessionHistory,
                 "get_session_history",
-                "读取指定会话的最近 / 指定时间段（左闭右开区间）的对话记录"),
+                "Read the recent turns of a conversation, or the turns in a given time range (start inclusive, end exclusive)"),
             AIFunctionFactory.Create(
                 GetPlatformMessages,
                 "get_platform_messages",
-                "读取消息平台某个会话的最近消息"),
+                "Read recent messages from a conversation on a message platform"),
             AIFunctionFactory.Create(
                 SendPlatformMessage,
                 "send_platform_message",
-                "向消息平台的某个会话发送消息"),
+                "Send a message to a conversation on a message platform"),
             AIFunctionFactory.Create(
                 SendPlatformAttachment,
                 "send_platform_attachment",
-                "向消息平台的某个会话发送文件"),
+                "Send a file to a conversation on a message platform"),
             AIFunctionFactory.Create(
                 ShowFile,
                 "show_file",
-                "在聊天界面展示文件"),
+                "Show a file in the chat UI"),
             AIFunctionFactory.Create(
                 WriteFile,
                 "write_file",
-                "写入文本文件：新建或整体覆盖；相对路径按当前会话工作区解析"),
+                "Write a text file: create it or overwrite it entirely; relative paths resolve against the current session workspace"),
             AIFunctionFactory.Create(
                 EditFile,
                 "edit_file",
-                "编辑文本文件：把一段旧文本替换成新文本；返回改动摘要"),
+                "Edit a text file by replacing a piece of old text with new text; returns a summary of the change"),
             AIFunctionFactory.Create(
                 Grep,
                 "grep",
-                "用 .NET 正则搜索文件内容，按文件分组返回匹配行与行号；区分大小写，忽略大小写请写 (?i) 前缀，"
-                + "默认跳过 .git、node_modules 等目录与隐藏文件；"
-                + "最多 250 条，更多时给出完整匹配列表的保存路径"),
+                "Search file contents with a .NET regex and return matching lines with line numbers grouped by file; case-sensitive, prefix (?i) to ignore case, "
+                + "skips .git, node_modules and hidden files by default; "
+                + "at most 250 matches; when there are more, the path of the full match list is returned"),
             AIFunctionFactory.Create(
                 Glob,
                 "glob",
-                "按 glob 模式查找文件（不含目录），包含隐藏文件、默认跳过 .git / node_modules 等目录"
-                + "（includeIgnored 为 true 时连它们一起搜）；"
-                + "按修改时间倒序返回最多 100 个路径，更多时保留前 100 个并给出完整列表的保存路径"),
+                "Find files (not directories) by glob pattern, including hidden files and skipping .git / node_modules by default"
+                + " (includeIgnored=true searches those too); "
+                + "returns up to 100 paths sorted by modification time, newest first; when there are more, the first 100 are kept and the path of the full list is returned"),
             AIFunctionFactory.Create(
                 ListScheduledTasks,
                 "list_scheduled_tasks",
-                "列出当前的所有定时任务"),
+                "List all scheduled tasks"),
             AIFunctionFactory.Create(
                 ScheduledTask,
                 ScheduledTaskToolName,
-                "定时任务工具：用 action 选择操作——get 查看单条详情、"
-                + "create 新建、update 修改、delete 删除"),
+                "Scheduled task tool: action selects the operation - get reads one task in detail, "
+                + "create creates, update modifies, delete removes"),
             AIFunctionFactory.Create(
                 GetStatistics,
                 "get_statistics",
-                "查询统计信息")
+                "Query statistics")
         ];
         LocalToolNames = [.. Tools.Select(t => t.Name)];
     }

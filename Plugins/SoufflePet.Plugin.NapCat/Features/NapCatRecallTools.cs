@@ -22,15 +22,15 @@ internal sealed class NapCatRecallTools
         tools.Add(AIFunctionFactory.Create(
             RecallAsync,
             "qq_recall_message",
-            "撤回一条 QQ 消息：自己发送的消息 2 分钟内可以撤回，群管理员 / 群主撤回自己的消息不受时间限制；"
-            + "群聊里机器人是管理员时可以撤回其他普通成员的消息（不限发送时间），"
-            + "但撤不了群主与管理员的消息。"));
+            "Recall a QQ message: your own messages can be recalled within 2 minutes, while group admins / owners have no time limit for their own messages; "
+            + "in group chats, a bot that is an admin can recall other regular members' messages (no time limit), "
+            + "but cannot recall messages from the group owner or admins."));
     }
 
     private Task<string> RecallAsync(
-        [Description("要撤回的消息 id；留空时撤回自己在该会话最近发送的一条消息")]
+        [Description("Id of the message to recall; when empty, recalls your latest message in that conversation")]
         string? messageId = null,
-        [Description("会话 id，形如 group:12345 或 private:777；messageId 留空时必填")]
+        [Description("Conversation id, e.g. group:12345 or private:777; required when messageId is empty")]
         string? conversationId = null,
         CancellationToken cancellationToken = default)
         => _recall.RecallAsync(messageId, conversationId, cancellationToken);

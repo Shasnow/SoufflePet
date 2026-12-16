@@ -12,29 +12,29 @@ namespace SoufflePet.Core.Services.Tools;
 public sealed partial class ChatTools
 {
     private Task<string> SpawnSubagent(
-        [Description("交给子代理执行的完整提示词：写清目标、范围与期望的返回格式")]
+        [Description("Full prompt for the subagent: state the goal, scope and expected return format")]
         string prompt,
-        [Description("一句话简述本次子代理任务，作为子会话标题与工具气泡展示")]
+        [Description("One-line summary of the subagent task, used as the sub-session title and tool bubble label")]
         string description,
-        [Description("子代理名称（可选，便于之后用名称指定它）")]
+        [Description("Subagent name (optional; lets you refer to it by name later)")]
         string? name = null,
-        [Description("子代理使用的模型 key（可选，留空沿用父会话的模型）")]
+        [Description("Model key for the subagent (optional; empty reuses the parent conversation's model)")]
         string? modelKey = null,
         CancellationToken cancellationToken = default) =>
         _subagents.SpawnAsync(new SubagentRequest(prompt, description, name, modelKey), cancellationToken);
 
     private Task<string> WaitForAgent(
-        [Description("要等待的子代理名称或会话 id（可选；留空等待全部直接子代理）")]
+        [Description("Subagent name or conversation id to wait for (optional; empty waits for all direct subagents)")]
         string? agent = null,
-        [Description("最长等待秒数，默认 30，允许范围 10–3600")]
+        [Description("Maximum wait in seconds, default 30, allowed range 10-3600")]
         int timeoutSeconds = 30,
         CancellationToken cancellationToken = default) =>
         _subagents.WaitAsync(agent, timeoutSeconds, cancellationToken);
 
     private Task<string> SendMessageToAgent(
-        [Description("子代理名称或会话 id")]
+        [Description("Subagent name or conversation id")]
         string agent,
-        [Description("要发送给子代理的消息；子代理正在执行时会排队")]
+        [Description("Message to send to the subagent; queued while it is running")]
         string message,
         CancellationToken cancellationToken = default) =>
         _subagents.SendAsync(agent, message, cancellationToken);

@@ -20,7 +20,7 @@ public sealed partial class ChatTools
     /// 停止对话时取消等待，按「用户没有回答」返回。
     /// </summary>
     private async Task<string> AskUser(
-        [Description("问题列表，每个问题给 2-5 个预设选项")]
+        [Description("Questions to ask, each with 2-5 preset options")]
         AskUserQuestion[]? questions,
         CancellationToken cancellationToken)
     {
@@ -59,11 +59,11 @@ public sealed partial class ChatTools
     /// 其余二进制文件只回报文件信息，不把乱码塞进提示词。
     /// </summary>
     private static AIContent[] ReadFile(
-        [Description("文件绝对路径")]
+        [Description("Absolute file path")]
         string path,
-        [Description("文本起始行号（从 1 开始），默认 1")]
+        [Description("Start line for text reading (1-based), default 1")]
         int offset = 1,
-        [Description("最多返回的行数，默认 2000")]
+        [Description("Maximum number of lines to return, default 2000")]
         int limit = ReadFileDefaultLines)
     {
         var target = path.Trim();
@@ -238,9 +238,9 @@ public sealed partial class ChatTools
     /// <summary>执行 shell 命令：优先 PowerShell 7（pwsh），未安装时回退到 Windows PowerShell。</summary>
     private async Task<string> RunPwshCommand(
         [Description(
-            "要执行的 PowerShell 命令")]
+            "PowerShell command to run")]
         string command,
-        [Description("命令超时时间（秒），默认 30，最大 1800")]
+        [Description("Command timeout in seconds, default 30, max 1800")]
         int timeoutSeconds = DefaultShellTimeoutSeconds,
         CancellationToken cancellationToken = default)
     {

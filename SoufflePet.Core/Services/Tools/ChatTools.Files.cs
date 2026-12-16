@@ -13,9 +13,9 @@ public sealed partial class ChatTools
 {
     /// <summary>在本地对话窗口展示图片或文件卡片。</summary>
     private string ShowFile(
-        [Description("本地文件的绝对路径")]
+        [Description("Absolute path of the local file")]
         string path,
-        [Description("展示文件名")]
+        [Description("Display file name")]
         string? displayName = null)
     {
         if (!TryResolveLocalFile(path, out var fullPath, out var info, out var error)) return error;
@@ -34,9 +34,9 @@ public sealed partial class ChatTools
     /// 成功后把差异交给界面展示；内容没变化时不写盘。
     /// </summary>
     private async Task<string> WriteFile(
-        [Description("文件路径：绝对路径，或相对当前会话工作区的路径")]
+        [Description("File path: absolute, or relative to the current session workspace")]
         string path,
-        [Description("要写入的完整文本内容")]
+        [Description("Full text content to write")]
         string content,
         CancellationToken cancellationToken = default)
     {
@@ -66,13 +66,13 @@ public sealed partial class ChatTools
     /// 多处匹配时必须显式 replace_all，避免误改。
     /// </summary>
     private async Task<string> EditFile(
-        [Description("文件路径：绝对路径，或相对当前会话工作区的路径")]
+        [Description("File path: absolute, or relative to the current session workspace")]
         string path,
-        [Description("要替换的旧文本；匹配时忽略换行符差异")]
+        [Description("Old text to replace; line-ending differences are ignored when matching")]
         string oldString,
-        [Description("替换后的新文本")]
+        [Description("New replacement text")]
         string newString,
-        [Description("是否替换全部匹配（默认 false；存在多个匹配时必须显式开启）")]
+        [Description("Replace all matches (default false; must be enabled explicitly when there are multiple matches)")]
         bool replaceAll = false,
         CancellationToken cancellationToken = default)
     {

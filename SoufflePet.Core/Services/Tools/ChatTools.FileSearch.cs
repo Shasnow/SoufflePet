@@ -17,12 +17,12 @@ public sealed partial class ChatTools
     /// 命中按文件分组返回「行号: 行内容」，最多 250 条，超出时把完整匹配列表写入文件并回报路径。
     /// </summary>
     private string Grep(
-        [Description("要搜索的正则表达式（.NET 语法，区分大小写；忽略大小写用 (?i) 前缀，"
-            + "搜索字面量需转义 \\ . * + ? ( ) [ ] { } | ^ $ 等字符）")]
+        [Description("Regex to search for (.NET syntax, case-sensitive; prefix (?i) to ignore case; "
+            + "escape literal characters such as \\ . * + ? ( ) [ ] { } | ^ $)")]
         string pattern,
-        [Description("搜索的文件或目录，默认当前会话工作区；相对路径按工作区解析")]
+        [Description("File or directory to search; defaults to the current session workspace, relative paths resolve against the workspace")]
         string? path = null,
-        [Description("只搜索文件名/相对路径匹配该 glob 的文件，如 *.ts、*.{js,jsx}；不支持多个模式或取反")]
+        [Description("Only search files whose name/relative path matches this glob, e.g. *.ts, *.{js,jsx}; multiple patterns or negation are not supported")]
         string? include = null,
         CancellationToken cancellationToken = default)
     {
@@ -288,12 +288,12 @@ public sealed partial class ChatTools
     /// 完整列表写入会话目录下的 tool-results 并回报路径。
     /// </summary>
     private string Glob(
-        [Description("要匹配的 glob 模式，如 **/*.ts、src/**/*.test.js、*.{js,tsx}；"
-            + "不含 / 的模式匹配任意深度的文件名，含 / 时按相对路径锚定层级；不区分大小写")]
+        [Description("Glob pattern to match, e.g. **/*.ts, src/**/*.test.js, *.{js,tsx}; "
+            + "a pattern without / matches file names at any depth, a pattern with / is anchored to the relative path; case-insensitive")]
         string pattern,
-        [Description("搜索目录，默认当前会话工作区；相对路径按工作区解析")]
+        [Description("Directory to search; defaults to the current session workspace, relative paths resolve against the workspace")]
         string? path = null,
-        [Description("是否连 .git、node_modules、bin 等目录一起搜索，默认 false")]
+        [Description("Also search directories such as .git, node_modules, bin; default false")]
         bool includeIgnored = false,
         CancellationToken cancellationToken = default)
     {

@@ -32,9 +32,9 @@ public sealed partial class ChatTools
     /// 摘要与总量都做截断，避免一次调用把上下文撑爆。
     /// </summary>
     private async Task<string> WebSearch(
-        [Description("搜索关键词；百度侧只取前 72 个字符")]
+        [Description("Search keywords; Baidu only uses the first 72 characters")]
         string query,
-        [Description("时间范围：week、month、semiyear、year；不传表示不限")]
+        [Description("Time range: week, month, semiyear, year; omitted means no limit")]
         string? recency = null,
         CancellationToken cancellationToken = default)
     {
@@ -127,22 +127,22 @@ public sealed partial class ChatTools
     }
 
     private Task<string> SetExpression(
-        [Description("表情名称（取自 get_expressions），空字符串表示恢复默认")]
+        [Description("Expression name (from get_expressions); an empty string restores the default")]
         string? name)
         => _expressions.SetExpressionAsync(name);
 
     private string Remember(
-        [Description("记忆的键，简短词，如「称呼」")]
+        [Description("Memory key, a short word, e.g. 'nickname'")]
         string key,
-        [Description("记忆的内容，一句话")] string value)
+        [Description("Memory content, one sentence")] string value)
         => _memory.Remember(key, value);
 
     private string Forget(
-        [Description("要删除的记忆键")] string key)
+        [Description("Memory key to delete")] string key)
         => _memory.Forget(key);
 
     private string ReadSkill(
-        [Description("技能名称")] string name)
+        [Description("Skill name")] string name)
     {
         if (_skills.DiscoverEnabled().FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)) is not { } skill)
             return $"没有名为「{name}」的可用技能，请从系统提示词的技能清单中选择。";
@@ -182,8 +182,8 @@ public sealed partial class ChatTools
 
     /// <summary>启用或停用插件：插件服务负责加载/卸载，这里校验 id 并转述结果。</summary>
     private async Task<string> SetPluginEnabled(
-        [Description("插件 id，取自 list_plugins")] string pluginId,
-        [Description("启用/停用")] bool enabled,
+        [Description("Plugin id, from list_plugins")] string pluginId,
+        [Description("Enable/disable")] bool enabled,
         CancellationToken cancellationToken = default)
     {
         var id = pluginId.Trim();
@@ -235,33 +235,33 @@ public sealed partial class ChatTools
     /// 不确定时先用 <c>list_platform_conversations</c> 查询。
     /// </summary>
     private Task<string> GetPlatformMessages(
-        [Description("消息平台 id，例如 napcat")]
+        [Description("Message platform id, e.g. napcat")]
         string platform,
         [Description(PlatformPromptHints.ConversationParameter)]
         string conversation,
-        [Description("最多读取多少条最近消息，默认 20")]
+        [Description("Maximum number of recent messages to read, default 20")]
         int limit = 20)
         => _platforms.GetMessagesAsync(platform, conversation, limit);
 
     /// <summary>向指定会话发送消息；会话 id 取自 <c>&lt;platform_message conversation="…"&gt;</c> 属性。</summary>
     private Task<string> SendPlatformMessage(
-        [Description("消息平台 id，例如 napcat")]
+        [Description("Message platform id, e.g. napcat")]
         string platform,
         [Description(PlatformPromptHints.ConversationParameter)]
         string conversation,
-        [Description("要发送的消息内容")]
+        [Description("Message content to send")]
         string message)
         => _platforms.SendMessageAsync(platform, conversation, message);
 
     /// <summary>向指定会话发送图片或文件；发送前按审批规则向用户确认。</summary>
     private async Task<string> SendPlatformAttachment(
-        [Description("消息平台 id，例如 napcat")]
+        [Description("Message platform id, e.g. napcat")]
         string platform,
         [Description(PlatformPromptHints.ConversationParameter)]
         string conversation,
-        [Description("本地文件的绝对路径")]
+        [Description("Absolute path of the local file")]
         string path,
-        [Description("展示文件名")]
+        [Description("Display file name")]
         string? displayName = null,
         CancellationToken cancellationToken = default)
     {

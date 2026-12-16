@@ -25,35 +25,35 @@ public sealed class ComputerUsePlugin : PluginBase
         tools.Add(AIFunctionFactory.Create(
             ListWindows,
             "list_windows",
-            "列出当前屏幕上的可见窗口"));
+            "List the visible windows on the current screen"));
         tools.Add(AIFunctionFactory.Create(
             TakeScreenshot,
             "take_screenshot",
-            "截取屏幕或窗口画面"));
+            "Capture the screen or a window"));
         tools.Add(AIFunctionFactory.Create(
             MouseClick,
             "mouse_click",
-            "在屏幕坐标处点击鼠标。坐标是屏幕物理像素，原点为屏幕左上角；"));
+            "Click the mouse at screen coordinates. Coordinates are physical screen pixels with the origin at the top-left of the screen;"));
         tools.Add(AIFunctionFactory.Create(
             MouseDrag,
             "mouse_drag",
-            "按住鼠标从起点拖到终点后松开，用于拖动窗口、滑块、选择文本等。"));
+            "Hold the mouse and drag from the start point to the end point, then release; use it to move windows, sliders, select text, etc."));
         tools.Add(AIFunctionFactory.Create(
             MouseScroll,
             "mouse_scroll",
-            "在屏幕坐标处滚动鼠标滚轮，正数向上、负数向下。"));
+            "Scroll the mouse wheel at screen coordinates; positive scrolls up, negative scrolls down."));
         tools.Add(AIFunctionFactory.Create(
             KeyboardPress,
             "keyboard_press",
-            "按下并松开一个按键。"));
+            "Press and release a single key."));
         tools.Add(AIFunctionFactory.Create(
             KeyboardHotkey,
             "keyboard_hotkey",
-            "按下一组组合键，如 ctrl+s、alt+tab、win+d。"));
+            "Press a key combination, e.g. ctrl+s, alt+tab, win+d."));
         tools.Add(AIFunctionFactory.Create(
             KeyboardType,
             "keyboard_type",
-            "向当前焦点窗口输入文本，支持中文等 Unicode 字符。"));
+            "Type text into the focused window; supports Unicode characters such as Chinese."));
 
         Context.Logger.LogInformation("已就绪，共 {Count} 个工具", tools.Count);
     }
@@ -62,7 +62,7 @@ public sealed class ComputerUsePlugin : PluginBase
     /// 截图结果直接以 AIContent 集合返回：对话服务会把图片拆出来走多模态通道。
     /// </summary>
     private static AIContent[] TakeScreenshot(
-        [Description("窗口标题，可只写一部分；不传则截取光标所在显示器")]
+        [Description("Window title, a partial match is enough; omitted captures the monitor under the cursor")]
         string? window = null)
     {
         if (!OperatingSystem.IsWindows())
@@ -106,13 +106,13 @@ public sealed class ComputerUsePlugin : PluginBase
 
     /// <summary>在屏幕坐标处单击/双击：Win32 鼠标事件会真的作用到光标下的程序上。</summary>
     private static string MouseClick(
-        [Description("屏幕 X 坐标（物理像素）")]
+        [Description("Screen X coordinate (physical pixels)")]
         int x,
-        [Description("屏幕 Y 坐标（物理像素）")]
+        [Description("Screen Y coordinate (physical pixels)")]
         int y,
-        [Description("按键：left、right、middle，默认 left")]
+        [Description("Button: left, right, middle; default left")]
         string button = "left",
-        [Description("是否双击，默认 false")]
+        [Description("Whether to double-click, default false")]
         bool doubleClick = false)
     {
         if (!OperatingSystem.IsWindows())
@@ -125,17 +125,17 @@ public sealed class ComputerUsePlugin : PluginBase
 
     /// <summary>按住鼠标从起点拖到终点后松开：中途分步移动，适合拖窗口、滑块和选区。</summary>
     private static async Task<string> MouseDrag(
-        [Description("起点 X 坐标（物理像素）")]
+        [Description("Start X coordinate (physical pixels)")]
         int fromX,
-        [Description("起点 Y 坐标（物理像素）")]
+        [Description("Start Y coordinate (physical pixels)")]
         int fromY,
-        [Description("终点 X 坐标（物理像素）")]
+        [Description("End X coordinate (physical pixels)")]
         int toX,
-        [Description("终点 Y 坐标（物理像素）")]
+        [Description("End Y coordinate (physical pixels)")]
         int toY,
-        [Description("按键：left、right、middle，默认 left")]
+        [Description("Button: left, right, middle; default left")]
         string button = "left",
-        [Description("拖拽时长（毫秒），默认 500，范围 100-5000")]
+        [Description("Drag duration in milliseconds, default 500, range 100-5000")]
         int durationMs = 500,
         CancellationToken cancellationToken = default)
     {
@@ -151,11 +151,11 @@ public sealed class ComputerUsePlugin : PluginBase
 
     /// <summary>在指定位置滚动滚轮：先移动光标，再按格数发送滚轮事件。</summary>
     private static string MouseScroll(
-        [Description("屏幕 X 坐标（物理像素）")]
+        [Description("Screen X coordinate (physical pixels)")]
         int x,
-        [Description("屏幕 Y 坐标（物理像素）")]
+        [Description("Screen Y coordinate (physical pixels)")]
         int y,
-        [Description("滚动格数：正数向上、负数向下，范围 -50 到 50")]
+        [Description("Scroll notches: positive up, negative down, range -50 to 50")]
         int notches)
     {
         if (!OperatingSystem.IsWindows())
@@ -168,8 +168,8 @@ public sealed class ComputerUsePlugin : PluginBase
 
     /// <summary>按下并松开一个键：Enter、Esc、方向键、F 键或单个字母数字。</summary>
     private static string KeyboardPress(
-        [Description("键名：字母、数字、f1-f24，或 enter、esc、tab、space、backspace、delete、insert、"
-                     + "home、end、pageup、pagedown、up、down、left、right、ctrl、shift、alt、win")]
+        [Description("Key name: letters, digits, f1-f24, or enter, esc, tab, space, backspace, delete, insert, "
+                     + "home, end, pageup, pagedown, up, down, left, right, ctrl, shift, alt, win")]
         string key)
     {
         if (!OperatingSystem.IsWindows())
@@ -181,7 +181,7 @@ public sealed class ComputerUsePlugin : PluginBase
 
     /// <summary>按下组合键：修饰键按住，主键按下再松开，最后逆序松开修饰键。</summary>
     private static string KeyboardHotkey(
-        [Description("组合键，用 + 连接，如 ctrl+shift+s、alt+tab、win+d")]
+        [Description("Key combination joined with +, e.g. ctrl+shift+s, alt+tab, win+d")]
         string keys)
     {
         if (!OperatingSystem.IsWindows())
@@ -193,7 +193,7 @@ public sealed class ComputerUsePlugin : PluginBase
 
     /// <summary>逐字符输入文本：走 Unicode 通道，不受输入法影响。</summary>
     private static string KeyboardType(
-        [Description("要输入的文本，可含换行与中文")]
+        [Description("Text to type; may contain newlines and Chinese")]
         string text)
     {
         if (!OperatingSystem.IsWindows())

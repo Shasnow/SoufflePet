@@ -21,19 +21,19 @@ public sealed partial class ChatTools
     /// 其余参数按行为取用，不适用的参数忽略。各行为的参数校验与结果见对应的私有方法。
     /// </summary>
     private Task<string> ScheduledTask(
-        [Description("操作：get=查看单条详情、create=新建、update=修改、delete=删除")] string action,
-        [Description("任务 id 或唯一的任务名称（get / update / delete 必填；可先用 list_scheduled_tasks 查询）")] string? id = null,
-        [Description("任务名称，例如「喝水提醒」")] string? name = null,
-        [Description("任务内容，例如「提醒我该喝水了」")] string? content = null,
-        [Description("调度方式：once=单次、daily=每日、weekly=每周、monthly=每月、interval=固定间隔；create 不传按单次处理，update 不传保持原调度")] string? kind = null,
-        [Description("触发时刻，24 小时制 HH:mm，例如 09:30；interval 方式不需要")] string? time = null,
-        [Description("once 方式的触发日期 yyyy-MM-dd，例如 2026-10-27；不传表示今天")] string? date = null,
-        [Description("weekly 方式选中的星期，逗号分隔，1=周一 … 7=周日，例如 \"1,3,5\"；留空表示每天")] string? weekdays = null,
-        [Description("monthly 方式每月几号触发，1-31；当月没有该日期时按当月最后一天（如 31 号在 2 月按 28/29 号）")] int? dayOfMonth = null,
-        [Description("interval 方式的间隔分钟数，1-10080；不传默认 60")] int? intervalMinutes = null,
-        [Description("是否启用；create 不传默认启用，update 不传保持原样")] bool? enabled = null,
-        [Description("任务执行时使用的工作区目录；相对路径按当前会话工作区解析，不传则投递到全局定时任务会话；update 传空字符串表示改回全局")] string? workspace = null,
-        [Description("投递目标会话 id 或标题；指定后提醒直接进入该会话（工作区不再生效）。不传则使用任务独立会话；update 传空字符串表示改回任务独立会话")] string? session = null,
+        [Description("Action: get=view one task, create=create, update=modify, delete=delete")] string action,
+        [Description("Task id or a unique task name (required for get / update / delete; use list_scheduled_tasks to look it up first)")] string? id = null,
+        [Description("Task name, e.g. 'drink water reminder'")] string? name = null,
+        [Description("Task content, e.g. 'remind me to drink water'")] string? content = null,
+        [Description("Schedule kind: once, daily, weekly, monthly, interval; create defaults to once, update keeps the current schedule when omitted")] string? kind = null,
+        [Description("Trigger time in 24-hour HH:mm, e.g. 09:30; not needed for interval")] string? time = null,
+        [Description("Trigger date for once in yyyy-MM-dd, e.g. 2026-10-27; omitted means today")] string? date = null,
+        [Description("Weekdays for weekly, comma separated, 1=Monday to 7=Sunday, e.g. '1,3,5'; empty means every day")] string? weekdays = null,
+        [Description("Day of month for monthly, 1-31; if the month is shorter the last day is used (e.g. 31 in February means 28/29)")] int? dayOfMonth = null,
+        [Description("Interval in minutes for interval, 1-10080; default 60")] int? intervalMinutes = null,
+        [Description("Whether the task is enabled; create defaults to enabled, update keeps the current state when omitted")] bool? enabled = null,
+        [Description("Workspace directory the task runs in; relative paths resolve against the current session workspace; omitted delivers to the global scheduled-task conversation; update with an empty string reverts to global")] string? workspace = null,
+        [Description("Target conversation id or title; when set, reminders go straight to that conversation (workspace no longer applies). Omitted uses the task's own conversation; update with an empty string reverts to the task's own conversation")] string? session = null,
         CancellationToken cancellationToken = default)
     {
         var verb = action?.Trim().ToLowerInvariant() ?? string.Empty;
@@ -76,7 +76,7 @@ public sealed partial class ChatTools
     /// id 或唯一名称都可以定位（与修改 / 删除工具一致）。
     /// </summary>
     private string GetScheduledTask(
-        [Description("任务 id 或唯一的任务名称")] string id)
+        [Description("Task id or a unique task name")] string id)
         => _scheduledTasks.FindTask(id) is { } task
             ? DescribeTask(task)
             : TaskLookupFailed(id, _scheduledTasks.ListScheduledTasks());
@@ -105,17 +105,17 @@ public sealed partial class ChatTools
 
     /// <summary>新建定时任务：校验参数后交给调度服务落盘。</summary>
     private async Task<string> CreateScheduledTask(
-        [Description("任务名称，例如「喝水提醒」")] string name,
-        [Description("任务内容，例如「提醒我该喝水了」")] string content,
-        [Description("调度方式：once=单次、daily=每日、weekly=每周、monthly=每月、interval=固定间隔；不传按单次处理")] string? kind = null,
-        [Description("触发时刻，24 小时制 HH:mm，例如 09:30；interval 方式不需要")] string? time = null,
-        [Description("once 方式的触发日期 yyyy-MM-dd，例如 2026-10-27；不传表示今天")] string? date = null,
-        [Description("weekly 方式选中的星期，逗号分隔，1=周一 … 7=周日，例如 \"1,3,5\"；留空表示每天")] string? weekdays = null,
-        [Description("monthly 方式每月几号触发，1-31；当月没有该日期时按当月最后一天（如 31 号在 2 月按 28/29 号）")] int? dayOfMonth = null,
-        [Description("interval 方式的间隔分钟数，1-10080；不传默认 60")] int? intervalMinutes = null,
-        [Description("是否启用；不传默认启用")] bool? enabled = null,
-        [Description("任务执行时使用的工作区目录；相对路径按当前会话工作区解析，不传则投递到全局定时任务会话")] string? workspace = null,
-        [Description("投递目标会话 id 或标题；指定后提醒直接进入该会话（工作区不再生效）。不传则使用任务独立会话")] string? session = null,
+        [Description("Task name, e.g. 'drink water reminder'")] string name,
+        [Description("Task content, e.g. 'remind me to drink water'")] string content,
+        [Description("Schedule kind: once, daily, weekly, monthly, interval; omitted means once")] string? kind = null,
+        [Description("Trigger time in 24-hour HH:mm, e.g. 09:30; not needed for interval")] string? time = null,
+        [Description("Trigger date for once in yyyy-MM-dd, e.g. 2026-10-27; omitted means today")] string? date = null,
+        [Description("Weekdays for weekly, comma separated, 1=Monday to 7=Sunday, e.g. '1,3,5'; empty means every day")] string? weekdays = null,
+        [Description("Day of month for monthly, 1-31; if the month is shorter the last day is used (e.g. 31 in February means 28/29)")] int? dayOfMonth = null,
+        [Description("Interval in minutes for interval, 1-10080; default 60")] int? intervalMinutes = null,
+        [Description("Whether the task is enabled; default true")] bool? enabled = null,
+        [Description("Workspace directory the task runs in; relative paths resolve against the current session workspace; omitted delivers to the global scheduled-task conversation")] string? workspace = null,
+        [Description("Target conversation id or title; when set, reminders go straight to that conversation (workspace no longer applies). Omitted uses the task's own conversation")] string? session = null,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(content))
@@ -149,18 +149,18 @@ public sealed partial class ChatTools
 
     /// <summary>修改定时任务：校验参数后交给调度服务落盘（只改传入的字段）。</summary>
     private async Task<string> UpdateScheduledTask(
-        [Description("要修改的任务 id")] string id,
-        [Description("新的任务名称；不传保持原样")] string? name = null,
-        [Description("新的任务内容；不传保持原样")] string? content = null,
-        [Description("新的调度方式：once/daily/weekly/monthly/interval；不传保持原样")] string? kind = null,
-        [Description("新的触发时刻，HH:mm；不传保持原样")] string? time = null,
-        [Description("once 方式的新触发日期 yyyy-MM-dd；不传保持原样")] string? date = null,
-        [Description("weekly 方式新的星期，例如 \"1,3,5\"；传空字符串表示每天；不传保持原样")] string? weekdays = null,
-        [Description("monthly 方式新的触发日期（1-31）；不传保持原样")] int? dayOfMonth = null,
-        [Description("interval 方式新的间隔分钟数，1-10080；不传保持原样")] int? intervalMinutes = null,
-        [Description("是否启用；不传保持原样")] bool? enabled = null,
-        [Description("新的工作区目录；相对路径按当前会话工作区解析，传空字符串表示改回全局定时任务会话；不传保持原样")] string? workspace = null,
-        [Description("新的投递目标会话 id 或标题；指定后工作区不再生效，传空字符串表示改回任务独立会话；不传保持原样")] string? session = null,
+        [Description("Id of the task to modify")] string id,
+        [Description("New task name; omitted keeps the current one")] string? name = null,
+        [Description("New task content; omitted keeps the current one")] string? content = null,
+        [Description("New schedule kind: once/daily/weekly/monthly/interval; omitted keeps the current one")] string? kind = null,
+        [Description("New trigger time, HH:mm; omitted keeps the current one")] string? time = null,
+        [Description("New trigger date for once, yyyy-MM-dd; omitted keeps the current one")] string? date = null,
+        [Description("New weekdays for weekly, e.g. '1,3,5'; an empty string means every day; omitted keeps the current one")] string? weekdays = null,
+        [Description("New day of month for monthly (1-31); omitted keeps the current one")] int? dayOfMonth = null,
+        [Description("New interval in minutes for interval, 1-10080; omitted keeps the current one")] int? intervalMinutes = null,
+        [Description("Whether the task is enabled; omitted keeps the current state")] bool? enabled = null,
+        [Description("New workspace directory; relative paths resolve against the current session workspace, an empty string reverts to the global scheduled-task conversation; omitted keeps the current one")] string? workspace = null,
+        [Description("New target conversation id or title; when set the workspace no longer applies, an empty string reverts to the task's own conversation; omitted keeps the current one")] string? session = null,
         CancellationToken cancellationToken = default)
     {
         if (_scheduledTasks.FindTask(id) is not { } task) return TaskLookupFailed(id, _scheduledTasks.ListScheduledTasks());
@@ -227,7 +227,7 @@ public sealed partial class ChatTools
 
     /// <summary>删除定时任务：先查后交给调度服务删除。</summary>
     private async Task<string> DeleteScheduledTask(
-        [Description("要删除的任务 id")] string id,
+        [Description("Id of the task to delete")] string id,
         CancellationToken cancellationToken = default)
     {
         if (_scheduledTasks.FindTask(id) is not { } task) return TaskLookupFailed(id, _scheduledTasks.ListScheduledTasks());

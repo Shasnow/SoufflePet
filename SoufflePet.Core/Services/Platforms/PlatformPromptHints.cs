@@ -12,7 +12,7 @@ namespace SoufflePet.Core.Services.Platforms;
 internal static class PlatformPromptHints
 {
     /// <summary>工具参数 <c>conversation</c> 的说明（AIFunctionFactory 会把 Description 交给模型）。</summary>
-    internal const string ConversationParameter = "会话 id，形如 group:12345 或 private:777";
+    internal const string ConversationParameter = "Conversation id, e.g. group:12345 or private:777";
 
     /// <summary>
     /// 系统提示词里「消息平台接入」一节的收尾说明：先点明消息平台是什么，再解释

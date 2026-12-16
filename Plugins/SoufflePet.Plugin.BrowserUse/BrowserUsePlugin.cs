@@ -28,30 +28,30 @@ public sealed class BrowserUsePlugin : PluginBase
     {
         // 正文超长时的完整 Markdown 落在插件数据目录 web-fetch 下
         _fetcher ??= new WebFetcher(Path.Combine(Context.DataDirectory, "web-fetch"));
-        tools.Add(CreateTool(BrowserOpen, "browser_open", "在浏览器窗口里打开网址", "打开网页 · {url}"));
+        tools.Add(CreateTool(BrowserOpen, "browser_open", "Open a URL in the browser window", "打开网页 · {url}"));
         tools.Add(CreateTool(
-            BrowserSnapshot, "browser_snapshot", "读取浏览器当前网页的标题、可交互元素和正文", "读取网页"));
-        tools.Add(CreateTool(BrowserClick, "browser_click", "点击浏览器网页上的某个元素", "点击 · {reference}"));
+            BrowserSnapshot, "browser_snapshot", "Read the title, interactive elements and body text of the current browser page", "读取网页"));
+        tools.Add(CreateTool(BrowserClick, "browser_click", "Click an element on the browser page", "点击 · {reference}"));
         tools.Add(CreateTool(
             BrowserType,
             "browser_type",
-            "向浏览器网页的输入框写入文本，可选择先清空原有内容、写入后直接提交所在表单",
+            "Type text into an input on the browser page, optionally clearing the existing content first and submitting its form afterwards",
             "输入 · {reference}"));
         tools.Add(CreateTool(
             BrowserPressKey,
             "browser_press_key",
-            "向浏览器网页派发按键事件，作用于当前焦点元素或指定引用",
+            "Dispatch a key event to the browser page, targeting the focused element or the given reference",
             "按键 · {key}"));
         tools.Add(CreateTool(
-            BrowserScroll, "browser_scroll", "滚动浏览器网页或其中某个元素", "滚动 · {reference}"));
-        tools.Add(CreateTool(BrowserBack, "browser_back", "浏览器返回上一页", "返回上一页"));
-        tools.Add(CreateTool(BrowserClose, "browser_close", "关闭浏览器窗口并释放内存", "关闭浏览器"));
-        tools.Add(CreateTool(BrowserScreenshot, "browser_screenshot", "截取浏览器窗口画面。", "截取网页"));
+            BrowserScroll, "browser_scroll", "Scroll the browser page or one of its elements", "滚动 · {reference}"));
+        tools.Add(CreateTool(BrowserBack, "browser_back", "Go back to the previous page in the browser", "返回上一页"));
+        tools.Add(CreateTool(BrowserClose, "browser_close", "Close the browser window and free its memory", "关闭浏览器"));
+        tools.Add(CreateTool(BrowserScreenshot, "browser_screenshot", "Capture the browser window.", "截取网页"));
         tools.Add(AIFunctionFactory.Create(
             WebFetch,
             "web_fetch",
-            "抓取网页内容：用隐藏浏览器执行 JavaScript 后转成 Markdown，支持自定义请求头与超时；"
-            + "超长时完整结果保存到本地并在 JSON 的 savedPath 中返回路径"));
+            "Fetch web page content: render it with a hidden browser that runs JavaScript, then convert it to Markdown; supports custom headers and timeout; "
+            + "when the result is too long, the full content is saved locally and its path is returned in the JSON savedPath field"));
 
         Context.Logger.LogInformation("已就绪，共 {Count} 个工具", tools.Count);
     }
@@ -87,7 +87,7 @@ public sealed class BrowserUsePlugin : PluginBase
 
     /// <summary>打开浏览器并访问网址（懒创建窗口，只放行 http/https）。</summary>
     private Task<string> BrowserOpen(
-        [Description("要打开的网址，例如 example.com、https://example.com/page")]
+        [Description("URL to open, e.g. example.com, https://example.com/page")]
         string url,
         CancellationToken cancellationToken = default)
         => _browser.OpenAsync(url, cancellationToken);
@@ -98,38 +98,38 @@ public sealed class BrowserUsePlugin : PluginBase
 
     /// <summary>点击网页元素。</summary>
     private Task<string> BrowserClick(
-        [Description("元素引用，如 e3")]
+        [Description("Element reference, e.g. e3")]
         string reference,
         CancellationToken cancellationToken = default)
         => _browser.ClickAsync(reference, cancellationToken);
 
     /// <summary>向网页输入框写入文本，可选择清空原值与直接提交。</summary>
     private Task<string> BrowserType(
-        [Description("元素引用，如 e3")]
+        [Description("Element reference, e.g. e3")]
         string reference,
-        [Description("要写入的文本")]
+        [Description("Text to write")]
         string text,
-        [Description("是否先清空原有内容，默认 true")]
+        [Description("Whether to clear the existing content first, default true")]
         bool clear = true,
-        [Description("是否在写入后提交所在表单，默认 false")]
+        [Description("Whether to submit the surrounding form after typing, default false")]
         bool submit = false,
         CancellationToken cancellationToken = default)
         => _browser.TypeAsync(reference, text, clear, submit, cancellationToken);
 
     /// <summary>向网页派发按键事件。</summary>
     private Task<string> BrowserPressKey(
-        [Description("按键名：Enter、Tab、Escape、Backspace、Delete、Home、End、PageUp、PageDown、方向键或单个字符")]
+        [Description("Key name: Enter, Tab, Escape, Backspace, Delete, Home, End, PageUp, PageDown, arrow keys or a single character")]
         string key,
-        [Description("作用元素的引用，如 e3；不传则作用于当前焦点元素")]
+        [Description("Reference of the target element, e.g. e3; omitted targets the focused element")]
         string? reference = null,
         CancellationToken cancellationToken = default)
         => _browser.PressKeyAsync(key, reference, cancellationToken);
 
     /// <summary>滚动网页或指定元素。</summary>
     private Task<string> BrowserScroll(
-        [Description("滚动像素数，正数向下、负数向上")]
+        [Description("Scroll pixels; positive scrolls down, negative up")]
         int deltaY,
-        [Description("要滚动的元素引用，如 e3；不传则滚动整个页面")]
+        [Description("Element reference to scroll, e.g. e3; omitted scrolls the whole page")]
         string? reference = null,
         CancellationToken cancellationToken = default)
         => _browser.ScrollAsync(deltaY, reference, cancellationToken);
@@ -159,12 +159,12 @@ public sealed class BrowserUsePlugin : PluginBase
 
     /// <summary>抓取网页：HTTP 拿状态码与类型，HTML 交给隐藏的 WebView2 执行 JS 后取回完整 DOM。</summary>
     private Task<string> WebFetch(
-        [Description("要抓取的网页 URL，必须是 http/https 完整地址")]
+        [Description("URL to fetch; must be a full http/https address")]
         string url,
-        [Description("等待页面加载与 JavaScript 渲染完成的超时秒数，默认 30，范围 1-120")]
+        [Description("Timeout in seconds for page load and JavaScript rendering, default 30, range 1-120")]
         int? timeoutSeconds = null,
-        [Description("附加请求头，键值对对象，例如 {\"Authorization\":\"Bearer xxx\",\"Accept-Language\":\"zh-CN\"}；"
-                     + "留空使用默认值。只作用于该页面的同站请求")]
+        [Description("Additional request headers as a key-value object, e.g. {\"Authorization\":\"Bearer xxx\",\"Accept-Language\":\"zh-CN\"}; "
+                     + "leave empty to use the defaults. Applies only to same-site requests of that page")]
         Dictionary<string, string>? headers = null,
         CancellationToken cancellationToken = default)
         => (_fetcher ?? throw new InvalidOperationException("网页抓取尚未初始化。"))

@@ -18,9 +18,9 @@ public sealed partial class ChatTools
     /// 两类会话都仍可按 id 用 get_session_history 直接读取。
     /// </summary>
     private string ListSessions(
-        [Description("只列出该日期更新过的会话，格式 yyyy-MM-dd；不传则列出全部会话")]
+        [Description("Only list conversations updated on this date, format yyyy-MM-dd; omitted lists all conversations")]
         string? date = null,
-        [Description("是否包含定时任务的独立会话，默认 false（不列出）")]
+        [Description("Whether to include the scheduled tasks' own conversations; default false (not listed)")]
         bool includeScheduledTasks = false)
     {
         var store = ChatSessionStore.CreateDefault();
@@ -43,13 +43,13 @@ public sealed partial class ChatTools
 
     /// <summary>读取指定会话最近若干轮或指定时间段的用户与助手消息（含子代理会话）。</summary>
     private string GetSessionHistory(
-        [Description("会话 id")]
+        [Description("Conversation id")]
         string sessionId,
-        [Description("最多返回多少轮对话（默认 20，上限 200；传 start/end 时忽略）")]
+        [Description("Maximum number of turns to return (default 20, max 200; ignored when start/end are given)")]
         int maxTurns = SessionHistoryDefaultTurns,
-        [Description("可选，起始时间，格式 yyyy-MM-ddTHH:mm")]
+        [Description("Optional start time, format yyyy-MM-ddTHH:mm")]
         string? start = null,
-        [Description("可选，结束时间")]
+        [Description("Optional end time")]
         string? end = null)
     {
         var id = (sessionId ?? string.Empty).Trim();

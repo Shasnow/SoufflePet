@@ -38,7 +38,7 @@ public sealed class PlatformPromptHintsTests
     {
         var hint = PlatformPromptHints.ConversationParameter;
 
-        Assert.Contains("会话 id", hint);
+        Assert.Contains("Conversation id", hint);
         Assert.Contains("group:12345", hint);
         Assert.Contains("private:777", hint);
     }
