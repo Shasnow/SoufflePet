@@ -68,14 +68,16 @@ public sealed class ChatTriggerRouter : IDisposable
 
             var senderName = notification.Sender is { Length: > 0 } name ? name : "未知发送者";
             // display 只给界面用；发给模型的内容用 XML 标记包裹，避免和用户正文混淆。
+            // 展示行与模型看到的正文用同一份 FormatVisibleContent，二者保持一致。
             // 会话名（群名 / 对方昵称）有就带上：只看 group:123456 认不出是哪个群。
             var where = string.IsNullOrWhiteSpace(notification.ConversationId)
                 ? notification.PlatformId
                 : notification.ConversationName is { Length: > 0 } conversationName
                     ? $"{notification.PlatformId} · {notification.ConversationId}（{conversationName}）"
                     : $"{notification.PlatformId} · {notification.ConversationId}";
+            var content = FormatVisibleContent(notification);
             var display = $"{PlatformNoticePrefix} {where} · {senderName}{FormatMarks(notification)}：" +
-                          $"{(notification.Content.Length > 0 ? notification.Content : "（无正文）")}";
+                          $"{(content.Length > 0 ? content : "（无正文）")}";
             _ = session.EnqueueSystemTurnAsync(BuildPlatformPrompt(notification), display, isPlatformNotice: true);
         }
         catch (Exception ex)
@@ -201,10 +203,25 @@ public sealed class ChatTriggerRouter : IDisposable
         }
 
         builder.AppendLine("<content>");
-        builder.AppendLine(EscapeText(notification.Content));
+        builder.AppendLine(EscapeText(FormatVisibleContent(notification)));
         builder.Append("</content>\n</platform_message>");
         return builder.ToString();
     }
+
+    /// <summary>
+    /// 展示行与提示词共用的可见正文：平台同时 @ 了桌宠和其他群友时，插件已把「@桌宠」
+    /// 从正文里去掉，正文只剩 <c>@其他人</c>，模型容易误以为这条 @ 与自己无关。
+    /// 此时在正文前补上「@你」，让模型看到自己也在被 @ 的名单里。
+    /// 命令必须保持以 <c>/</c> 开头，因此不做补写；原始正文（历史记录）不变。
+    /// </summary>
+    private static string FormatVisibleContent(PlatformIncomingMessage notification)
+        => HasInlineSelfMention(notification) ? "@你 " + notification.Content : notification.Content;
+
+    /// <summary>是否需要把「@你」直接写进可见正文（同时 @ 了其他人才需要）。</summary>
+    private static bool HasInlineSelfMention(PlatformIncomingMessage notification)
+        => notification.MentionsSelf
+           && notification.Content.Contains('@')
+           && !SlashCommandParser.TryParse(notification.Content, out _);
 
     /// <summary>转义正文里的尖括号，避免平台用户发来的内容提前闭合 XML 标记。</summary>
     private static string EscapeText(string value) => value
@@ -219,7 +236,8 @@ public sealed class ChatTriggerRouter : IDisposable
     private static string FormatMarks(PlatformIncomingMessage notification)
     {
         var marks = new List<string>(2);
-        if (notification.MentionsSelf) marks.Add("@你");
+        // 可见正文里已经补上「@你」时不再重复拼标记，展示行与实际内容保持一致
+        if (notification.MentionsSelf && !HasInlineSelfMention(notification)) marks.Add("@你");
         if (notification.Quote is { Length: > 0 } quote) marks.Add($"引用 {quote}");
         return marks.Count == 0 ? string.Empty : $"（{string.Join(" · ", marks)}）";
     }

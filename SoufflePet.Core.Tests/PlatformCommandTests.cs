@@ -202,6 +202,36 @@ public sealed class PlatformCommandTests : IAsyncLifetime
         Assert.DoesNotContain("@你", prompt);
     }
 
+    /// <summary>
+    /// 同时 @ 桌宠与其他群友：插件把「@桌宠」从正文去掉后，正文只剩 @其他人，
+    /// 展示行与提示词正文都补上「@你」，让界面与模型看到的内容一致；
+    /// 不再重复拼「（@你）」标记。
+    /// </summary>
+    [Fact]
+    public async Task SelfMentionAlongsideOthersIsVisibleToModel()
+    {
+        _napcat.Push("@张三 今天去哪", senderId: "20002", mentionsSelf: true);
+
+        var session = await WaitForInboxAsync(messages => messages.Any(m => m.Text.Contains("@张三")));
+        var notice = Assert.Single(session.Snapshot.Messages, m => m.Text.Contains("@张三"));
+        Assert.Contains("· 小明：@你 @张三 今天去哪", notice.Text);
+        Assert.DoesNotContain("（@你）", notice.Text);
+
+        var prompt = await WaitForPromptAsync(text => text.Contains("@张三"));
+        Assert.Contains("mentions_you=\"true\"", prompt);
+        Assert.Contains("<content>\n@你 @张三 今天去哪\n</content>", prompt.Replace("\r\n", "\n"));
+    }
+
+    [Fact]
+    public async Task OtherMentionWithoutSelfDoesNotAddMarker()
+    {
+        _napcat.Push("@张三 今天去哪", senderId: "20002");
+
+        var prompt = await WaitForPromptAsync(text => text.Contains("@张三"));
+        Assert.DoesNotContain("mentions_you", prompt);
+        Assert.Contains("<content>\n@张三 今天去哪\n</content>", prompt.Replace("\r\n", "\n"));
+    }
+
     [Fact]
     public async Task MentionWithoutBodyStillReachesTheModel()
     {
