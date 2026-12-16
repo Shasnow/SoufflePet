@@ -200,15 +200,12 @@ public sealed partial class LlmChatService(
     /// 随每轮提问变化的「当前时间」不写进系统提示词，改由 ChatSession 追加到本轮用户消息末尾
     /// 并随消息进入历史，让「系统提示词 + 历史对话」这段前缀逐字节稳定，后续提问可以持续命中缓存。
     /// 调整顺序前请先读这段注释。
-    /// </summary>
-    private string BuildSystemPrompt() => string.Concat(BuildSystemBlocks().Select(block => block.Text));
 
-    /// <summary>
     /// 系统提示词的分块形式：拼接结果与 <see cref="BuildSystemPrompt" /> 逐字节一致，
     /// 只是把每块的来源（人设 / 平台 / 技能 / 记忆 / 工作区说明文件）保留下来，供分项明细使用。
     /// 分块顺序必须与上面注释里的顺序一致，否则前缀缓存会整段失效。
     /// </summary>
-    private IReadOnlyList<PromptBlock> BuildSystemBlocks()
+    private List<PromptBlock> BuildSystemBlocks()
     {
         var blocks = new List<PromptBlock>(8);
 

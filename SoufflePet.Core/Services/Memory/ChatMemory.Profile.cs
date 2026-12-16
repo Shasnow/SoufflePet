@@ -87,11 +87,7 @@ public sealed partial class ChatMemory
         builder.AppendLine();
         builder.AppendLine("## 记忆系统");
         builder.AppendLine();
-        builder.AppendLine("使用`remember/forget`命令来`记住/遗忘`记忆，记忆跨会话共享，当记忆与具体项目或定时任务有关时，优先考虑更新项目下的`SOUFFLE.md`文件或定时任务内容，而不是长期记忆档案。以下是之前对话里记忆的信息，回答时可以自然使用，不要生硬复述。");
-        builder.AppendLine();
-        builder.AppendLine("### 长期记忆");
-        builder.AppendLine();
-        foreach (var line in profileLines) builder.AppendLine(line);
+        builder.AppendLine("使用`remember/forget`命令来`记住/遗忘`记忆，记忆跨会话共享，当记忆与具体项目或定时任务有关时，优先考虑更新项目下的`SOUFFLE.md`文件或定时任务内容，而不是长期记忆档案。记忆里的信息回答时可以自然使用，不要生硬复述。");
         builder.AppendLine();
         builder.AppendLine("### 隐私与记忆使用规则");
         builder.AppendLine();
@@ -115,5 +111,9 @@ public sealed partial class ChatMemory
 
         回答前问一句：**这句话如果被当事人看到，她会不会不舒服？** 会，就换一种说法或不说。
         """);
+        builder.AppendLine();
+        builder.AppendLine("### 长期记忆");
+        builder.AppendLine();
+        foreach (var line in profileLines) builder.AppendLine(line);
     }
 }
