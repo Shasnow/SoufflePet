@@ -49,8 +49,8 @@ public sealed partial class ChatMemory
     /// <summary>工具调用记录（参与检索；启动时按标准 tool 消息重建请求上下文）。</summary>
     public const string ToolRole = "tool";
 
-    /// <summary>内存里保留的最大历史轮数，也是启动时读取的行数。</summary>
-    private const int MaxTurnsInMemory = 2000;
+    /// <summary>单次读取/缓存的轮次记录上限：启动恢复、翻页与尾部缓存共用。</summary>
+    internal const int MaxTurnsInMemory = 2000;
 
     /// <summary>档案条数上限，超出丢弃最久未更新的。</summary>
     private const int MaxProfileEntries = 30;
@@ -105,7 +105,6 @@ public sealed partial class ChatMemory
         _summaryPath = Path.Combine(root, "summary.md");
 
         LoadProfile();
-        LoadTurns();
         LoadState();
         LoadSummary();
     }

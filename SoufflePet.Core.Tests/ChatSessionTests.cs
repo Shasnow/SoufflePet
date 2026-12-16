@@ -118,6 +118,52 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task LoadsOlderMessagesFromDiskAfterRestart()
+    {
+        var llm = new FakeLlm((_, _, _) => Streams(new LlmTextDelta("好")));
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+
+        // 60 轮对话（120 条气泡），超过首屏的 50 条
+        for (var i = 0; i < 60; i++)
+        {
+            await session.SendAsync($"问题{i}", null, CancellationToken.None);
+            await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        var id = session.Id;
+        await manager.DisposeAsync();
+        _manager = null!;
+
+        var reloaded = new ChatSessionManager(_settings, _factory, _store);
+        try
+        {
+            var opened = await reloaded.OpenAsync(id, CancellationToken.None);
+            var first = opened.Snapshot;
+            Assert.True(first.HasOlderMessages);
+            Assert.Equal(50, first.Messages.Count);
+            Assert.Equal("问题35", first.Messages[0].Text);
+
+            var older = await opened.LoadOlderMessagesAsync(
+                first.Messages[0].Id, 20, CancellationToken.None);
+            Assert.True(older.HasMore);
+            Assert.Equal(20, older.Messages.Count);
+            Assert.Equal("问题25", older.Messages[0].Text);
+
+            var oldest = await opened.LoadOlderMessagesAsync(
+                older.Messages[0].Id, 200, CancellationToken.None);
+            Assert.False(oldest.HasMore);
+            Assert.Equal(50, oldest.Messages.Count);
+            Assert.Equal("问题0", oldest.Messages[0].Text);
+            Assert.Equal(120, opened.Snapshot.Messages.Count);
+        }
+        finally
+        {
+            await reloaded.DisposeAsync();
+        }
+    }
+
+    [Fact]
     public async Task AutoCompactsWhenContextExceedsWindow()
     {
         // 窗口 64K → 保留预算约 6.5K token、触发线约 54.9K token；轮数与拆分点无关
@@ -166,6 +212,56 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.True(summaryAt > doneAt);
         Assert.True(summaryAt < messages.Count - 1);
         Assert.Equal("回复", messages[^1].Text);
+        // 轮内自动压缩的开始与完成提示都属于本轮过程，不能按 notice 独立成轮
+        Assert.Equal(ChatMessageKinds.Progress, messages[startedAt].Kind);
+        Assert.Equal(ChatMessageKinds.Progress, messages[doneAt].Kind);
+    }
+
+    [Fact]
+    public async Task KeepsEarlierMessagesVisibleAfterRestartWhenCompacted()
+    {
+        _settings.DefaultContextWindowTokens = 64 * 1024;
+
+        async IAsyncEnumerable<LlmStreamEvent> StreamAsync(
+            IReadOnlyList<Microsoft.Extensions.AI.ChatMessage> history)
+        {
+            await Task.Yield();
+            yield return new LlmTextDelta("回复");
+        }
+
+        var llm = new FakeLlm(
+            (_, history, _) => StreamAsync(history),
+            actualInput: (_, history) => TokenEstimator.EstimateMessages(history) + 10_000);
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+
+        // 第一轮把上下文撑到触发线以上，第二轮请求前自动压缩，只保留最近一轮原文
+        await session.SendAsync($"第一条问题 {new string('a', 210_000)}", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await session.SendAsync("第二条问题", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        var id = session.Id;
+        await manager.DisposeAsync();
+        _manager = null!;
+
+        var reloaded = new ChatSessionManager(_settings, _factory, _store);
+        try
+        {
+            var opened = await reloaded.OpenAsync(id, CancellationToken.None);
+            var messages = opened.Snapshot.Messages;
+            // 模型上下文仍只保留压缩窗口，但界面要恢复全部轮次：更早的提问不能丢
+            Assert.Contains(messages, message =>
+                message.Kind == ChatMessageKinds.User &&
+                message.Text.StartsWith("第一条问题", StringComparison.Ordinal));
+            Assert.Contains(messages, message =>
+                message.Kind == ChatMessageKinds.User && message.Text == "第二条问题");
+            Assert.Equal(2, messages.Count(message => message.Kind == ChatMessageKinds.User));
+        }
+        finally
+        {
+            await reloaded.DisposeAsync();
+        }
     }
 
     [Fact]
@@ -198,6 +294,9 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
         var last = session.Snapshot.Messages.Last(message => message.Kind == ChatMessageKinds.Notice);
         Assert.Contains("已压缩上下文", last.Text);
+        // 手动压缩没有活动轮次：进度提示仍是独立 notice，不会被折进过程
+        var progress = session.Snapshot.Messages.Single(message => message.Text.Contains("正在压缩上下文"));
+        Assert.Equal(ChatMessageKinds.Notice, progress.Kind);
     }
 
     [Fact]
@@ -232,8 +331,11 @@ public sealed class ChatSessionTests : IAsyncLifetime
         var last = histories[^1];
         Assert.DoesNotContain(last, message => message.Text.Contains("<conversation_summary>"));
         Assert.Equal(1, last.Count(message => message.Role == Microsoft.Extensions.AI.ChatRole.User));
-        Assert.Contains(session.Snapshot.Messages, message => message.Text.Contains("压缩失败"));
-        Assert.Contains(session.Snapshot.Messages, message => message.Text.Contains("按轮数丢弃"));
+        var failed = Assert.Single(session.Snapshot.Messages, message => message.Text.Contains("压缩失败"));
+        var dropped = Assert.Single(session.Snapshot.Messages, message => message.Text.Contains("按轮数丢弃"));
+        // 轮内失败的压缩提示与兜底丢弃提示都属于本轮过程，不能以 notice 切断折叠
+        Assert.Equal(ChatMessageKinds.Progress, failed.Kind);
+        Assert.Equal(ChatMessageKinds.Progress, dropped.Kind);
         // 压缩没成，就没有摘要气泡（否则「摘要为空」也会让界面以为压缩成功）
         Assert.DoesNotContain(session.Snapshot.Messages, message => message.Kind == ChatMessageKinds.Summary);
     }

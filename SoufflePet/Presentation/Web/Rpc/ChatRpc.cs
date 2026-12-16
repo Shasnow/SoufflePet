@@ -247,7 +247,8 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
                     var session = await _sessions.ResolveAsync(
                         RequireString(parameters, "sessionId"), cancellationToken).ConfigureAwait(false);
                     var limit = Math.Clamp(GetLong(parameters, "limit") ?? HistoryPageSize, 1, 200);
-                    var page = PageMessages(session.Snapshot.Messages, GetString(parameters, "before"), (int)limit);
+                    var page = await session.LoadOlderMessagesAsync(
+                        GetString(parameters, "before"), (int)limit, cancellationToken).ConfigureAwait(false);
                     return new ChatHistoryPageDto([.. page.Messages.Select(MapMessage)], page.HasMore);
                 }
                 case "session.close":
@@ -586,63 +587,24 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
 
     // ===== DTO 映射 =====
 
-    private ChatSnapshotDto MapChat(ChatSessionSnapshot snapshot) => MapChat(snapshot, null);
-
-    /// <summary>
-    /// 快照转 DTO 时只带最新一页消息：长会话首帧不必下发全部气泡，
-    /// 更早的内容由 <c>session.history</c> 按 before 游标继续向前取。
-    /// </summary>
-    private ChatSnapshotDto MapChat(ChatSessionSnapshot snapshot, string? beforeMessageId)
-    {
-        var page = PageMessages(snapshot.Messages, beforeMessageId, HistoryPageSize);
-        return new(
-            snapshot.SessionId,
-            [.. page.Messages.Select(MapMessage)],
-            snapshot.Draft,
-            MapAttachments(snapshot.Attachments),
-            snapshot.Generating,
-            snapshot.Models.Select(model => new ChatModelDto(model.Key, model.Provider, model.Name, model.ModelId))
-                .ToList(),
-            snapshot.SelectedModelKey,
-            snapshot.ApprovalMode,
-            MapWorkspace(snapshot.Workspace),
-            MapWorkspaces(snapshot.Workspaces),
-            MapUsage(snapshot.Usage),
-            MapAsk(snapshot.Ask),
-            MapContextUsage(snapshot.ContextUsage),
-            page.HasMore);
-    }
-
-    /// <summary>
-    /// 取 <paramref name="beforeId" /> 之前的最近 <paramref name="limit" /> 条消息；
-    /// beforeId 为空时取最新一页。返回消息保持原顺序，HasMore 表示前面还有更早的记录。
-    /// </summary>
-    private static (IReadOnlyList<ChatMessageState> Messages, bool HasMore) PageMessages(
-        IReadOnlyList<ChatMessageState> all,
-        string? beforeId,
-        int limit)
-    {
-        var end = all.Count;
-        if (beforeId is { Length: > 0 })
-        {
-            var index = -1;
-            for (var i = 0; i < all.Count; i++)
-            {
-                if (!string.Equals(all[i].Id, beforeId, StringComparison.Ordinal)) continue;
-                index = i;
-                break;
-            }
-
-            // 游标对应的消息已被裁剪或不属于该会话：按没有更早内容处理，避免界面反复请求
-            if (index < 0) return ([], false);
-            end = index;
-        }
-
-        var start = Math.Max(0, end - limit);
-        var page = new List<ChatMessageState>(end - start);
-        for (var i = start; i < end; i++) page.Add(all[i]);
-        return (page, start > 0);
-    }
+    private ChatSnapshotDto MapChat(ChatSessionSnapshot snapshot) => new(
+        snapshot.SessionId,
+        // 首屏页已由 Core 按轮次边界截好；宿主不能再按条数二次裁剪，
+        // 否则首条游标会落到某一轮中间，与 Core 的页边界错位，翻页可能反复返回空页。
+        [.. snapshot.Messages.Select(MapMessage)],
+        snapshot.Draft,
+        MapAttachments(snapshot.Attachments),
+        snapshot.Generating,
+        snapshot.Models.Select(model => new ChatModelDto(model.Key, model.Provider, model.Name, model.ModelId))
+            .ToList(),
+        snapshot.SelectedModelKey,
+        snapshot.ApprovalMode,
+        MapWorkspace(snapshot.Workspace),
+        MapWorkspaces(snapshot.Workspaces),
+        MapUsage(snapshot.Usage),
+        MapAsk(snapshot.Ask),
+        MapContextUsage(snapshot.ContextUsage),
+        snapshot.HasOlderMessages);
 
     private ChatMessageDto MapMessage(ChatMessageState message) => new(
         message.Id,

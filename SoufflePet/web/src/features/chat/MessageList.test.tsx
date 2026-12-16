@@ -91,4 +91,78 @@ describe('MessageList', () => {
 
     expect(onLoadOlder).toHaveBeenCalledTimes(1)
   })
+
+  it('一轮结束后折叠中间过程，展开后只显示步骤标题', () => {
+    const messages: ChatMessageDto[] = [
+      { id: 'u1', kind: 'user', text: '帮我看看', time },
+      { id: 'r1', kind: 'reasoning', text: '先读文件', time, reasoningDone: true, expanded: false },
+      {
+        id: 't1',
+        kind: 'tool',
+        text: '读取完成',
+        time,
+        expanded: false,
+        tool: { name: 'read_file', args: '{}', result: 'ok', label: '读取文件' },
+      },
+      { id: 'a1', kind: 'assistant', text: '已经改好了', time },
+    ]
+
+    const { container } = render(<MessageList sessionId="s1" messages={messages} generating={false} />)
+
+    expect(screen.getByText('过程 · 思考 1 · 工具 1')).toBeTruthy()
+    expect(container.querySelector('[data-kind="reasoning"]')).toBeNull()
+    expect(container.querySelector('[data-kind="tool"]')).toBeNull()
+    expect(screen.getByText('已经改好了')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '展开本轮过程' }))
+
+    expect(container.querySelector('[data-kind="reasoning"]')).not.toBeNull()
+    expect(container.querySelector('[data-kind="tool"]')).not.toBeNull()
+    // 展开只露出步骤标题，工具结果仍要再点一次才显示
+    expect(container.querySelector('.tool-code')).toBeNull()
+  })
+
+  it('平台提醒保持可见，不随过程一起折叠', () => {
+    const messages: ChatMessageDto[] = [
+      { id: 'p1', kind: 'notice', text: 'QQ 群里有人问：今晚吃啥', time, rawText: '今晚吃啥' },
+      { id: 'r1', kind: 'reasoning', text: '先想一想', time, reasoningDone: true, expanded: false },
+      {
+        id: 't1',
+        kind: 'tool',
+        text: '查询完成',
+        time,
+        expanded: false,
+        tool: { name: 'search', args: '{}', result: 'ok', label: '搜索' },
+      },
+      { id: 'a1', kind: 'assistant', text: '吃面', time },
+    ]
+
+    const { container } = render(<MessageList sessionId="s1" messages={messages} generating={false} />)
+
+    expect(screen.getByText('QQ 群里有人问：今晚吃啥')).toBeTruthy()
+    expect(screen.getByText('过程 · 思考 1 · 工具 1')).toBeTruthy()
+    expect(container.querySelector('[data-kind="reasoning"]')).toBeNull()
+  })
+
+  it('生成中的当前轮不折叠过程', () => {
+    const messages: ChatMessageDto[] = [
+      { id: 'u1', kind: 'user', text: '帮我看看', time },
+      { id: 'r1', kind: 'reasoning', text: '先读文件', time, reasoningDone: false, expanded: false },
+      {
+        id: 't1',
+        kind: 'tool',
+        text: '读取完成',
+        time,
+        expanded: false,
+        tool: { name: 'read_file', args: '{}', result: 'ok', label: '读取文件' },
+      },
+      { id: 'a1', kind: 'assistant', text: '正在改', time },
+    ]
+
+    const { container } = render(<MessageList sessionId="s1" messages={messages} generating />)
+
+    expect(screen.queryByRole('button', { name: '展开本轮过程' })).toBeNull()
+    expect(container.querySelector('[data-kind="reasoning"]')).not.toBeNull()
+    expect(container.querySelector('[data-kind="tool"]')).not.toBeNull()
+  })
 })

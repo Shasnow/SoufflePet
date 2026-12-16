@@ -248,7 +248,8 @@ export const useChatStore = create<ChatState>()((set) => ({
           [sessionId]: {
             ...current,
             messages: [...older, ...current.messages],
-            hasMoreMessages,
+            // 没有新增消息说明游标无法前移：停止翻页，避免同一游标反复请求
+            hasMoreMessages: older.length > 0 && hasMoreMessages,
           },
         },
       }

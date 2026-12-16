@@ -49,7 +49,6 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
     private const int ToolArgumentsPreviewLength = 400;
     private const int PlatformNoticePreviewLength = 80;
     private const int MaxPendingTurns = 3;
-    private const int MaxVisibleMessages = 300;
     private const int TitleLength = 30;
     private const int WorkspaceNameLength = 40;
 
@@ -104,6 +103,8 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
     private CancellationTokenSource? _compactCts;
     private bool _disposed;
     private ChatUsageState? _usage;
+    /// <summary>界面当前已加载的消息之前是否还有更早的磁盘历史（供前端决定是否继续翻页）。</summary>
+    private bool _hasOlderMessages;
     /// <summary>服务端最近一次返回的实际输入 token（最后一段请求）；null 表示还没有可用数据或已被清空。</summary>
     private int? _contextTokensFromUsage;
     /// <summary>产生上面那个实测值时，同一版请求的估算总量：与当前估算相等，说明实测值对应的就是现在这一版请求。</summary>
@@ -160,7 +161,6 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
         _files.FileEdited += OnFileEdited;
 
         LoadRecentHistory();
-        TrimMessages();
 
         // 恢复上次记录的上下文占用，重启后底部水位条不会退回 —；
         // 压缩 / 按轮数丢弃时已经清过落盘缓存，这里直接读回可用值。
@@ -366,6 +366,13 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
         AppendBubbleAsync(ChatMessageKinds.Notice, text, rawText: rawText);
 
     /// <summary>
+    /// 追加一条轮内过程提示（自动压缩等内部进度）：属于本轮过程，界面折叠过程时一并收起，
+    /// 不像 <see cref="AddNoticeAsync" /> 那样独立成轮。
+    /// </summary>
+    public Task AddProgressAsync(string text) =>
+        AppendBubbleAsync(ChatMessageKinds.Progress, text);
+
+    /// <summary>
     /// 追加一条「上下文摘要」气泡：压缩成功后把模型写出的摘要正文摊在对话里，
     /// 让用户看得见较早的对话被折叠成了什么（正文是 Markdown，由界面渲染）。
     /// 与提示气泡一样不落盘、不进模型上下文；摘要本身另外写进 summary.md，重启后仍会挂回历史。
@@ -402,7 +409,6 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
             }
         }
 
-        TrimMessages();
         RaiseSummary();
         return Task.CompletedTask;
     }

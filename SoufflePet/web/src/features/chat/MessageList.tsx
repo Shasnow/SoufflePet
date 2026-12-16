@@ -3,10 +3,12 @@
 
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { ArrowDown } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChatMessageDto } from '@/bridge/contracts'
 import { ChatOutline } from './ChatOutline'
 import { MessageItem } from './MessageItem'
+import { ProcessGroup } from './ProcessGroup'
+import { buildTimeline } from './processGroups'
 
 interface MessageListProps {
   sessionId: string
@@ -39,15 +41,18 @@ export function MessageList({
   const prependAnchorRef = useRef<{ scrollHeight: number; scrollTop: number } | null>(null)
   const prevFirstIdRef = useRef(messages[0]?.id)
   const [atBottom, setAtBottom] = useState(true)
+  // 已手动展开的过程分组：仅当前界面有效，切换会话（组件重挂载）后回到默认折叠
+  const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(() => new Set())
+  const timeline = useMemo(() => buildTimeline(messages, generating), [messages, generating])
   const lastMessage = messages[messages.length - 1]
   const lastLength = lastMessage?.text.length ?? 0
 
   const virtualizer = useVirtualizer({
-    count: messages.length,
+    count: timeline.length,
     getScrollElement: () => parentRef.current,
     estimateSize: () => 104,
     overscan: 8,
-    getItemKey: (index) => messages[index]?.id ?? index,
+    getItemKey: (index) => timeline[index]?.key ?? index,
   })
 
   const setFollow = (next: boolean) => {
@@ -73,9 +78,33 @@ export function MessageList({
     pinToBottom()
   }
 
+  const toggleGroup = (key: string) => {
+    setExpandedGroups((current) => {
+      const next = new Set(current)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  const expandGroup = (key: string) => {
+    setExpandedGroups((current) => (current.has(key) ? current : new Set(current).add(key)))
+  }
+
   const jumpToMessage = (index: number) => {
     setFollow(false)
-    virtualizer.scrollToIndex(index, { align: 'start', behavior: 'smooth' })
+    // 原始消息下标与虚拟列表下标不再一致：先找到目标所在的时间线项
+    const timelineIndex = timeline.findIndex((item) =>
+      item.type === 'process'
+        ? index >= item.startIndex && index < item.startIndex + item.messages.length
+        : item.index === index,
+    )
+    if (timelineIndex < 0) return
+
+    const target = timeline[timelineIndex]
+    // 跳进折叠区时先展开，否则滚动到的位置只有一条「过程」标题
+    if (target.type === 'process') expandGroup(target.key)
+    virtualizer.scrollToIndex(timelineIndex, { align: 'start', behavior: 'smooth' })
   }
 
   /**
@@ -177,31 +206,46 @@ export function MessageList({
       >
         <div className="mx-auto w-full max-w-(--content-max) px-6 animate-[fade-in_160ms_ease]" ref={contentRef}>
           <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
-            {virtualizer.getVirtualItems().map((item) => {
-              const message = messages[item.index]
-              if (!message) return null
+            {virtualizer.getVirtualItems().map((virtualItem) => {
+              const item = timeline[virtualItem.index]
+              if (!item) return null
+              const isUserMessage = item.type === 'message' && item.message.kind === 'user'
               return (
                 <div
-                  key={message.id}
-                  data-index={item.index}
+                  key={item.key}
+                  data-index={virtualItem.index}
                   ref={virtualizer.measureElement}
                   // 新一轮提问前多留一点空，让「问—答—追问」的段落感更清楚
-                  className={item.index > 0 && message.kind === 'user' ? 'pt-3' : undefined}
+                  className={virtualItem.index > 0 && isUserMessage ? 'pt-3' : undefined}
                   style={{
                     position: 'absolute',
                     top: 0,
                     left: 0,
                     width: '100%',
-                    transform: `translateY(${item.start}px)`,
+                    transform: `translateY(${virtualItem.start}px)`,
                   }}
                 >
-                  <MessageItem
-                    sessionId={sessionId}
-                    message={message}
-                    generating={generating}
-                    onRollback={onRollback}
-                    streaming={generating && item.index === messages.length - 1 && message.kind === 'assistant'}
-                  />
+                  {item.type === 'process' ? (
+                    <ProcessGroup
+                      sessionId={sessionId}
+                      group={item}
+                      expanded={expandedGroups.has(item.key)}
+                      generating={generating}
+                      onToggle={() => toggleGroup(item.key)}
+                    />
+                  ) : (
+                    <MessageItem
+                      sessionId={sessionId}
+                      message={item.message}
+                      generating={generating}
+                      onRollback={onRollback}
+                      streaming={
+                        generating &&
+                        item.message.kind === 'assistant' &&
+                        item.message.id === lastMessage?.id
+                      }
+                    />
+                  )}
                 </div>
               )
             })}

@@ -37,9 +37,9 @@ interface MessageItemProps {
  * 头部（思考 / 工具 / 摘要共用）、标题（单行省略）、正文（保留换行的纯文本）。
  * 摘要气泡的正文是 Markdown、不折行，排版另写，不能套 collapseBodyClass。
  */
-const collapseHeadClass =
+export const collapseHeadClass =
   'collapse-head flex w-full items-center gap-2 px-[11px] py-2 text-left text-[12.5px] text-text-2 hover:bg-surface-2 hover:text-text-1'
-const collapseTitleClass = 'collapse-title min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap'
+export const collapseTitleClass = 'collapse-title min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap'
 const collapseBodyClass =
   'collapse-body px-3 pt-0.5 pb-3 text-[12.5px] leading-[1.65] whitespace-pre-wrap text-text-2 [overflow-wrap:anywhere]'
 const toolLabelClass = 'tool-label mb-0.5 text-[11px] tracking-[0.05em] text-text-3 uppercase'
@@ -264,11 +264,13 @@ function MessageItemInner({ sessionId, message, streaming, generating = false, o
       )
     }
 
-    case 'notice': {
+    // progress 是轮内过程提示（自动压缩等），外观与 notice 一致，但属于本轮过程
+    case 'notice':
+    case 'progress': {
       const rawText = message.rawText?.trim() ?? ''
       const canExpand = rawText.length > 0 && rawText !== message.text.trim()
       return (
-        <div className="message-row group/row flex flex-col items-start py-1.5" data-kind="notice">
+        <div className="message-row group/row flex flex-col items-start py-1.5" data-kind={message.kind}>
           <div className="bubble bubble-notice relative max-w-[min(90%,680px)] rounded-lg border border-dashed border-line bg-surface-1 px-3.25 py-2.5 text-[13px] text-text-2 wrap-anywhere">
             <div className="flex items-start gap-2">
               <Info size={14} className="mt-0.75 flex-none text-text-3" />
@@ -298,9 +300,11 @@ function MessageItemInner({ sessionId, message, streaming, generating = false, o
               </div>
             </div>
             {/* 平台消息 / 系统提醒没有正文元信息行，这里单独给出命令入口 */}
-            <div className="bubble-actions is-always mt-1 flex gap-0.5">
-              <CommandAction sessionId={sessionId} />
-            </div>
+            {message.kind === 'notice' ? (
+              <div className="bubble-actions is-always mt-1 flex gap-0.5">
+                <CommandAction sessionId={sessionId} />
+              </div>
+            ) : null}
           </div>
           {meta}
         </div>

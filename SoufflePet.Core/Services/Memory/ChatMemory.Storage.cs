@@ -55,36 +55,179 @@ public sealed partial class ChatMemory
         }
     }
 
-    private void LoadTurns()
+    /// <summary>分页读取结果：一页轮次记录，以及该方向上是否还有更早内容。</summary>
+    public readonly record struct TurnPage(IReadOnlyList<MemoryTurn> Turns, bool HasMore);
+
+    /// <summary>
+    /// 逐行流式读取 <c>conversation.jsonl</c>：不把整份历史留在内存里，
+    /// 供按需分页与按时间范围检索使用。损坏行直接跳过；文件无法打开或读取中断时
+    /// 记录警告并返回已读到的部分，避免一次临时 IO 错误让会话打不开或回滚停在半重建状态。
+    /// </summary>
+    private IEnumerable<Turn> ReadTurnLines(CancellationToken cancellationToken = default)
     {
+        if (!File.Exists(_conversationsPath)) yield break;
+
+        if (!TryOpenTurnFile(out var stream, out var reader)) yield break;
         try
         {
-            if (!File.Exists(_conversationsPath)) return;
-
-            var lines = File.ReadLines(_conversationsPath)
-                .Where(line => !string.IsNullOrWhiteSpace(line))
-                .TakeLast(MaxTurnsInMemory);
-
-            foreach (var line in lines)
+            while (true)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+                var line = ReadLineSafe(reader!, out var readFailed);
+                if (readFailed || line is null) break;
+                if (string.IsNullOrWhiteSpace(line)) continue;
+
+                Turn? turn = null;
                 try
                 {
-                    var turn = JsonSerializer.Deserialize<Turn>(line, SouffleJson.LinePascal);
-                    if (turn is { Text: { Length: > 0 } }) _turns.Add(turn);
+                    turn = JsonSerializer.Deserialize<Turn>(line, SouffleJson.LinePascal);
                 }
                 catch (JsonException)
                 {
-                    // 跳过损坏行，不让一条坏记录导致整个记忆失效
+                    // 跳过损坏行，不让一条坏记录导致整页读取失败
+                }
+
+                if (turn is { Text.Length: > 0 }) yield return turn;
+            }
+        }
+        finally
+        {
+            reader?.Dispose();
+            stream?.Dispose();
+        }
+    }
+
+    private bool TryOpenTurnFile(out FileStream? stream, out StreamReader? reader)
+    {
+        stream = null;
+        reader = null;
+        try
+        {
+            // 与写入方共享读写：翻页时宿主可能仍在追加本轮记录
+            var file = new FileStream(
+                _conversationsPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            stream = file;
+            reader = new StreamReader(file);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Logger.Warning(ex, "open conversations failed path={Path}", _conversationsPath);
+            reader?.Dispose();
+            stream?.Dispose();
+            reader = null;
+            stream = null;
+            return false;
+        }
+    }
+
+    private string? ReadLineSafe(StreamReader reader, out bool failed)
+    {
+        try
+        {
+            failed = false;
+            return reader.ReadLine();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Logger.Warning(ex, "read conversations failed path={Path}", _conversationsPath);
+            failed = true;
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 读取最近 <paramref name="maxUserTurns" /> 个用户轮（不足时返回全部），
+    /// 并额外用 <paramref name="maxEntries" /> 限制条目数，避免工具链特别长的轮次撑爆内存。
+    /// <paramref name="maxUserTurns" /> 为 <see cref="int.MaxValue" /> 时只受条目数限制。
+    /// </summary>
+    public TurnPage ReadRecentTurns(
+        int maxUserTurns,
+        int maxEntries,
+        bool includeTools = true,
+        CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            if (maxEntries <= 0) return new TurnPage([], false);
+
+            var window = new List<Turn>();
+            var hasMore = false;
+            foreach (var turn in ReadTurnLines(cancellationToken))
+            {
+                window.Add(turn);
+                while (window.Count > maxEntries)
+                {
+                    window.RemoveAt(0);
+                    hasMore = true;
                 }
             }
 
-            Logger.Debug("conversation loaded turns={Count}", _turns.Count);
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning(ex, "load conversations failed");
+            // 按用户轮截断：从队首删到刚移除一个用户轮，保证一页从提问开始
+            var userTurns = window.Count(turn => IsUserRole(turn.Role));
+            while (userTurns > maxUserTurns && window.Count > 0)
+            {
+                var removedUser = IsUserRole(window[0].Role);
+                window.RemoveAt(0);
+                hasMore = true;
+                if (removedUser) userTurns--;
+            }
+
+            // 条目上限可能把一轮截成半截：页内还有别的提问时继续裁到用户轮边界
+            while (window.Count > 1
+                   && !IsUserRole(window[0].Role)
+                   && window.Skip(1).Any(turn => IsUserRole(turn.Role)))
+            {
+                window.RemoveAt(0);
+                hasMore = true;
+            }
+
+            return new TurnPage(Project(window, includeTools), hasMore);
         }
     }
+
+    /// <summary>
+    /// 读取 <paramref name="cursor" /> 之前最近的一页轮次记录，页首对齐到用户轮。
+    /// <see cref="TurnPage.HasMore" /> 表示该页之外是否还有更早记录。
+    /// </summary>
+    public TurnPage ReadTurnsBefore(
+        DateTimeOffset cursor,
+        int maxEntries,
+        bool includeTools = true,
+        CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            if (maxEntries <= 0) return new TurnPage([], false);
+
+            var window = new List<Turn>();
+            var hasMore = false;
+            foreach (var turn in ReadTurnLines(cancellationToken))
+            {
+                if (turn.Time >= cursor) continue;
+                window.Add(turn);
+                while (window.Count > maxEntries)
+                {
+                    window.RemoveAt(0);
+                    hasMore = true;
+                }
+            }
+
+            // 页首对齐用户轮；整页都属于同一轮时保留原样，避免返回空页让游标无法前进
+            while (window.Count > 1
+                   && !IsUserRole(window[0].Role)
+                   && window.Skip(1).Any(turn => IsUserRole(turn.Role)))
+            {
+                window.RemoveAt(0);
+                hasMore = true;
+            }
+
+            return new TurnPage(Project(window, includeTools), hasMore);
+        }
+    }
+
+    private IReadOnlyList<MemoryTurn> Project(List<Turn> window, bool includeTools) =>
+        [.. window.Where(turn => includeTools || !IsToolRole(turn.Role)).Select(ToMemoryTurn)];
 
     private void LoadProfile()
     {

@@ -14,29 +14,36 @@ public sealed partial class ChatSession
 {
     // ===== 历史与请求上下文 =====
 
-    /// <summary>启动时把最近几轮对话（含工具调用记录）恢复到界面与请求历史里。</summary>
+    /// <summary>首屏还原的界面轮次记录数（与宿主 session.history 的分页大小一致）。</summary>
+    private const int InitialVisibleMessages = 50;
+
+    /// <summary>
+    /// 启动时恢复首屏气泡与模型上下文：两者都按需从磁盘读取，
+    /// 更早的界面历史由 <see cref="LoadOlderMessagesAsync" /> 在用户上翻时再加载。
+    /// </summary>
     private void LoadRecentHistory()
     {
         _pendingToolResults.Clear();
-        var recent = _memory.RecentTurns(RestoreWindowTurns(), includeTools: true);
-        if (recent.Count == 0)
-        {
-            AttachLoadedSummary();
-            return;
-        }
 
-        void AddReasoning(string? reasoning, DateTimeOffset time)
-        {
-            if (string.IsNullOrEmpty(reasoning)) return;
-            _messages.Add(NewMessage(ChatMessageKinds.Reasoning, reasoning,
-                expanded: false, reasoningDone: true, time: time));
-        }
+        // 模型上下文：压缩窗口内的轮次（窗口未知时最多 2000 条记录）
+        var contextPage = _memory.ReadRecentTurns(
+            RestoreWindowTurns(), ChatMemory.MaxTurnsInMemory, includeTools: true);
+        // 界面：只还原最新一页气泡，更早的等用户滚动时再读
+        var uiPage = _memory.ReadRecentTurns(int.MaxValue, InitialVisibleMessages, includeTools: true);
 
+        BuildContextHistory(contextPage.Turns);
+        _messages.AddRange(BuildUiBubbles(uiPage.Turns));
+        _hasOlderMessages = uiPage.HasMore;
+        AttachLoadedSummary();
+    }
+
+    /// <summary>按轮次记录重建请求历史（不含界面气泡）。</summary>
+    private void BuildContextHistory(IReadOnlyList<MemoryTurn> turns)
+    {
         string? pendingAssistantText = null;
-
-        for (var i = 0; i < recent.Count; i++)
+        for (var i = 0; i < turns.Count; i++)
         {
-            var turn = recent[i];
+            var turn = turns[i];
             if (turn.InputTokens is { } accumulatedInput)
             {
                 _usage = new ChatUsageState(
@@ -56,9 +63,49 @@ public sealed partial class ChatSession
                 if (turn.Ref is not null && toolMessage is not null && !string.IsNullOrEmpty(turn.CallId))
                     _pendingToolResults.Add(new PendingToolResult(toolMessage, turn.CallId, turn));
                 pendingAssistantText = null;
-                AddReasoning(turn.Reasoning, turn.Time);
+                continue;
+            }
 
-                var bubble = NewMessage(
+            var isUser = string.Equals(turn.Role, ChatMemory.UserRole, StringComparison.OrdinalIgnoreCase);
+            var mergesIntoNextTool = !isUser
+                && string.IsNullOrEmpty(turn.Reasoning)
+                && i + 1 < turns.Count
+                && string.Equals(turns[i + 1].Role, ChatMemory.ToolRole, StringComparison.OrdinalIgnoreCase);
+            if (mergesIntoNextTool)
+            {
+                pendingAssistantText = turn.Text;
+            }
+            else if (!isUser && !string.IsNullOrEmpty(turn.Reasoning))
+            {
+                _history.Add(new ChatMessage(ChatRole.Assistant,
+                    [new TextReasoningContent(turn.Reasoning), new TextContent(turn.Text)]));
+            }
+            else
+            {
+                var historyText = isUser ? turn.RequestText ?? turn.Text : turn.Text;
+                _history.Add(new ChatMessage(isUser ? ChatRole.User : ChatRole.Assistant, historyText));
+            }
+        }
+    }
+
+    /// <summary>把轮次记录还原成界面气泡（思考 / 工具 / 附件 / 平台提醒各按原样补回）。</summary>
+    private List<MessageState> BuildUiBubbles(IReadOnlyList<MemoryTurn> turns)
+    {
+        var bubbles = new List<MessageState>(turns.Count);
+        foreach (var turn in turns)
+        {
+            var isUser = string.Equals(turn.Role, ChatMemory.UserRole, StringComparison.OrdinalIgnoreCase);
+
+            // 思考气泡属于界面，工具轮与带思考的助手消息都要补回
+            if (!isUser && !string.IsNullOrEmpty(turn.Reasoning))
+            {
+                bubbles.Add(NewMessage(ChatMessageKinds.Reasoning, turn.Reasoning,
+                    expanded: false, reasoningDone: true, time: turn.Time));
+            }
+
+            if (string.Equals(turn.Role, ChatMemory.ToolRole, StringComparison.OrdinalIgnoreCase))
+            {
+                var toolBubble = NewMessage(
                     ChatMessageKinds.Tool,
                     TruncateToolText(turn.Text),
                     expanded: false,
@@ -68,15 +115,15 @@ public sealed partial class ChatSession
                         turn.Label ?? ToolDisplay.Describe(turn.ToolName, turn.Arguments),
                         turn.Diffs, turn.Ref));
                 if (turn.InputTokens is { } toolInput)
-                    bubble.Usage = new ChatUsageState(toolInput, turn.OutputTokens ?? 0,
+                    toolBubble.Usage = new ChatUsageState(toolInput, turn.OutputTokens ?? 0,
                         turn.CachedInputTokens ?? 0, turn.Model, turn.Time);
-                _messages.Add(bubble);
+                bubbles.Add(toolBubble);
 
                 // 展示文件的调用落盘后只剩工具记录：按参数与结果把当时插在工具气泡之后的文件气泡补回来
                 if (ChatFileService.RestoreShownFile(turn.ToolName, turn.Arguments, turn.Result, _workspacePath)
                     is { } shown)
                 {
-                    _messages.Add(NewMessage(
+                    bubbles.Add(NewMessage(
                         ChatMessageKinds.Attachment,
                         string.Empty,
                         time: turn.Time,
@@ -92,44 +139,70 @@ public sealed partial class ChatSession
                 continue;
             }
 
-            var isUser = string.Equals(turn.Role, ChatMemory.UserRole, StringComparison.OrdinalIgnoreCase);
             var isPlatformNotice = isUser && turn.IsPlatformNotice;
-            var bubbleText = turn.Display ?? turn.Text;
-
-            var mergesIntoNextTool = !isUser
-                && string.IsNullOrEmpty(turn.Reasoning)
-                && i + 1 < recent.Count
-                && string.Equals(recent[i + 1].Role, ChatMemory.ToolRole, StringComparison.OrdinalIgnoreCase);
-
-            if (mergesIntoNextTool)
-            {
-                pendingAssistantText = turn.Text;
-            }
-            else if (!isUser && !string.IsNullOrEmpty(turn.Reasoning))
-            {
-                _history.Add(new ChatMessage(ChatRole.Assistant,
-                    [new TextReasoningContent(turn.Reasoning), new TextContent(turn.Text)]));
-                AddReasoning(turn.Reasoning, turn.Time);
-            }
-            else
-            {
-                var historyText = isUser ? turn.RequestText ?? turn.Text : turn.Text;
-                _history.Add(new ChatMessage(isUser ? ChatRole.User : ChatRole.Assistant, historyText));
-            }
-
             var kind = isPlatformNotice ? ChatMessageKinds.Notice
                 : isUser ? ChatMessageKinds.User
                 : ChatMessageKinds.Assistant;
-            var restored = NewMessage(kind, DisplayText(bubbleText), time: turn.Time,
+            var restored = NewMessage(kind, DisplayText(turn.Display ?? turn.Text), time: turn.Time,
                 // 只有系统/平台提醒需要「查看原文」：普通用户消息的原始文本就是正文（还可能带 @绝对路径），不必再下发一份
                 rawText: isPlatformNotice ? turn.Text : null);
             if (!isUser && turn.InputTokens is { } input)
                 restored.Usage = new ChatUsageState(input, turn.OutputTokens ?? 0,
                     turn.CachedInputTokens ?? 0, turn.Model, turn.Time);
-            _messages.Add(restored);
+            bubbles.Add(restored);
         }
 
-        AttachLoadedSummary();
+        return bubbles;
+    }
+
+    /// <summary>
+    /// 从磁盘加载 <paramref name="beforeMessageId" /> 之前的一页消息并插入界面顶部；
+    /// 返回新增消息与是否还有更早内容。游标失效（会话被回滚/重建）时返回空页。
+    /// </summary>
+    public async Task<ChatHistoryPage> LoadOlderMessagesAsync(
+        string? beforeMessageId,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        if (limit <= 0) return new ChatHistoryPage([], false);
+
+        DateTimeOffset cursor;
+        lock (_gate)
+        {
+            var target = string.IsNullOrEmpty(beforeMessageId)
+                ? _messages.FirstOrDefault()
+                : _messages.FirstOrDefault(message => message.Id == beforeMessageId);
+            if (target is null) return new ChatHistoryPage([], false);
+            cursor = target.Time;
+        }
+
+        // 读盘放到线程池，避免长文件扫描卡住消息流与 UI 线程
+        var page = await Task.Run(
+            () => _memory.ReadTurnsBefore(cursor, limit, includeTools: true, cancellationToken),
+            cancellationToken).ConfigureAwait(false);
+
+        lock (_gate)
+        {
+            if (!string.IsNullOrEmpty(beforeMessageId)
+                && !_messages.Any(message => message.Id == beforeMessageId))
+                return new ChatHistoryPage([], false);
+
+            var boundary = _messages.FirstOrDefault()?.Time;
+            var turns = boundary is { } firstTime
+                ? page.Turns.Where(turn => turn.Time < firstTime).ToList()
+                : page.Turns.ToList();
+            if (turns.Count == 0)
+            {
+                // 没有可前移的消息时不能继续声称还有更早内容，否则前端会用同一游标无限重试
+                _hasOlderMessages = false;
+                return new ChatHistoryPage([], false);
+            }
+
+            var bubbles = BuildUiBubbles(turns);
+            _messages.InsertRange(0, bubbles);
+            _hasOlderMessages = page.HasMore;
+            return new ChatHistoryPage([.. bubbles.Select(bubble => bubble.ToState())], page.HasMore);
+        }
     }
 
     /// <summary>重启后把落盘的压缩摘要挂回请求历史的开头，保证摘要不随窗口重建而丢失。</summary>
@@ -232,7 +305,7 @@ public sealed partial class ChatSession
 
         // 实测优先；没有实测时用「上次实测 + 估算增量」的锚定值，触发线随之收紧
         if (!ContextCompaction.ShouldCompress(tokens, usage.WindowTokens, usage.Counted)) return null;
-        var outcome = await CompactCoreAsync(model, announceResult: true, cancellationToken).ConfigureAwait(false);
+        var outcome = await CompactCoreAsync(model, announceResult: true, inTurn: true, cancellationToken).ConfigureAwait(false);
         if (!outcome.Compacted)
         {
             Logger.Warning("mid-turn compaction skipped reason={Reason}", outcome.Message);
@@ -349,7 +422,7 @@ public sealed partial class ChatSession
 
         try
         {
-            return await CompactCoreAsync(model, announceResult: false, cts.Token).ConfigureAwait(false);
+            return await CompactCoreAsync(model, announceResult: false, inTurn: false, cts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
@@ -380,6 +453,7 @@ public sealed partial class ChatSession
     private async Task<CompactionOutcome> CompactCoreAsync(
         ChatModelConfig model,
         bool announceResult,
+        bool inTurn,
         CancellationToken cancellationToken)
     {
         // 压缩前先把懒加载的预览工具结果补齐，摘要输入才是完整正文
@@ -410,12 +484,20 @@ public sealed partial class ChatSession
         // 成功时的结果气泡由 announceResult 决定：命令路径由 SlashCommands 统一提示，避免重复
         async Task<CompactionOutcome> FailAsync(string message)
         {
-            if (announceResult) await AddNoticeAsync(message).ConfigureAwait(false);
+            if (announceResult)
+            {
+                if (inTurn) await AddProgressAsync(message).ConfigureAwait(false);
+                else await AddNoticeAsync(message).ConfigureAwait(false);
+            }
+
             return new CompactionOutcome(CompactionStatus.Failed, message);
         }
 
-        // 压缩可能持续几分钟，且期间发送会被拒绝：开始的气泡总是插
-        await AddNoticeAsync("正在压缩上下文…").ConfigureAwait(false);
+        // 压缩可能持续几分钟，且期间发送会被拒绝：开始、结果、失败与兜底提示都要插。
+        // 轮内自动压缩属于本轮过程，统一用 Progress（否则 notice 会被前端当成轮次边界，把当前轮拆开）；
+        // 手动压缩没有活动轮次，保持独立提示。
+        if (inTurn) await AddProgressAsync("正在压缩上下文…").ConfigureAwait(false);
+        else await AddNoticeAsync("正在压缩上下文…").ConfigureAwait(false);
 
         var builder = new StringBuilder();
         try
@@ -483,7 +565,12 @@ public sealed partial class ChatSession
                       $"（约 {TokenEstimator.EstimateMessages(tail)} token），摘要 {summary.Length} 字。";
         Logger.Information("context compaction done keptTurns={Turns} summaryChars={Chars} session={Session}",
             keptTurns, summary.Length, Id);
-        if (announceResult) await AddNoticeAsync(message).ConfigureAwait(false);
+        if (announceResult)
+        {
+            if (inTurn) await AddProgressAsync(message).ConfigureAwait(false);
+            else await AddNoticeAsync(message).ConfigureAwait(false);
+        }
+
         // 摘要本体单独一条气泡：压缩只留下「摘要 + 最近原文」，用户得看得见被折叠掉的内容
         await AddSummaryAsync(summary).ConfigureAwait(false);
         return new CompactionOutcome(CompactionStatus.Compacted, message);
@@ -506,7 +593,8 @@ public sealed partial class ChatSession
 
         Logger.Warning("context over window, dropped {Dropped} turns after compaction failure session={Session}",
             dropped, Id);
-        await AddNoticeAsync($"上下文仍然吃紧，已按轮数丢弃较早的 {dropped} 轮对话。").ConfigureAwait(false);
+        // 兜底只在轮内自动压缩失败时触发，属于本轮过程；用 notice 会切段并打断折叠
+        await AddProgressAsync($"上下文仍然吃紧，已按轮数丢弃较早的 {dropped} 轮对话。").ConfigureAwait(false);
         // 丢弃后旧的实际用量失效：清空水位，下一次组装请求时立即恢复估算值
         ClearContextUsage();
     }
@@ -601,28 +689,6 @@ public sealed partial class ChatSession
 
     private static string DisplayText(string text) => text.Trim().Length == 0 ? BlankText : text;
 
-    private void TrimMessages()
-    {
-        lock (_gate)
-        {
-            if (_messages.Count <= MaxVisibleMessages) return;
-
-            var removed = _messages.Count - MaxVisibleMessages;
-            var trimmed = 0;
-            for (var i = 0; i < removed; i++)
-            {
-                var message = _messages[0];
-                if (ReferenceEquals(message, _reply)) break;
-                _messages.RemoveAt(0);
-                EmitLocked(new ChatOpMessageRemove(message.Id));
-                trimmed++;
-            }
-
-            if (trimmed > 0)
-                Logger.Debug("session visible messages trimmed removed={Removed} left={Left}", trimmed, _messages.Count);
-        }
-    }
-
     // ===== 快照 =====
 
     /// <summary>是否正在生成回复（侧栏据此显示加载图标）。字段为 volatile，读取无需再加锁。</summary>
@@ -641,7 +707,8 @@ public sealed partial class ChatSession
         SnapshotWorkspacesLocked(),
         _usage,
         _ask,
-        ContextUsageLocked());
+        ContextUsageLocked(),
+        _hasOlderMessages);
 
     /// <summary>
     /// 当前上下文占用：没有选中模型（窗口未知）时为 null。

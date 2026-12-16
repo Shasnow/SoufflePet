@@ -53,6 +53,86 @@ public sealed class ChatMemoryTests : IDisposable
     }
 
     [Fact]
+    public void PagesTurnsBeforeCursor()
+    {
+        var settings = new SouffleSettings { ChatMemoryEnabled = true };
+        var memory = new ChatMemory(settings, _root);
+        var baseTime = DateTimeOffset.Now.AddMinutes(-10);
+        for (var i = 0; i < 5; i++)
+        {
+            var time = baseTime.AddMinutes(i);
+            memory.AddTurn(ChatMemory.UserRole, $"q{i}", time: time);
+            memory.AddTurn(ChatMemory.AssistantRole, $"a{i}", time: time);
+        }
+
+        // 游标是 q4 的时间：只取更早的记录，且页首对齐到用户轮
+        var first = memory.ReadTurnsBefore(baseTime.AddMinutes(4), 4, includeTools: true);
+        Assert.True(first.HasMore);
+        Assert.Equal(["q2", "a2", "q3", "a3"], first.Turns.Select(turn => turn.Text));
+
+        var rest = memory.ReadTurnsBefore(baseTime.AddMinutes(2), 10, includeTools: true);
+        Assert.False(rest.HasMore);
+        Assert.Equal(["q0", "a0", "q1", "a1"], rest.Turns.Select(turn => turn.Text));
+    }
+
+    [Fact]
+    public void ReadsRecentTurnsFromDiskWithoutPreload()
+    {
+        var settings = new SouffleSettings { ChatMemoryEnabled = true };
+        var memory = new ChatMemory(settings, _root);
+        for (var i = 0; i < 3; i++)
+        {
+            memory.AddTurn(ChatMemory.UserRole, $"q{i}");
+            memory.AddTurn(ChatMemory.AssistantRole, $"a{i}");
+        }
+
+        // 新实例不预载历史，但仍要能按页读到磁盘内容
+        var reloaded = new ChatMemory(settings, _root);
+        var page = reloaded.ReadRecentTurns(int.MaxValue, 4);
+        Assert.True(page.HasMore);
+        Assert.Equal(["q1", "a1", "q2", "a2"], page.Turns.Select(turn => turn.Text));
+    }
+
+    [Fact]
+    public void FindsUserTurnTextsInSingleScan()
+    {
+        var settings = new SouffleSettings { ChatMemoryEnabled = true };
+        var memory = new ChatMemory(settings, _root);
+        var baseTime = DateTimeOffset.Now.AddMinutes(-10);
+        for (var i = 0; i < 3; i++)
+        {
+            var time = baseTime.AddMinutes(i);
+            memory.AddTurn(ChatMemory.UserRole, $"q{i}", time: time);
+            memory.AddTurn(ChatMemory.AssistantRole, $"a{i}", time: time);
+        }
+
+        var missing = baseTime.AddMinutes(99);
+        var texts = memory.FindUserTurnTexts([baseTime.AddMinutes(2), baseTime, missing, baseTime]);
+
+        Assert.Equal(2, texts.Count);
+        Assert.Equal("q2", texts[baseTime.AddMinutes(2)]);
+        Assert.Equal("q0", texts[baseTime]);
+        Assert.False(texts.ContainsKey(missing));
+    }
+
+    [Fact]
+    public void ReturnsEmptyHistoryWhenConversationFileLocked()
+    {
+        var settings = new SouffleSettings { ChatMemoryEnabled = true };
+        var memory = new ChatMemory(settings, _root);
+        memory.AddTurn(ChatMemory.UserRole, "q");
+        var path = Path.Combine(_root, "conversations.jsonl");
+
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Empty(memory.RecentTurns(10, includeTools: true));
+        }
+
+        // 文件恢复可读后，下一次读取应正常返回磁盘内容
+        Assert.Single(memory.RecentTurns(10));
+    }
+
+    [Fact]
     public void SavesAndReloadsContextSummary()
     {
         var settings = new SouffleSettings { ChatMemoryEnabled = true };

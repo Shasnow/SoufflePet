@@ -15,6 +15,7 @@ export type ChatMessageKind =
   | 'reasoning'
   | 'tool'
   | 'notice'
+  | 'progress'
   | 'summary'
   | 'attachment'
   | 'approval'

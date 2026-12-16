@@ -97,7 +97,7 @@ public sealed partial class ChatSession
 
             var draft = cut.UserText ?? string.Empty;
             var removedMessages = RebuildAfterRollback(
-                draft, windowTurns, target.Manifest.ContextInputTokens);
+                draft, windowTurns, target.Manifest.ContextInputTokens, boundary);
 
             var builder = new StringBuilder("已回滚到该轮提问之前");
             builder.Append("：删除 ").Append(removedMessages).Append(" 条消息");
@@ -134,14 +134,20 @@ public sealed partial class ChatSession
     {
         if (limit <= 0) return [];
 
-        var checkpoints = SessionCheckpoints.LoadRollbackable(SessionDirectory);
-        return [.. checkpoints.Take(limit).Select((checkpoint, index) =>
+        var checkpoints = SessionCheckpoints.LoadRollbackable(SessionDirectory).Take(limit).ToList();
+        if (checkpoints.Count == 0) return [];
+
+        // 一次扫盘取回全部检查点的标题，避免逐个检查点重复反序列化整份对话文件
+        var titles = _memory.FindUserTurnTexts(
+            checkpoints.Select(checkpoint => checkpoint.Manifest.TurnTime.GetValueOrDefault()));
+        return [.. checkpoints.Select((checkpoint, index) =>
         {
             var turnTime = checkpoint.Manifest.TurnTime.GetValueOrDefault();
+            titles.TryGetValue(turnTime, out var title);
             return new RollbackCheckpointInfo(
                 checkpoint.Id,
                 index + 1,
-                $"{index + 1}. {FormatTurnPreview(_memory.FindUserTurnText(turnTime))}",
+                $"{index + 1}. {FormatTurnPreview(title)}",
                 $"{turnTime.ToLocalTime():yyyy-MM-dd HH:mm} · {checkpoint.Manifest.Files.Count} 个文件");
         })];
     }
@@ -202,7 +208,8 @@ public sealed partial class ChatSession
     /// 估算只覆盖请求历史，不含系统提示词与工具定义，所以当 <paramref name="measuredInputTokens" />
     /// （服务端实测，含这两部分）不低于估算值时仍以实测为准；否则按估算显示（不标成实测）。
     /// </summary>
-    private int RebuildAfterRollback(string draft, int windowTurns, int? measuredInputTokens)
+    private int RebuildAfterRollback(string draft, int windowTurns, int? measuredInputTokens,
+        DateTimeOffset boundary)
     {
         // 先恢复窗口再重建历史：LoadRecentHistory 会按恢复后的轮数取窗口，前缀与检查点一致；
         // 水位传 null 表示未知，重建完再按历史体量重新写入
@@ -211,7 +218,8 @@ public sealed partial class ChatSession
         int removedMessages;
         lock (_gate)
         {
-            var before = _messages.Count;
+            // 懒加载下界面只保留首页，不能再拿重建前后的数量差统计；直接数被回滚边界覆盖的已加载消息
+            removedMessages = _messages.Count(message => message.Time >= boundary);
             _messages.Clear();
             _history.Clear();
             _usage = null;
@@ -223,8 +231,6 @@ public sealed partial class ChatSession
             _contextPartsCounted = null;
 
             LoadRecentHistory();
-            TrimMessages();
-            removedMessages = Math.Max(0, before - _messages.Count);
 
             // 窗口轮数同步到现有历史，重启后的首次请求不会按旧水位裁剪
             _memory.SaveWindowTurns(CountHistoryUserTurns());

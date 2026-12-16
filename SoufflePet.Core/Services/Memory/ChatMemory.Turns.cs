@@ -143,11 +143,13 @@ public sealed partial class ChatMemory
     {
         lock (_gate)
         {
-            return _turns
-                .Where(turn => turn.Time >= start && turn.Time < end)
-                .Where(turn => includeTools || !IsToolRole(turn.Role))
-                .Select(ToMemoryTurn)
-                .ToList();
+            return
+            [
+                .. ReadTurnLines()
+                    .Where(turn => turn.Time >= start && turn.Time < end)
+                    .Where(turn => includeTools || !IsToolRole(turn.Role))
+                    .Select(ToMemoryTurn)
+            ];
         }
     }
 
@@ -157,41 +159,34 @@ public sealed partial class ChatMemory
     /// </summary>
     public IReadOnlyList<MemoryTurn> RecentTurns(int maxTurns, bool includeTools = false)
     {
-        lock (_gate)
-        {
-            // 从后往前数到第 maxTurns 个用户提问，窗口从这里开始，
-            // 避免按条数取窗口时把一轮对话截成半截（工具链尤其容易超长）
-            var start = 0;
-            var userTurns = 0;
-            for (var i = _turns.Count - 1; i >= 0; i--)
-            {
-                if (!IsUserRole(_turns[i].Role)) continue;
-                if (++userTurns != maxTurns) continue;
-                start = i;
-                break;
-            }
-
-            var turns = _turns.Skip(start)
-                .Where(t => includeTools || !IsToolRole(t.Role))
-                .Select(ToMemoryTurn)
-                .ToList();
-
-            Logger.Debug("recent turns requested={Max} returned={Count}", maxTurns, turns.Count);
-            return turns;
-        }
+        var page = ReadRecentTurns(maxTurns, MaxTurnsInMemory, includeTools);
+        Logger.Debug("recent turns requested={Max} returned={Count}", maxTurns, page.Turns.Count);
+        return page.Turns;
     }
 
     /// <summary>
-    /// 按用户消息时间取该轮的展示文本（命令面板的回滚候选用）；找不到返回 null。
+    /// 按用户消息时间批量取对应轮的展示文本（命令面板的回滚候选用）；未找到的时间不出现在结果里。
+    /// 只扫描一次对话文件，避免每个检查点都重新解析整份历史。
     /// 与 <see cref="CutFromTime" /> 一致，优先用 <c>Display</c>（平台消息才有可读标签）。
     /// </summary>
-    public string? FindUserTurnText(DateTimeOffset turnTime)
+    public IReadOnlyDictionary<DateTimeOffset, string> FindUserTurnTexts(IEnumerable<DateTimeOffset> turnTimes)
     {
+        var wanted = new HashSet<DateTimeOffset>(turnTimes);
+        var found = new Dictionary<DateTimeOffset, string>();
+        if (wanted.Count == 0) return found;
+
         lock (_gate)
         {
-            var turn = _turns.FirstOrDefault(item => IsUserRole(item.Role) && item.Time == turnTime);
-            return turn is null ? null : turn.Display ?? turn.Text;
+            foreach (var turn in ReadTurnLines())
+            {
+                if (!IsUserRole(turn.Role) || !wanted.Contains(turn.Time) || found.ContainsKey(turn.Time)) continue;
+
+                found[turn.Time] = turn.Display ?? turn.Text;
+                if (found.Count == wanted.Count) break;
+            }
         }
+
+        return found;
     }
 
     /// <summary>
@@ -269,8 +264,8 @@ public sealed partial class ChatMemory
 
     private void ReloadFromDiskLocked()
     {
+        // 轮次不再预载：清掉本次会话的尾部缓存即可，历史读取一律走磁盘
         _turns.Clear();
-        LoadTurns();
 
         // 回滚恢复对话时会整体覆盖 summary.md：同时刷新摘要，界面重建历史时才能挂回正确的前缀
         _summary = null;

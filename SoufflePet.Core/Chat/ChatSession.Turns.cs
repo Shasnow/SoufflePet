@@ -211,7 +211,7 @@ public sealed partial class ChatSession
             if (contextUsage is { Tokens: { } usedTokens }
                 && ContextCompaction.ShouldCompress(usedTokens, contextUsage.WindowTokens, contextUsage.Counted))
             {
-                var outcome = await CompactCoreAsync(model, announceResult: true, token).ConfigureAwait(false);
+                var outcome = await CompactCoreAsync(model, announceResult: true, inTurn: true, token).ConfigureAwait(false);
                 // 压缩失败时退回按轮数丢弃：否则这次请求仍按超窗的全量历史发出，只会换来上游的
                 // 「上下文超长」错误，用户也看不出是在哪一步出的问题（失败原因已由压缩自己插了气泡）
                 if (outcome.Status == CompactionStatus.Failed)
@@ -411,8 +411,6 @@ public sealed partial class ChatSession
                 _generating = false;
                 EmitLocked(new ChatOpTurn(false));
             }
-
-            TrimMessages();
             RaiseSummary();
             CompleteIdleIfIdle();
             StartPendingTurns();

@@ -63,6 +63,25 @@ describe('chat store 历史分页', () => {
     expect(merged.hasMoreMessages).toBe(true)
   })
 
+  it('翻页返回空页或全是重复消息时停止继续翻页', () => {
+    useChatStore.setState({
+      bySession: { s1: snapshot([message('m1')], true) },
+      evicted: {},
+      activeId: 's1',
+    })
+
+    useChatStore.getState().prependMessages('s1', [], true)
+    expect(useChatStore.getState().bySession.s1.hasMoreMessages).toBe(false)
+
+    useChatStore.setState({
+      bySession: { s1: snapshot([message('m1')], true) },
+      evicted: {},
+      activeId: 's1',
+    })
+    useChatStore.getState().prependMessages('s1', [message('m1')], true)
+    expect(useChatStore.getState().bySession.s1.hasMoreMessages).toBe(false)
+  })
+
   it('session:reset 整体覆盖消息、草稿、用量与上下文', () => {
     const next = reduceChatOps(snapshot([message('old')], true), [
       {

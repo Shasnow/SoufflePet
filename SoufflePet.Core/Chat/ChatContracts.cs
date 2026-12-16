@@ -14,6 +14,9 @@ public static class ChatMessageKinds
     public const string Tool = "tool";
     public const string Notice = "notice";
 
+    /// <summary>轮内过程提示（自动压缩等内部进度）：属于本轮过程，界面折叠过程时一并收起。</summary>
+    public const string Progress = "progress";
+
     /// <summary>上下文压缩摘要：气泡里摊开模型写出的摘要正文（Markdown），便于回看被折叠的内容。</summary>
     public const string Summary = "summary";
 
@@ -155,7 +158,11 @@ public sealed record ChatSessionSnapshot(
     IReadOnlyList<ChatWorkspaceState> Workspaces,
     ChatUsageState? Usage,
     ChatAskState? Ask,
-    ChatContextUsageState? ContextUsage = null);
+    ChatContextUsageState? ContextUsage = null,
+    bool HasOlderMessages = false);
+
+/// <summary>一页更早的界面消息，以及该方向是否还有更早内容。</summary>
+public sealed record ChatHistoryPage(IReadOnlyList<ChatMessageState> Messages, bool HasMore);
 
 /// <summary>会话索引里的一条摘要。</summary>
 public sealed record SessionRecord(
