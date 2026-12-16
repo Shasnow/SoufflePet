@@ -42,12 +42,30 @@ function BridgeErrorScreen({ message }: { message: string }) {
 
 function RouteView() {
   const route = useRoute()
+  const routeKey =
+    route.kind === 'chat'
+      ? `chat:${route.sessionId ?? ''}`
+      : route.kind === 'settings'
+        ? `settings:${route.panel}`
+        : route.kind === 'extensions'
+          ? `extensions:${route.tab}`
+          : route.kind === 'tasks'
+            ? `tasks:${route.tab}`
+            : 'unknown'
 
-  if (route.kind === 'settings') return <SettingsPage panel={route.panel} />
-  if (route.kind === 'extensions') return <ExtensionsPage tab={route.tab} />
-  if (route.kind === 'tasks') return <TasksPage tab={route.tab} />
-  if (route.kind === 'chat') return <ChatPage sessionId={route.sessionId} />
-  return <ChatPage />
+  let page
+  if (route.kind === 'settings') page = <SettingsPage panel={route.panel} />
+  else if (route.kind === 'extensions') page = <ExtensionsPage tab={route.tab} />
+  else if (route.kind === 'tasks') page = <TasksPage tab={route.tab} />
+  else if (route.kind === 'chat') page = <ChatPage sessionId={route.sessionId} />
+  else page = <ChatPage />
+
+  // 以路由为 key 重挂载整页，配合 .page-frame 的入场过渡
+  return (
+    <div key={routeKey} className="page-frame flex min-h-0 min-w-0 flex-1 flex-col">
+      {page}
+    </div>
+  )
 }
 
 export function App() {

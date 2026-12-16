@@ -100,7 +100,31 @@
     backdrop-filter: blur(var(--glass-blur));
     -webkit-backdrop-filter: blur(var(--glass-blur));
     z-index: 50;
-    animation: pop-in 120ms ease;
+  }
+
+  /* Radix 的 Popover / DropdownMenu 会给内容挂上 data-state；关闭态靠退出动画让 Presence 等动画播完再卸载 */
+  .popover[data-state='open'] {
+    animation: pop-in 120ms ease both;
+  }
+
+  .popover[data-state='closed'] {
+    animation: pop-out 100ms ease both;
+  }
+
+  .dialog-overlay[data-state='open'] {
+    animation: fade-in 130ms ease both;
+  }
+
+  .dialog-overlay[data-state='closed'] {
+    animation: fade-out 110ms ease both;
+  }
+
+  .dialog[data-state='open'] {
+    animation: pop-in 150ms ease both;
+  }
+
+  .dialog[data-state='closed'] {
+    animation: pop-out 110ms ease both;
   }
 
   .popover-wide {
@@ -132,6 +156,7 @@
     color: var(--text-2);
     text-align: left;
     font-size: 13px;
+    transition: background-color 120ms ease, color 120ms ease;
   }
 
   .menu-item:hover,
@@ -225,5 +250,6 @@
     border-radius: var(--radius-xs);
     background: transparent;
     color: var(--text-3);
+    transition: background-color 120ms ease, color 120ms ease;
   }
 }

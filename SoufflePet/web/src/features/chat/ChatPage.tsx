@@ -397,7 +397,7 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
 
   return (
     <div
-      className="relative flex min-h-0 flex-1 flex-col"
+      className="relative flex min-h-0 flex-1 animate-[fade-in_160ms_ease] flex-col"
       data-chat-root
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
@@ -406,10 +406,10 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
     >
       {dragging ? (
         <div
-          className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center rounded-md border-2 border-dashed border-accent bg-[color-mix(in_oklch,var(--surface-0)_55%,transparent)] backdrop-blur-[2px]"
+          className="pointer-events-none absolute inset-0 z-40 flex animate-[fade-in_120ms_ease] items-center justify-center rounded-md border-2 border-dashed border-accent bg-[color-mix(in_oklch,var(--surface-0)_55%,transparent)] backdrop-blur-[2px]"
           aria-hidden="true"
         >
-          <div className="flex flex-col items-center gap-1.5 rounded-md border border-line bg-surface-2 px-7.5 py-5.5 text-text-2 shadow-2">
+          <div className="flex animate-[pop-in_140ms_ease] flex-col items-center gap-1.5 rounded-md border border-line bg-surface-2 px-7.5 py-5.5 text-text-2 shadow-2">
             <Paperclip size={22} />
             <strong className="text-[14px] font-semibold text-text-1">松开以添加附件</strong>
             <span className="text-[12px] text-text-3">图片、文本与常见文档，单个不超过 20 MB</span>
@@ -438,9 +438,9 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
         </>
       )}
       {rollbackTarget ? (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[color-mix(in_oklch,var(--surface-0)_60%,transparent)] p-6 backdrop-blur-[2px]">
+        <div className="fixed inset-0 z-[80] flex animate-[fade-in_120ms_ease] items-center justify-center bg-[color-mix(in_oklch,var(--surface-0)_60%,transparent)] p-6 backdrop-blur-[2px]">
           <div
-            className="w-full max-w-[380px] rounded-lg border border-line bg-surface-2 p-4 text-text-1 shadow-2"
+            className="w-full max-w-[380px] animate-[pop-in_140ms_ease] rounded-lg border border-line bg-surface-2 p-4 text-text-1 shadow-2"
             role="dialog"
             aria-modal="true"
             aria-labelledby="rollback-title"

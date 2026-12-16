@@ -57,7 +57,7 @@ export function PageTabs<T extends string>({ label, tabs, value, onChange, child
             aria-selected={item.id === value}
             aria-controls={panelId}
             tabIndex={item.id === value ? 0 : -1}
-            className="-mb-px h-8 whitespace-nowrap border-b-2 border-transparent px-3 text-[13px] text-text-3 hover:text-text-1 data-[active=true]:border-accent data-[active=true]:font-semibold data-[active=true]:text-text-1"
+            className="-mb-px h-8 whitespace-nowrap border-b-2 border-transparent px-3 text-[13px] text-text-3 transition-[color,border-color] duration-[120ms] ease-[ease] hover:text-text-1 data-[active=true]:border-accent data-[active=true]:font-semibold data-[active=true]:text-text-1"
             data-active={(item.id === value).toString()}
             onClick={() => onChange(item.id)}
           >

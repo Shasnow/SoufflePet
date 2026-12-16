@@ -372,7 +372,7 @@ export function Sidebar() {
 
       <div className="mt-4 flex h-8.5 flex-none items-center gap-1.5 px-2 py-1 text-[11px] uppercase tracking-[0.08em] text-text-3 data-[searching=true]:px-1.5 data-[searching=true]:normal-case data-[searching=true]:tracking-normal" data-searching={searchOpen ? 'true' : 'false'}>
         {searchOpen ? (
-          <div className="flex h-6.5 min-w-0 flex-1 items-center gap-1 rounded-sm pl-2 pr-0.5">
+          <div className="flex h-6.5 min-w-0 flex-1 animate-[fade-in_120ms_ease] items-center gap-1 rounded-sm pl-2 pr-0.5">
             <Search size={13} className="flex-none text-text-3" />
             <input
               className="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] text-text-1 outline-none"

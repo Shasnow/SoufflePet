@@ -43,7 +43,7 @@ export function MentionPicker({ listboxId, entries, activeIndex, loading, onHove
 
   return (
     <div
-      className="mention-popover absolute right-0 bottom-[calc(100%+8px)] left-0 z-30 flex max-h-[320px] flex-col gap-0.5 overflow-y-auto rounded-lg border border-line-strong bg-surface-2 p-1 shadow-2"
+      className="mention-popover absolute right-0 bottom-[calc(100%+8px)] left-0 z-30 flex max-h-[320px] animate-[pop-in_120ms_ease] flex-col gap-0.5 overflow-y-auto rounded-lg border border-line-strong bg-surface-2 p-1 shadow-2"
       // 没有候选时不声明 listbox（listbox 只允许 option 子节点），退化成播报空态的区域
       id={empty ? undefined : listboxId}
       role={empty ? undefined : 'listbox'}

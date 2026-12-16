@@ -21,6 +21,11 @@
       var(--surface-1);
   }
 
+  /* 页面切换时整页轻微淡入上移；key 变化触发重挂载播放 */
+  .page-frame {
+    animation: page-in 180ms ease both;
+  }
+
   /* 窗口按钮：hover / 激活 / 禁用 / 关闭四态互相覆盖 */
   .window-btn {
     width: 40px;

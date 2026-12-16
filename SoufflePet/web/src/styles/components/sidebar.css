@@ -193,6 +193,7 @@
     background: transparent;
     color: var(--text-2);
     text-align: left;
+    transition: background-color 120ms ease, color 120ms ease;
   }
 
   /* 定时任务 / 平台消息的专用会话：标题左侧的类型图标 */
@@ -244,6 +245,7 @@
   .session-item .session-more {
     opacity: 0;
     flex: none;
+    transition: opacity 120ms ease;
   }
 
   /* 鼠标点击会话不应因获得焦点而常显操作按钮，只有键盘聚焦或菜单展开时才显示 */
@@ -257,6 +259,7 @@
     border: 0;
     background: transparent;
     color: var(--text-2);
+    transition: background-color 120ms ease, color 120ms ease;
   }
 
   .account-avatar {

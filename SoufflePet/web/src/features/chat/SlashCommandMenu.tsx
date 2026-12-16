@@ -78,7 +78,7 @@ export function SlashCommandMenu({
 
   return (
     <div
-      className="slash-popover absolute right-0 bottom-[calc(100%+8px)] left-0 z-[31] flex max-h-[420px] flex-col overflow-hidden rounded-lg border border-line-strong bg-surface-2 shadow-2 focus:outline-none"
+      className="slash-popover absolute right-0 bottom-[calc(100%+8px)] left-0 z-[31] flex max-h-[420px] animate-[pop-in_120ms_ease] flex-col overflow-hidden rounded-lg border border-line-strong bg-surface-2 shadow-2 focus:outline-none"
       ref={containerRef}
       data-detached={detached ? 'true' : 'false'}
       // 面板内任意位置（含空白、内边距）按下都不抢焦点：否则输入框失焦会立刻把面板关掉

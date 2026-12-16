@@ -35,7 +35,7 @@ function SubagentMenu({ parentId, sessions }: { parentId: string; sessions: Sess
       trigger={
         <button
           type="button"
-          className="subagent-chip inline-flex h-6 flex-none items-center gap-1.5 rounded-full border border-line bg-surface-2 px-2.5 text-[12px] text-text-2 hover:border-accent hover:text-text-1"
+          className="subagent-chip inline-flex h-6 flex-none items-center gap-1.5 rounded-full border border-line bg-surface-2 px-2.5 text-[12px] text-text-2 transition-[border-color,color] duration-[120ms] ease-[ease] hover:border-accent hover:text-text-1"
           data-no-drag
           title="查看子代理会话"
         >
@@ -57,7 +57,7 @@ function SubagentMenu({ parentId, sessions }: { parentId: string; sessions: Sess
             <button
               key={child.id}
               type="button"
-              className="subagent-item flex w-full items-center gap-2.5 rounded-xs px-2.5 py-2.25 text-left text-text-1 hover:bg-surface-3"
+              className="subagent-item flex w-full items-center gap-2.5 rounded-xs px-2.5 py-2.25 text-left text-text-1 transition-colors duration-[120ms] ease-[ease] hover:bg-surface-3"
               onClick={() => {
                 setOpen(false)
                 navigate(chatRoute(child.id))
@@ -167,7 +167,7 @@ export function TopBar() {
     <header className="flex h-(--topbar-h) flex-none items-center gap-2 border-b border-line bg-surface-0 pl-2.5 pr-1.5 select-none">
       <button
         type="button"
-        className="inline-flex h-8 w-8 flex-none items-center justify-center rounded-sm border-0 bg-transparent text-text-2"
+        className="inline-flex h-8 w-8 flex-none items-center justify-center rounded-sm border-0 bg-transparent text-text-2 transition-colors duration-[120ms] ease-[ease] hover:bg-surface-2 hover:text-text-1"
         aria-label="切换侧栏"
         title="切换侧栏"
         data-no-drag

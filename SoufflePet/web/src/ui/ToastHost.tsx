@@ -21,7 +21,11 @@ export function ToastHost() {
         return (
           <div
             key={toast.id}
-            className={`toast pointer-events-auto flex min-w-[220px] max-w-[min(380px,calc(100vw-32px))] animate-[slide-up_160ms_ease] items-center gap-2 rounded-md border bg-surface-2 px-3 py-2.5 text-[13px] text-text-1 shadow-2 ${
+            className={`toast pointer-events-auto flex min-w-[220px] max-w-[min(380px,calc(100vw-32px))] items-center gap-2 rounded-md border bg-surface-2 px-3 py-2.5 text-[13px] text-text-1 shadow-2 ${
+              toast.leaving
+                ? 'pointer-events-none animate-[toast-out_140ms_ease_both]'
+                : 'animate-[slide-up_160ms_ease]'
+            } ${
               toast.level === 'error'
                 ? 'border-danger'
                 : toast.level === 'success'
