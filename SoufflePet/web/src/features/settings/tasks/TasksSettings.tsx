@@ -609,7 +609,10 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
                       id="task-model"
                       className="select"
                       value={editing.modelKey ?? ''}
-                      onChange={(event) => update({ modelKey: event.target.value || undefined })}
+                      onChange={(event) =>
+                        // 空字符串表示显式清空、沿用会话当前模型；不能用 undefined（序列化时会被省略，宿主会当成“保持原值”）
+                        update({ modelKey: event.target.value })
+                      }
                     >
                       <option value="">沿用会话当前模型</option>
                       {editing.modelKey && !models.some((item) => item.key === editing.modelKey) ? (

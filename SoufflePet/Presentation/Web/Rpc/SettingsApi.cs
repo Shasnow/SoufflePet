@@ -741,10 +741,13 @@ public sealed class SettingsApi(
         return id;
     }
 
-    /// <summary>任务模型必须仍是启用状态；未填写表示沿用目标会话当前的模型。</summary>
+    /// <summary>
+    /// 任务模型必须仍是启用状态；未提供（null）表示保持原值，空字符串表示显式清空、沿用目标会话当前的模型。
+    /// </summary>
     private string? NormalizeTaskModel(string? modelKey)
     {
-        if (string.IsNullOrWhiteSpace(modelKey)) return null;
+        if (modelKey is null) return null;
+        if (string.IsNullOrWhiteSpace(modelKey)) return string.Empty;
         var key = modelKey.Trim();
         if (settings.ChatModels.All(model => !string.Equals(model.Key, key, StringComparison.Ordinal)))
             throw new BridgeRpcException("invalid_argument", "对话模型不存在或已被停用");

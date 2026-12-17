@@ -19,6 +19,7 @@ const task: TaskDto = {
   intervalMinutes: 60,
   completed: false,
   sessionId: 's1',
+  modelKey: 'p/m1',
 }
 
 const session: SessionSummaryDto = {
@@ -64,6 +65,28 @@ describe('TasksSettings', () => {
       expect(invoke).toHaveBeenCalledWith(
         'settings.tasks.save',
         expect.objectContaining({ id: 'task-1', sessionId: '' }),
+      )
+    })
+  })
+
+  it('把对话模型选回「沿用会话当前模型」时发送空字符串而不是省略字段', async () => {
+    render(<TasksSettings />)
+
+    await waitFor(() => {
+      expect(screen.getByText('日报')).toBeTruthy()
+    })
+    fireEvent.click(screen.getByRole('button', { name: /日报/ }))
+
+    const select = (await screen.findByLabelText('对话模型')) as HTMLSelectElement
+    expect(select.value).toBe('p/m1')
+
+    fireEvent.change(select, { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith(
+        'settings.tasks.save',
+        expect.objectContaining({ id: 'task-1', modelKey: '' }),
       )
     })
   })
