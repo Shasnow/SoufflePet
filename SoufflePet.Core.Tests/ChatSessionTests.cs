@@ -11,18 +11,20 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using SoufflePet.Core.Chat;
+using SoufflePet.Core.Services.Plugins;
 using SoufflePet.Core.Services.Tools;
+using SoufflePet.Plugin.Sdk;
 using Xunit;
 
 namespace SoufflePet.Core.Tests;
 
-/// <summary>ChatSession / ChatSessionManager 的行为测试：假模型流、审批、提问、取消、持久化与迁移。</summary>
+/// <summary>ChatSession / ChatSessionManager 的行为测试：假模型流、插件 UI、提问、取消、持久化与迁移。</summary>
 public sealed class ChatSessionTests : IAsyncLifetime
 {
     private readonly string _root = TempDirectory.Create("soufflepet-chat-tests");
 
     private SouffleSettings _settings = null!;
-    private ChatToolAccess _access = null!;
+    private PluginUiService _pluginUi = null!;
     private UserQuestionService _questions = null!;
     private ChatFileService _files = null!;
     private FakeStatistics _statistics = null!;
@@ -45,7 +47,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         _settings.RebuildChatModels();
         _settings.ChatModelKey = _settings.ChatModels[0].Key;
 
-        _access = new ChatToolAccess(_settings);
+        _pluginUi = new PluginUiService();
         _questions = new UserQuestionService();
         _files = new ChatFileService();
         _statistics = new FakeStatistics();
@@ -62,7 +64,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
     private ChatSessionManager CreateManager(ILlmChatService llm)
     {
-        _factory = new ChatSessionFactory(_settings, llm, _access, _questions, _files, _statistics);
+        _factory = new ChatSessionFactory(_settings, llm, _pluginUi, _questions, _files, _statistics);
         _manager = new ChatSessionManager(_settings, _factory, _store);
         return _manager;
     }
@@ -946,31 +948,30 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ApprovalDecisionAllowsToolToContinue()
+    public async Task PluginUiSubmitResolvesToolAndRemovesCard()
     {
-        var llm = new FakeLlm((_, _, ct) => ApprovalStreamAsync(ct));
+        var llm = new FakeLlm((_, _, ct) => UiStreamAsync(ct));
         var manager = CreateManager(llm);
         var session = manager.ActiveSession!;
 
-        async IAsyncEnumerable<LlmStreamEvent> ApprovalStreamAsync([EnumeratorCancellation] CancellationToken ct)
+        async IAsyncEnumerable<LlmStreamEvent> UiStreamAsync([EnumeratorCancellation] CancellationToken ct)
         {
-            var approved = await _access.RequestApprovalAsync("pwsh", "echo hi", ct);
+            var view = PluginUi.View("确认", PluginUi.Stack(PluginUi.Button("allow", "允许")));
+            var result = await _pluginUi.ShowAsync("demo", view, ct);
             await Task.Yield();
-            yield return new LlmTextDelta(approved ? "已执行" : "已拒绝");
+            yield return new LlmTextDelta(result?.ActionId == "allow" ? "已允许" : "已拒绝");
         }
 
-        await session.SendAsync("跑个命令", null, CancellationToken.None);
-        var approval = await WaitForAsync(() =>
-            session.Snapshot.Messages.FirstOrDefault(message => message.Kind == ChatMessageKinds.Approval));
-        Assert.True(approval.Approval!.Pending);
+        await session.SendAsync("问一下", null, CancellationToken.None);
+        var card = await WaitForAsync(() =>
+            session.Snapshot.Messages.FirstOrDefault(message => message.Kind == ChatMessageKinds.PluginUi));
+        Assert.Equal("demo", card.PluginUi!.PluginId);
 
-        await session.DecideApprovalAsync(approval.Id, approve: true);
+        await session.SubmitPluginUiAsync(card.PluginUi.UiId, "allow", null);
         await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
 
-        var final = session.Snapshot.Messages.First(message => message.Id == approval.Id);
-        Assert.False(final.Approval!.Pending);
-        Assert.Equal("approved", final.Approval.Outcome);
-        Assert.Equal("已执行", session.Snapshot.Messages.Last().Text);
+        Assert.DoesNotContain(session.Snapshot.Messages, message => message.Id == card.Id);
+        Assert.Equal("已允许", session.Snapshot.Messages.Last().Text);
     }
 
     [Fact]
@@ -1661,40 +1662,41 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ApprovalIsRoutedToCurrentSessionWithMultipleLoaded()
+    public async Task PluginUiIsRoutedToCurrentSessionWithMultipleLoaded()
     {
-        var llm = new FakeLlm((_, _, ct) => ApprovalStreamAsync(ct));
+        var llm = new FakeLlm((_, _, ct) => UiStreamAsync(ct));
         var manager = CreateManager(llm);
         var first = manager.ActiveSession!;
 
-        async IAsyncEnumerable<LlmStreamEvent> ApprovalStreamAsync([EnumeratorCancellation] CancellationToken ct)
+        async IAsyncEnumerable<LlmStreamEvent> UiStreamAsync([EnumeratorCancellation] CancellationToken ct)
         {
-            var approved = await _access.RequestApprovalAsync("pwsh", "echo two", ct);
+            var view = PluginUi.View("确认", PluginUi.Button("allow", "允许"));
+            var result = await _pluginUi.ShowAsync("demo", view, ct);
             await Task.Yield();
-            yield return new LlmTextDelta(approved ? "允许执行" : "拒绝执行");
+            yield return new LlmTextDelta(result?.ActionId == "allow" ? "允许执行" : "拒绝执行");
         }
 
-        // 先让第一个会话发一条消息落盘，它仍然保持打开并订阅着审批事件
+        // 先让第一个会话发一条消息落盘，它仍然保持打开并订阅着插件 UI 事件
         await first.SendAsync("第一个会话跑命令", null, CancellationToken.None);
-        var firstApproval = await WaitForAsync(() =>
-            first.Snapshot.Messages.FirstOrDefault(message => message.Kind == ChatMessageKinds.Approval));
-        await first.DecideApprovalAsync(firstApproval.Id, approve: true);
+        var firstCard = await WaitForAsync(() =>
+            first.Snapshot.Messages.FirstOrDefault(message => message.Kind == ChatMessageKinds.PluginUi));
+        await first.SubmitPluginUiAsync(firstCard.PluginUi!.UiId, "allow", null);
         await first.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Single(manager.Sessions);
 
-        // 再开一个新会话（草稿）；审批必须仍落到真正在生成的新会话
+        // 再开一个新会话（草稿）；插件 UI 必须仍落到真正在生成的新会话
         var second = await manager.CreateAsync(null, CancellationToken.None);
         var active = manager.ActiveSession!;
         Assert.NotEqual(first.Id, active.Id);
 
         await active.SendAsync("在第二个会话跑命令", null, CancellationToken.None);
-        var approval = await WaitForAsync(() =>
-            active.Snapshot.Messages.FirstOrDefault(message => message.Kind == ChatMessageKinds.Approval));
-        await active.DecideApprovalAsync(approval.Id, approve: true);
+        var card = await WaitForAsync(() =>
+            active.Snapshot.Messages.FirstOrDefault(message => message.Kind == ChatMessageKinds.PluginUi));
+        await active.SubmitPluginUiAsync(card.PluginUi!.UiId, "allow", null);
         await active.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal("允许执行", active.Snapshot.Messages.Last().Text);
-        Assert.DoesNotContain(first.Snapshot.Messages, message => message.Id == approval.Id);
+        Assert.DoesNotContain(first.Snapshot.Messages, message => message.Id == card.Id);
         Assert.Equal(second.Id, active.Id);
     }
 

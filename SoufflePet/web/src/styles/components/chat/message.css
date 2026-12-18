@@ -2,7 +2,7 @@
 /* Copyright (C) 2026 Shasnow */
 
 /*
- * 消息区里工具类表达不了的残留。气泡、元信息、附件、审批、思考与工具面板、
+ * 消息区里工具类表达不了的残留。气泡、元信息、附件、插件 UI、思考与工具面板、
  * diff 卡片、子代理面板、用量胶囊与右侧目录的几何与配色都已经写成
  * MessageItem.tsx / DiffCard.tsx / ChatOutline.tsx / TopBar.tsx / Usage.tsx 里的工具类。
  *

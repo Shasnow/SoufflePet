@@ -9,6 +9,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using SoufflePet.Core.Chat;
+using SoufflePet.Core.Services.Plugins;
 using SoufflePet.Plugin.Sdk;
 using Xunit;
 
@@ -51,7 +52,7 @@ public sealed class PlatformCommandTests : IAsyncLifetime
         var factory = new ChatSessionFactory(
             _settings,
             _llm,
-            new ChatToolAccess(_settings),
+            new PluginUiService(),
             new UserQuestionService(),
             new ChatFileService(),
             new FakeStatistics());
@@ -126,21 +127,6 @@ public sealed class PlatformCommandTests : IAsyncLifetime
         var session = await WaitForInboxAsync(messages => messages.Any(m => m.Text.Contains("命令管理员")));
         Assert.Equal(_settings.ChatModels[0].Key, session.Snapshot.SelectedModelKey);
         Assert.Empty(legacy.Sent);
-    }
-
-    [Fact]
-    public async Task ApprovalCommandIsDeniedOnPlatformEvenForAdmin()
-    {
-        _napcat.Admins.Add("10001");
-
-        _napcat.Push("/approval full", senderId: "10001");
-
-        var receipt = await WaitForReceiptAsync();
-        Assert.Contains("桌面端", receipt.Text);
-        Assert.Equal(ToolApprovalMode.Manual, _settings.ToolApproval);
-
-        var session = await WaitForInboxAsync(messages => messages.Any(m => m.Text.Contains("桌面端")));
-        Assert.Equal(ChatApprovalModes.Manual, session.Snapshot.ApprovalMode);
     }
 
     [Fact]

@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace SoufflePet.Core.Chat;
 
-/// <summary>审批、提问、文件展示/编辑等交互回调。</summary>
+/// <summary>插件 UI、提问、文件展示/编辑等交互回调。</summary>
 public sealed partial class ChatSession
 {
     /// <summary>提醒气泡里的单行摘要：折叠换行并截断，完整内容仍放在给模型的提示里。</summary>
@@ -17,10 +17,10 @@ public sealed partial class ChatSession
             : singleLine[..PlatformNoticePreviewLength] + "…";
     }
 
-    // ===== 审批 / 提问 / 展示文件 =====
+    // ===== 插件 UI / 提问 / 展示文件 =====
 
     /// <summary>
-    /// 审批 / 提问请求是否归属当前会话：优先看请求携带的会话 id；
+    /// 插件 UI / 提问请求是否归属当前会话：优先看请求携带的会话 id；
     /// 老调用没有带 id 时退回异步上下文里的当前轮次。
     /// </summary>
     private bool TargetsThisSession(string? sessionId) =>
@@ -28,10 +28,10 @@ public sealed partial class ChatSession
             ? string.Equals(sessionId, Id, StringComparison.Ordinal)
             : ReferenceEquals(CurrentTurn.Value, this);
 
-    private void OnApprovalRequested(ToolApprovalRequest request)
+    private void OnPluginUiRequested(PluginUiRequest request)
     {
         // 事件是多播：非当前轮次的会话必须安静地忽略，绝不能在这里 Cancel，
-        // 否则会先把真正发起审批的会话的请求取消掉。
+        // 否则会先把真正发起请求的会话的 UI 取消掉。
         if (!TargetsThisSession(request.SessionId)) return;
         if (_disposed)
         {
@@ -39,61 +39,44 @@ public sealed partial class ChatSession
             return;
         }
 
-        int index;
-        MessageState message;
         lock (_gate)
         {
-            if (!_generating || _approvalRequest is not null)
+            if (!_generating)
             {
                 request.Cancel();
                 return;
             }
 
-            var action = ApprovalAction(request.ToolName);
-            message = NewMessage(
-                ChatMessageKinds.Approval,
-                $"模型请求{action}，等待你的确认",
-                approval: new ChatApprovalState(request.ToolName, request.Arguments, Pending: true));
-
-            index = _reply is { } reply ? _messages.IndexOf(reply) : -1;
+            var message = NewMessage(
+                ChatMessageKinds.PluginUi,
+                string.Empty,
+                pluginUi: new ChatPluginUiState(request.UiId, request.PluginId, request.View));
+            var index = _reply is { } reply ? _messages.IndexOf(reply) : -1;
             if (index < 0) index = _messages.Count;
             var beforeId = index < _messages.Count ? _messages[index].Id : null;
             _messages.Insert(index, message);
-            _approvalRequest = request;
-            _approvalMessageId = message.Id;
+            _pluginUiMessages[request.UiId] = message.Id;
             EmitLocked(new ChatOpMessageInsert(index, message.ToState(), beforeId));
         }
 
-        request.Resolved += () => OnApprovalResolved(request);
-        if (request.Outcome != ToolApprovalOutcome.Pending) OnApprovalResolved(request);
+        request.Resolved += () => OnPluginUiResolved(request);
+        if (request.IsResolved) OnPluginUiResolved(request);
     }
 
-    private void OnApprovalResolved(ToolApprovalRequest request)
+    private void OnPluginUiResolved(PluginUiRequest request)
     {
         lock (_gate)
         {
-            if (!ReferenceEquals(_approvalRequest, request)) return;
-
-            var message = _messages.FirstOrDefault(m => string.Equals(m.Id, _approvalMessageId, StringComparison.Ordinal));
-            _approvalRequest = null;
-            _approvalMessageId = null;
-            if (message?.Approval is not { } approval) return;
-
-            var outcome = request.Outcome switch
-            {
-                ToolApprovalOutcome.Approved => "approved",
-                ToolApprovalOutcome.Rejected => "rejected",
-                ToolApprovalOutcome.Canceled => "cancelled",
-                _ => approval.Outcome,
-            };
-            message.Approval = approval with { Pending = false, Outcome = outcome };
-            EmitLocked(new ChatOpMessagePatchOp(message.Id, new ChatMessagePatch(Approval: message.Approval)));
+            if (!_pluginUiMessages.Remove(request.UiId, out var messageId)) return;
+            var index = _messages.FindIndex(message => string.Equals(message.Id, messageId, StringComparison.Ordinal));
+            if (index >= 0) _messages.RemoveAt(index);
+            EmitLocked(new ChatOpMessageRemove(messageId));
         }
     }
 
     private void OnQuestionAsked(UserQuestionRequest request)
     {
-        // 同审批：非当前轮次的会话只忽略，不能替发起会话取消提问。
+        // 与插件 UI 相同：非当前轮次的会话只忽略，不能替发起会话取消提问。
         if (!TargetsThisSession(request.SessionId)) return;
         if (_disposed)
         {

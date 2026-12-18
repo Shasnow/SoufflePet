@@ -15,7 +15,7 @@ export interface SlashSuggestion {
   value: string
   label: string
   detail?: string
-  /** 参数候选是否为当前值（已选中的模型、当前审批模式）。 */
+  /** 参数候选是否为当前值（已选中的模型）。 */
   selected?: boolean
   /** 命令阶段的候选带上定义，供预览区显示用法与说明。 */
   command?: SlashCommandDto
@@ -165,25 +165,6 @@ export function argumentSuggestions(command: SlashCommandDto, chat: ChatSnapshot
     }))
   }
 
-  if (command.argumentKind === 'approval') {
-    return [
-      {
-        kind: 'argument' as const,
-        value: 'manual',
-        label: 'manual',
-        detail: '每次调用工具都需要确认',
-        selected: chat.approvalMode === 'manual',
-      },
-      {
-        kind: 'argument' as const,
-        value: 'full',
-        label: 'full',
-        detail: '直接放行工具调用',
-        selected: chat.approvalMode === 'full',
-      },
-    ]
-  }
-
   return []
 }
 
@@ -205,9 +186,9 @@ export function hostArgumentSuggestions(
 /**
  * 候选列表的初始高亮位置。
  *
- * 参数阶段落在「当前值」上（模型列表里已选中的模型、审批模式当前值），
+ * 参数阶段落在「当前值」上（模型列表里已选中的模型），
  * 这样面板一打开直接按 Enter 只会重新确认当前状态，不会静默切到列表第一项
- *（`/model` + Enter 曾会切到 models[0]，`/approval` + Enter 曾会直接改审批模式）。
+ *（`/model` + Enter 曾会切到 models[0]）。
  * 命令阶段（还在选命令名）没有「当前值」，仍从第一项开始。
  */
 export function defaultSuggestionIndex(view: SlashView | null): number {

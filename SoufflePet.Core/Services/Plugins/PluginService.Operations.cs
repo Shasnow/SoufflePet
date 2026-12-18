@@ -63,6 +63,65 @@ public sealed partial class PluginService
         }
     }
 
+    /// <summary>
+    /// 插件在运行时保存自己的配置（例如从插件 UI 操作中写入新模式）：合并写入 plugin-configs 并更新清单配置，
+    /// 不重载当前插件实例。使用独立写锁，避免在插件初始化/调用期间与加载门互相等待。
+    /// </summary>
+    private async Task SavePluginConfigurationAsync(
+        string pluginId,
+        JsonElement config,
+        CancellationToken cancellationToken)
+    {
+        await _configGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var changed = false;
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            PluginDescriptor? descriptor;
+            lock (_sync)
+            {
+                descriptor = _descriptors.FirstOrDefault(d =>
+                    string.Equals(d.Manifest.Id, pluginId, StringComparison.OrdinalIgnoreCase));
+            }
+            if (descriptor is null) throw new InvalidOperationException($"找不到插件「{pluginId}」");
+
+            var incoming = JsonNode.Parse(config.GetRawText());
+            JsonNode? mergedConfig;
+            if (descriptor.Manifest.Config is { } current
+                && JsonNode.Parse(current.GetRawText()) is JsonObject existing
+                && incoming is JsonObject patch)
+            {
+                foreach (var (key, value) in patch)
+                    existing[key] = value?.DeepClone();
+                mergedConfig = existing;
+            }
+            else
+            {
+                mergedConfig = incoming;
+            }
+
+            Directory.CreateDirectory(_configDirectory);
+            await File.WriteAllTextAsync(
+                ConfigPath(descriptor.Manifest.Id),
+                mergedConfig?.ToJsonString(SouffleJson.DocumentPascal) ?? "null",
+                cancellationToken).ConfigureAwait(false);
+
+            lock (_sync)
+            {
+                descriptor.Manifest.Config = mergedConfig is null
+                    ? null
+                    : JsonSerializer.SerializeToElement(mergedConfig);
+            }
+            changed = true;
+        }
+        finally
+        {
+            _configGate.Release();
+            if (changed) RaiseChanged();
+        }
+    }
+
     public async Task SaveConfigAsync(string pluginId, JsonElement config, CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -192,6 +251,7 @@ public sealed partial class PluginService
         {
             loaded = [.. _loaded.Values];
             _loaded.Clear();
+            _interceptors.Clear();
         }
 
         foreach (var plugin in loaded)
@@ -206,6 +266,7 @@ public sealed partial class PluginService
             }
 
             if (plugin.Instance is IMessagePlatform platform) _platformService.Unregister(platform);
+            _pluginUi.UnregisterPlugin(plugin.Id);
 
             UnloadContext(plugin.Context);
         }

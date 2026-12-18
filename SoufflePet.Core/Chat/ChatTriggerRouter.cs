@@ -89,7 +89,7 @@ public sealed class ChatTriggerRouter : IDisposable
     /// <summary>
     /// 执行平台消息里的命令：只有平台插件按自己的配置认可的管理员可以触发
     /// （<see cref="IMessagePlatform.AllowsPlatformCommands" />，默认拒绝），
-    /// 且只放行不改变整机安全策略的命令（审批模式只能在桌面端切换）。
+    /// 且只放行不会在平台侧开放敏感操作的命令（涉及删除、回滚等只能在桌面端执行）。
     /// 结果写进会话通知气泡，并把回执发回原平台会话。
     /// </summary>
     private async Task RunPlatformCommandAsync(

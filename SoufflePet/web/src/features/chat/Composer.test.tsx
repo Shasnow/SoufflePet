@@ -4,6 +4,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ChatSnapshotDto, SlashCommandDto } from '@/bridge/contracts'
+import { useAppStore } from '@/stores/appStore'
 import { useChatStore } from '@/stores/chatStore'
 import { useSlashPaletteStore } from '@/stores/slashPaletteStore'
 import { Composer } from './Composer'
@@ -34,15 +35,6 @@ const SLASH_CATALOG: SlashCommandDto[] = [
     aliases: ['?'],
   },
   {
-    name: 'approval',
-    usage: '/approval [manual/full]',
-    summary: '切换工具审批模式',
-    description: '切换工具审批模式。',
-    argumentKind: 'approval',
-    argumentLabel: 'manual/full',
-    aliases: ['approve'],
-  },
-  {
     name: 'rollback',
     usage: '/rollback [序号/检查点ID]',
     summary: '回滚对话与文件到某一轮之前',
@@ -68,7 +60,6 @@ const snapshot: ChatSnapshotDto = {
     { key: 'p/m', provider: 'p', name: 'm', modelId: 'm' },
   ],
   selectedModelKey: 'p/m',
-  approvalMode: 'manual',
   workspace: { path: 'D:/w', name: 'w' },
   workspaces: [{ path: 'D:/w', name: 'w' }],
   usage: null,
@@ -91,6 +82,30 @@ describe('Composer', () => {
     vi.mocked(invoke).mockClear()
     useChatStore.setState({ bySession: { s1: { ...snapshot, draft: '' } }, activeId: 's1' })
     useSlashPaletteStore.setState({ request: null })
+    useAppStore.setState({ pluginUiSlots: [] })
+  })
+
+  it('renders plugin UI registered in the composer leading slot', () => {
+    useAppStore.setState({
+      pluginUiSlots: [
+        {
+          entryId: 'demo:composer.leading:mode',
+          pluginId: 'demo',
+          slot: 'composer.leading',
+          view: {
+            title: null,
+            dismissible: false,
+            content: {
+              type: 'popover',
+              text: '插件入口',
+              children: [{ type: 'button', actionId: 'ok', text: '确定' }],
+            },
+          },
+        },
+      ],
+    })
+    render(<Harness />)
+    expect(screen.getByRole('button', { name: '插件入口' })).toBeTruthy()
   })
 
   it('sends on Enter and not on Shift+Enter', async () => {
@@ -256,16 +271,15 @@ describe('Composer', () => {
     })
   })
 
-  it('把审批放在附件右侧、模型放在发送左侧，且都在输入框内', () => {
+  it('工具按钮与模型选择都在输入框内', () => {
     render(<Harness />)
     const bar = document.querySelector('.composer-bar')
     expect(bar).not.toBeNull()
     const labels = [...bar!.children].map(
       (node) => node.getAttribute('aria-label') ?? node.className,
     )
-    expect(labels.slice(0, 2)).toEqual(['添加附件', '审批模式'])
+    expect(labels.slice(0, 2)).toEqual(['添加附件', '命令'])
     expect(labels.slice(-2)).toEqual(['选择对话模型', '发送'])
-    expect(document.querySelector('.composer-context [aria-label="审批模式"]')).toBeNull()
   })
 
   describe('命令', () => {
@@ -675,33 +689,6 @@ describe('Composer', () => {
       expect(invoke).not.toHaveBeenCalledWith(
         'chat.command.execute',
         expect.objectContaining({ text: '/model m1' }),
-        0,
-      )
-    })
-
-    it('审批面板回车不会把 full 改回 manual', async () => {
-      useChatStore.setState({
-        bySession: { s1: { ...snapshot, draft: '', approvalMode: 'full' } },
-        activeId: 's1',
-      })
-
-      render(<Harness />)
-      const input = screen.getByLabelText('输入消息') as HTMLTextAreaElement
-
-      fireEvent.change(input, { target: { value: '/approval ' } })
-      await screen.findByRole('option', { name: /^full/ })
-      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
-
-      await waitFor(() => {
-        expect(invoke).toHaveBeenCalledWith(
-          'chat.command.execute',
-          expect.objectContaining({ text: '/approval full' }),
-          0,
-        )
-      })
-      expect(invoke).not.toHaveBeenCalledWith(
-        'chat.command.execute',
-        expect.objectContaining({ text: '/approval manual' }),
         0,
       )
     })

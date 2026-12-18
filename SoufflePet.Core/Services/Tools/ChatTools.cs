@@ -99,7 +99,7 @@ public sealed partial class ChatTools
     /// <summary>搜索结果整体回传给模型的最大长度，超出截断。</summary>
     private const int SearchOutputMaxLength = 6000;
 
-    /// <summary>定时任务内容在列表与审批面板里的预览长度，超出截断。</summary>
+    /// <summary>定时任务内容在列表与详情里的预览长度，超出截断。</summary>
     private const int TaskContentPreviewLength = 80;
 
     /// <summary>查看单条定时任务时回传的任务内容上限，超出截断。</summary>
@@ -114,7 +114,6 @@ public sealed partial class ChatTools
     private readonly SouffleSettings _settings;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IPetController _expressions;
-    private readonly ChatToolAccess _access;
     private readonly ChatMemory _memory;
     private readonly IMcpToolService _mcp;
     private readonly ISkillService _skills;
@@ -130,7 +129,6 @@ public sealed partial class ChatTools
         SouffleSettings settings,
         IHttpClientFactory httpClientFactory,
         IPetController expressions,
-        ChatToolAccess access,
         ChatMemory memory,
         IMcpToolService mcp,
         ISkillService skills,
@@ -145,7 +143,6 @@ public sealed partial class ChatTools
         _settings = settings;
         _httpClientFactory = httpClientFactory;
         _expressions = expressions;
-        _access = access;
         _memory = memory;
         _mcp = mcp;
         _skills = skills;
@@ -312,7 +309,7 @@ public sealed partial class ChatTools
         // tools 数组同样属于请求前缀的一部分：按名称固定排序，避免插件 / MCP 服务器的
         // 枚举顺序变化导致每轮 tools 段不同、服务端前缀缓存整段失效。
         tools.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.Name, b.Name));
-        return tools;
+        return ToolInterceptorPipeline.Wrap(tools, _plugins.GetToolInterceptors());
     }
 
 }

@@ -246,14 +246,6 @@ public sealed partial class ChatTools
     {
         var timeoutSecondsValue = Math.Clamp(timeoutSeconds, 1, MaxShellTimeoutSeconds);
 
-        // 命令执行按当前审批规则处理：手动审批时阻塞等待用户点击允许
-        if (!await _access.RequestShellApprovalAsync(command, cancellationToken))
-        {
-            return cancellationToken.IsCancellationRequested
-                ? "命令已取消。"
-                : "用户没有允许这次命令执行，命令未运行。";
-        }
-
         string? missingHost = null;
         for (var i = 0; i < PowerShellHosts.Length; i++)
         {

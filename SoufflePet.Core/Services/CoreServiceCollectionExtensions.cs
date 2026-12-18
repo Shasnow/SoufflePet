@@ -16,11 +16,11 @@ public static class CoreServiceCollectionExtensions
     {
         // 记忆/工具/平台
         services.AddSingleton<ChatMemory>();
-        services.AddSingleton<ChatToolAccess>();
         services.AddSingleton<UserQuestionService>();
         services.AddSingleton<ChatFileService>();
         services.AddSingleton<IStatisticsService, StatisticsService>();
         services.AddSingleton<PlatformService>();
+        services.AddSingleton<PluginUiService>();
 
         // MCP / 技能 / 插件
         services.AddSingleton<IMcpConfigStore, McpConfigStore>();

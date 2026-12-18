@@ -195,7 +195,7 @@ public sealed partial class ChatSession
             // 本轮对话内的相对路径、AGENTS.md、技能目录、命令工作目录都按本会话的工作区解析；
             // 用异步上下文而非进程 cwd，多个会话并发生成时互不干扰
             using var workspaceScope = WorkspaceContext.Enter(workspacePath);
-            // 审批 / 提问请求带上发起会话 id，多会话并发时界面与路由都能准确归属
+            // 插件 UI / 提问请求带上发起会话 id，多会话并发时界面与路由都能准确归属
             using var sessionScope = ToolInvocationContext.EnterSession(Id);
             // 会话目录：文件检查点与 tool-results 都写到本轮会话目录
             using var sessionDirectoryScope = ToolInvocationContext.EnterSessionDirectory(_memory.SessionDirectory);

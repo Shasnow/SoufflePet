@@ -202,7 +202,7 @@ describe('buildTimeline', () => {
     const process: TimelineProcess = {
       type: 'process',
       key: 'process:x',
-      messages: [message('x', 'approval', '审批'), message('y', 'attachment', '附件')],
+      messages: [message('x', 'plugin-ui', '插件界面'), message('y', 'attachment', '附件')],
       startIndex: 0,
     }
 

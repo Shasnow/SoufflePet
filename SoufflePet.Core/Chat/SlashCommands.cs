@@ -14,16 +14,13 @@ public enum SlashCommandArgumentKind
     /// <summary>参数是当前会话可用的对话模型。</summary>
     Model = 1,
 
-    /// <summary>参数是工具审批模式（manual / full）。</summary>
-    ApprovalMode = 2,
-
     /// <summary>可选自由文本参数：没有候选，选中命令只补全到「/命令 」由用户继续输入。</summary>
-    Text = 3,
+    Text = 2,
 }
 
 /// <summary>
 /// 参数类型的线名：与 React 侧 <c>SlashCommandArgumentKind</c> 的字面量
-///（<c>'none' | 'model' | 'approval' | 'text'</c>）一字不差，由 <c>chat.command.list</c> 原样交给界面。
+///（<c>'none' | 'model' | 'text'</c>）一字不差，由 <c>chat.command.list</c> 原样交给界面。
 /// </summary>
 public static class SlashCommandArgumentKinds
 {
@@ -36,7 +33,6 @@ public static class SlashCommandArgumentKinds
     {
         SlashCommandArgumentKind.None => "none",
         SlashCommandArgumentKind.Model => "model",
-        SlashCommandArgumentKind.ApprovalMode => "approval",
         SlashCommandArgumentKind.Text => "text",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "未知的命令参数类型"),
     };
@@ -54,8 +50,7 @@ public sealed record SlashCommandDefinition(
     string? ArgumentLabel = null,
     IReadOnlyList<string>? Aliases = null,
     /// <summary>
-    /// 是否允许从消息平台执行。改变整机安全策略的命令（如审批模式）只能在桌面端操作，
-    /// 避免平台侧账号被盗后远程放开工具审批。
+    /// 是否允许从消息平台执行；涉及敏感操作的命令只能在桌面端主窗口运行。
     /// </summary>
     bool AllowFromPlatform = true)
 {
@@ -89,16 +84,6 @@ public static class SlashCommandCatalog
             SlashCommandArgumentKind.Model,
             "模型名称/模型ID",
             ["m", "models"]),
-        new(
-            "approval",
-            "切换工具审批模式",
-            "切换工具审批模式（写入全局默认，当前会话立即生效、之后新开的会话同样生效）：" +
-            "manual 每次调用工具都要确认，full 直接放行。",
-            SlashCommandArgumentKind.ApprovalMode,
-            "manual/full",
-            ["approve"],
-            // 审批模式是整机安全策略：只允许在桌面端切换，平台消息里一律拒绝
-            AllowFromPlatform: false),
         new(
             "stop",
             "停止当前正在生成的回复",
@@ -167,7 +152,7 @@ public static class SlashCommandCatalog
             builder.Append('\n').Append(command.Usage).Append(" · ").Append(command.Summary);
         }
 
-        if (fromPlatform) builder.Append("\n（审批模式等只能在桌面端主窗口切换。）");
+        if (fromPlatform) builder.Append("\n（回滚等敏感命令只能在桌面端主窗口执行。）");
         return builder.ToString();
     }
 }
@@ -293,15 +278,12 @@ public static class SlashCommandFuzzy
 /// </summary>
 public static class SlashCommands
 {
-    private const string ApprovalManual = ChatApprovalModes.Manual;
-    private const string ApprovalFull = ChatApprovalModes.Full;
-
     /// <summary>
     /// 执行一条命令。失败不抛异常：返回 <see cref="SlashCommandResult.Success" /> = false 与可读原因，
     /// 界面提示、平台消息回执都用同一份文案。
     /// 执行结果会写进会话的可见消息（通知气泡）：页面刷新后仍在（会话还在内存里），
     /// 但通知气泡**不落盘**——会话关闭 / 空闲卸载或应用重启后就不再出现。
-    /// <paramref name="fromPlatform" /> 为 true 时拒绝只在桌面端可用的命令（如审批模式）。
+    /// <paramref name="fromPlatform" /> 为 true 时拒绝只在桌面端可用的命令（如回滚）。
     /// 草稿由界面在提交命令的那一刻自行清空并同步，宿主不碰草稿：命令可能跑几分钟（<c>/compact</c>），
     /// 期间用户输入的新内容不能被命令成功后的回调冲掉。
     /// </summary>
@@ -330,8 +312,6 @@ public static class SlashCommands
             }
             else if (command.Name == "model")
                 result = await SelectModelAsync(session, input.Argument).ConfigureAwait(false);
-            else if (command.Name == "approval")
-                result = await SetApprovalAsync(session, input.Argument).ConfigureAwait(false);
             else if (command.Name == "stop")
                 result = await StopAsync(session).ConfigureAwait(false);
             else if (command.Name == "compact")
@@ -390,31 +370,6 @@ public static class SlashCommands
         await session.SelectModelAsync(model.Key).ConfigureAwait(false);
         return new SlashCommandResult(true, "model",
             $"已切换模型：{Describe(model)}，本会话立即生效，并记为默认模型（新会话沿用）。", model.Key);
-    }
-
-    private static async Task<SlashCommandResult> SetApprovalAsync(ChatSession session, string argument)
-    {
-        var mode = argument.Trim().ToLowerInvariant();
-        switch (mode)
-        {
-            case "":
-            {
-                var current = session.Snapshot.ApprovalMode;
-                // 只是列出当前模式，没有做改动：按提示呈现，不算失败
-                return new SlashCommandResult(false, "approval",
-                    $"当前审批模式：{current}。用法：/approval [manual|full]", Skipped: true);
-            }
-            case ApprovalManual:
-            case ApprovalFull:
-                // 审批模式写在全局设置里（_settings.ToolApproval + Save），不是「当前会话」的局部状态
-                await session.SetApprovalModeAsync(mode).ConfigureAwait(false);
-                return new SlashCommandResult(true, "approval",
-                    mode == ApprovalFull
-                        ? "已切换为 full：工具调用直接放行（全局默认，当前及之后新开的会话都生效）。"
-                        : "已切换为 manual：工具调用前需要确认（全局默认，当前及之后新开的会话都生效）。");
-            default:
-                return new SlashCommandResult(false, "approval", $"未知的审批模式「{argument}」，只能是 manual 或 full。");
-        }
     }
 
     private static async Task<SlashCommandResult> StopAsync(ChatSession session)

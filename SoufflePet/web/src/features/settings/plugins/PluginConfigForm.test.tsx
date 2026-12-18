@@ -45,6 +45,30 @@ describe('PluginConfigForm', () => {
     })
   })
 
+  it('列表字段支持全角逗号和分号分隔', async () => {
+    const listFields: ConfigFieldDto[] = [
+      { key: 'tools', label: '需要确认的工具', kind: 'list', value: ['pwsh'] },
+    ]
+    invokeMock.mockImplementation(async (method: string) => {
+      if (method === 'settings.plugins.getConfigSchema') {
+        return { fields: listFields, config: { tools: ['pwsh'] } }
+      }
+      return null
+    })
+    render(<PluginConfigForm pluginId="p1" onSaved={() => undefined} />)
+    const input = (await screen.findByLabelText('需要确认的工具')) as HTMLTextAreaElement
+
+    fireEvent.change(input, { target: { value: 'pwsh，write_file；edit_file;browser_click' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存配置' }))
+
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith('settings.plugins.saveConfig', {
+        id: 'p1',
+        config: { tools: ['pwsh', 'write_file', 'edit_file', 'browser_click'] },
+      })
+    })
+  })
+
   it('数字框填了非数字时提示错误且不保存', async () => {
     render(<PluginConfigForm pluginId="p1" onSaved={() => undefined} />)
     const input = (await screen.findByLabelText('采样比例')) as HTMLInputElement

@@ -33,6 +33,9 @@ public interface IPluginService : IDisposable
         IReadOnlyCollection<string>? reservedNames = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>当前已加载插件提供的通用工具拦截器快照（按插件发现顺序）。</summary>
+    IReadOnlyList<IToolInterceptor> GetToolInterceptors();
+
     /// <summary>
     /// 为本轮回复创建正文处理管线：创建时询问已加载插件是否参与（按模型 id），
     /// 参与插件的异常由管线兜底，原样放行正文。
@@ -68,25 +71,27 @@ public sealed partial class PluginService : IPluginService
     private readonly SouffleSettings _settings;
     private readonly ILoggerFactory _loggerFactory;
     private readonly PlatformService _platformService;
-    private readonly ChatToolAccess _toolAccess;
+    private readonly PluginUiService _pluginUi;
     private readonly string _configDirectory;
     private readonly string _dataDirectory;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly SemaphoreSlim _configGate = new(1, 1);
     private readonly Lock _sync = new();
     private readonly List<PluginDescriptor> _descriptors = [];
     private readonly Dictionary<string, LoadedPlugin> _loaded = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<IToolInterceptor> _interceptors = [];
     private bool _disposed;
 
     public PluginService(
         SouffleSettings settings,
         ILoggerFactory loggerFactory,
         PlatformService platformService,
-        ChatToolAccess toolAccess)
+        PluginUiService pluginUi)
     {
         _settings = settings;
         _loggerFactory = loggerFactory;
         _platformService = platformService;
-        _toolAccess = toolAccess;
+        _pluginUi = pluginUi;
         BuiltInDirectory = Path.Combine(AppContext.BaseDirectory, "plugins");
         InstallDirectory = SoufflePaths.Plugins;
         // 配置独立存放：插件目录（尤其是内置插件的 bin/plugins）会在重新构建时被覆盖；
@@ -177,15 +182,10 @@ public sealed partial class PluginService : IPluginService
                 if (!_loaded.TryGetValue(descriptor.Manifest.Id, out var loaded)) continue;
 
                 var timeout = TimeSpan.FromSeconds(Math.Clamp(descriptor.Manifest.TimeoutSeconds, 1, 300));
-                var approvalTools = descriptor.Manifest.ApprovalTools is { Count: > 0 } declared
-                    ? new HashSet<string>(declared, StringComparer.OrdinalIgnoreCase)
-                    : null;
                 foreach (var tool in loaded.Tools)
                 {
                     var name = UniqueToolName(descriptor.Manifest.Id, tool.Name, usedNames);
-                    var requiresApproval = approvalTools?.Contains(tool.Name) == true;
-                    tools.Add(new PluginToolGuard(
-                        tool, name, this, descriptor.Manifest.Id, timeout, _toolAccess, requiresApproval));
+                    tools.Add(new PluginToolGuard(tool, name, this, descriptor.Manifest.Id, timeout));
                 }
             }
 
@@ -196,6 +196,11 @@ public sealed partial class PluginService : IPluginService
             _gate.Release();
             if (changed) RaiseChanged();
         }
+    }
+
+    public IReadOnlyList<IToolInterceptor> GetToolInterceptors()
+    {
+        lock (_sync) return [.. _interceptors];
     }
 
     public ResponsePipeline CreateResponsePipeline(string modelId)

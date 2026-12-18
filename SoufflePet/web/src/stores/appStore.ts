@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Shasnow
 
 import { create } from 'zustand'
-import type { GlobalUsageDto, WorkspaceDto } from '@/bridge/contracts'
+import type { GlobalUsageDto, PluginUiSlotDto, WorkspaceDto } from '@/bridge/contracts'
 
 interface AppState {
   ready: boolean
@@ -10,11 +10,13 @@ interface AppState {
   pet: { name: string; initial: string }
   usage: GlobalUsageDto
   workspaces: WorkspaceDto[]
+  pluginUiSlots: PluginUiSlotDto[]
   setReady: (ready: boolean) => void
   setBridgeError: (message: string | null) => void
   setPet: (pet: { name: string; initial: string }) => void
   setUsage: (usage: GlobalUsageDto) => void
   setWorkspaces: (workspaces: WorkspaceDto[]) => void
+  setPluginUiSlots: (slots: PluginUiSlotDto[]) => void
 }
 
 const EMPTY_USAGE: GlobalUsageDto = {
@@ -33,9 +35,11 @@ export const useAppStore = create<AppState>()((set) => ({
   pet: { name: '舒芙蕾', initial: '舒' },
   usage: EMPTY_USAGE,
   workspaces: [],
+  pluginUiSlots: [],
   setReady: (ready) => set({ ready }),
   setBridgeError: (bridgeError) => set({ bridgeError }),
   setPet: (pet) => set({ pet }),
   setUsage: (usage) => set({ usage }),
   setWorkspaces: (workspaces) => set({ workspaces }),
+  setPluginUiSlots: (pluginUiSlots) => set({ pluginUiSlots }),
 }))

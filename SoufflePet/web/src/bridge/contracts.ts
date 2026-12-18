@@ -2,12 +2,10 @@
 // Copyright (C) 2026 Shasnow
 
 /**
- * React SPA 与宿主之间的 v1 契约：字段以此文件与宿主 Presentation/Web/Dto/Dto.cs 为准，
+ * React SPA 与宿主之间的 v2 契约：字段以此文件与宿主 Presentation/Web/Dto/Dto.cs 为准，
  * 方法 / 事件 / ChatOp 白名单由 scripts/check-contract.mjs（pnpm check:contract）校验。
  * 任何新增都必须是可选字段/新方法；语义变更必须升 protocolVersion。
  */
-
-export type ApprovalMode = 'manual' | 'full'
 
 export type ChatMessageKind =
   | 'user'
@@ -18,7 +16,7 @@ export type ChatMessageKind =
   | 'progress'
   | 'summary'
   | 'attachment'
-  | 'approval'
+  | 'plugin-ui'
 
 export interface AttachmentDto {
   id: string
@@ -109,11 +107,45 @@ export interface ToolDetailDto {
   ref?: ToolRefDto
 }
 
-export interface ApprovalDetailDto {
-  toolName: string
-  detail: string
-  pending: boolean
-  outcome?: 'approved' | 'rejected' | 'cancelled'
+/** 插件 UI 组件树节点：宿主按 type 白名单渲染，只负责样式与回传操作结果。 */
+export interface PluginUiNode {
+  type: string
+  text?: string
+  tone?: string
+  weight?: string
+  field?: string
+  value?: string
+  placeholder?: string
+  checked?: boolean
+  options?: string[]
+  actionId?: string
+  disabled?: boolean
+  gap?: number
+  children?: PluginUiNode[]
+  description?: string
+  selected?: boolean
+  icon?: string
+}
+
+export interface PluginUiView {
+  title?: string | null
+  description?: string | null
+  content: PluginUiNode
+  dismissible?: boolean
+}
+
+export interface PluginUiStateDto {
+  uiId: string
+  pluginId: string
+  view: PluginUiView
+}
+
+/** 注册在宿主界面插槽里的常驻插件 UI 项。 */
+export interface PluginUiSlotDto {
+  entryId: string
+  pluginId: string
+  slot: string
+  view: PluginUiView
 }
 
 export interface ChatMessageDto {
@@ -127,7 +159,7 @@ export interface ChatMessageDto {
   tool?: ToolDetailDto
   usage?: UsageDto
   attachment?: AttachmentDto
-  approval?: ApprovalDetailDto
+  pluginUi?: PluginUiStateDto
   /** 展示文本背后的原始内容（系统/平台提醒）；与 text 不同时气泡可展开查看。 */
   rawText?: string
 }
@@ -140,7 +172,6 @@ export interface ChatSnapshotDto {
   generating: boolean
   models: ChatModelDto[]
   selectedModelKey: string | null
-  approvalMode: ApprovalMode
   /** 未绑定工作区时为 null；宿主省略 null 字段，运行时可能收到 undefined，store 会归一为 null。 */
   workspace: WorkspaceDto | null
   workspaces: WorkspaceDto[]
@@ -203,7 +234,7 @@ export interface SessionSummaryDto {
   generating?: boolean
   /** 父会话 id；非空表示这是子代理会话，侧栏不列出，由父会话的面包屑进入 */
   parentSessionId?: string
-  /** 正卡在审批/提问上等用户处理：子代理会话的提示不在当前页面，据此提醒 */
+  /** 正卡在提问或插件 UI 上等用户处理：子代理会话的提示不在当前页面，据此提醒 */
   waitingForUser?: boolean
   /** 定时任务 id：非空表示这是某个定时任务的独立会话，侧栏显示任务图标 */
   scheduledTaskId?: string
@@ -237,7 +268,7 @@ export interface GlobalUsageDto {
 }
 
 export interface AppSnapshotDto {
-  protocolVersion: 1
+  protocolVersion: 2
   window: 'app'
   route?: string
   pet: { name: string; initial: string }
@@ -248,6 +279,8 @@ export interface AppSnapshotDto {
   chat: ChatSnapshotDto | null
   /** 全部已知工作区（含没有会话的）；同样会被 WhenWritingNull 省略，读取时按空数组兜底 */
   workspaces: WorkspaceDto[]
+  /** 插件注册到宿主界面插槽的常驻 UI 列表 */
+  pluginUiSlots?: PluginUiSlotDto[]
 }
 
 /* ============================== 设置 DTO ============================== */
@@ -425,8 +458,8 @@ export interface WindowStateDto {
   alwaysOnTop: boolean
 }
 
-/** 命令的参数类型：none 无参数，model / approval 由界面给出候选，text 为可选自由文本。 */
-export type SlashCommandArgumentKind = 'none' | 'model' | 'approval' | 'text'
+/** 命令的参数类型：none 无参数，model 由界面给出候选，text 为可选自由文本。 */
+export type SlashCommandArgumentKind = 'none' | 'model' | 'text'
 
 /** 一条命令的定义（由宿主 chat.command.list 提供，界面据此渲染菜单与预览）。 */
 export interface SlashCommandDto {
@@ -477,7 +510,6 @@ export type ChatOp =
   | { op: 'msg:patch'; id: string; patch: Partial<ChatMessageDto> }
   | { op: 'turn'; generating: boolean }
   | { op: 'attachments'; attachments: AttachmentDto[] }
-  | { op: 'approval'; mode: ApprovalMode }
   | { op: 'workspace'; workspace: WorkspaceDto | null; workspaces: WorkspaceDto[] }
   | { op: 'models'; models: ChatModelDto[]; selectedModelKey: string | null }
   | { op: 'ask'; ask: AskStateDto | null }
@@ -519,5 +551,6 @@ export type HostEventName =
   | 'window.state'
   | 'nav.goto'
   | 'toast'
+  | 'plugin.ui'
 
 export type WindowResizeEdge = 'l' | 'r' | 't' | 'b' | 'lt' | 'rt' | 'lb' | 'rb'

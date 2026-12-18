@@ -120,7 +120,6 @@ dotnet test SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj            
 | 命令 | 作用 |
 | --- | --- |
 | `/model [名称 / 标识]` | 切换当前会话模型并记为默认；支持模型名称、标识、`提供商/标识`、序号与模糊匹配 |
-| `/approval [manual/full]` | 切换工具审批模式，写全局默认 |
 | `/stop` | 停止当前正在生成的回复 |
 | `/rollback [序号 / 检查点ID]` | 把对话与工作区文件一起回滚到某一轮提问之前，并把提问回填输入框；仅桌面端可用 |
 | `/compact` | 手动压缩上下文 |
@@ -128,7 +127,7 @@ dotnet test SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj            
 
 已知命令由宿主执行、结果写进会话通知气泡，不进入模型上下文；未知的 `/xxx` 仍按普通文本发给模型。命令定义在 [SlashCommands.cs](SoufflePet.Core/Chat/SlashCommands.cs)。
 
-消息平台里也能直接用命令：插件上报的正文以 `/` 开头且是已知命令时，宿主在「平台消息」会话执行并回执到原会话。**默认全部拒绝**——只有在平台插件设置里填了「命令管理员」（平台侧稳定用户 id）的发送者才能触发；`/approval` 属于整机安全策略，平台侧始终拒绝，避免账号被盗后远程放开审批。
+消息平台里也能直接用命令：插件上报的正文以 `/` 开头且是已知命令时，宿主在「平台消息」会话执行并回执到原会话。**默认全部拒绝**——只有在平台插件设置里填了「命令管理员」（平台侧稳定用户 id）的发送者才能触发；`/rollback` 等敏感命令只能在桌面端主窗口执行。
 
 ### 工具
 
@@ -139,7 +138,9 @@ dotnet test SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj            
 - **协作**：`ask_user` 向用户提问（分页面板 + 预设选项 + 自由输入）；`remember` / `forget` 读写长期记忆；`read_skill` 读取技能正文；`list_plugins` / `reload_plugins` / `set_plugin_enabled` 管理插件。
 - **平台**：`list_platform_conversations`、`get_platform_messages`、`send_platform_message` 在不同消息平台会话间收发。
 
-窗口列表、截屏与键鼠操作由 `computer-use` 插件提供，浏览器操作由 `browser-use` 插件提供。每轮最多 `MaxToolRounds` 次调用（默认 10）；命令执行与文件写入受 `ToolApproval` 控制：`Manual` 弹审批气泡等用户点「允许」（写入类会带 diff 摘要），`FullAccess` 直接执行。插件可在 `plugin.json` 的 `approvalTools` 声明同样走审批的工具——未声明的会直接执行，插件是进程内受信任代码，审批只是提醒，不是沙箱。工具调用与思考过程以折叠面板展示，标题会按工具生成摘要。
+窗口列表、截屏与键鼠操作由 `computer-use` 插件提供，浏览器操作由 `browser-use` 插件提供。每轮最多 `MaxToolRounds` 次调用（默认 10）。工具调用前可由插件拦截器介入：内置 `approval` 插件通过插件 UI 展示自己绘制的确认卡片，并在输入框左下角操作区注册插件自绘的审批模式切换菜单（`manual` 每次确认 / `full` 直接放行，也可在「插件与扩展 → 审批系统」中配置 `mode` 与需要确认的 `tools` 列表）；停用该插件后工具直接执行。插件是进程内受信任代码，拦截器只是提醒，不是沙箱。工具调用与思考过程以折叠面板展示，标题会按工具生成摘要。
+
+> 升级说明：旧版 `SoufflePet.json` 中的 `ToolApproval` 设置已随审批系统插件化移除，不再读取；审批模式由 `approval` 插件配置（或输入框左下角菜单）控制，首次默认 `manual`。
 
 ### 上下文窗口
 
@@ -179,13 +180,14 @@ dotnet test SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj            
 
 ### 插件
 
-插件是独立程序集，通过 `plugin.json` 声明，无需修改主程序即可增加工具、对回复做流式后处理，或接入新的消息平台。左侧「插件」页可以查看、启用 / 禁用、编辑配置、重新扫描与导入 zip 包；插件从应用目录的 `plugins/` 与 `~/.souffle/plugins` 读取，导入后自动启用，启用状态记录在 `SoufflePet.json` 的 `DisabledPlugins`。
+插件是独立程序集，通过 `plugin.json` 声明，无需修改主程序即可增加工具、对回复做流式后处理、接入消息平台、拦截工具调用（`IToolInterceptor`）或通过声明式组件树展示自己的插件 UI（`IPluginUi`）。左侧「插件」页可以查看、启用 / 禁用、编辑配置、重新扫描与导入 zip 包；插件从应用目录的 `plugins/` 与 `~/.souffle/plugins` 读取，导入后自动启用，启用状态记录在 `SoufflePet.json` 的 `DisabledPlugins`。
 
 内置插件：
 
 | 插件 | 作用 |
 | --- | --- |
-| `computer-use` | 窗口列表、屏幕 / 窗口截图、鼠标与键盘输入；输入类走审批 |
+| `approval` | 工具调用拦截器 + 插件自绘确认卡片，并在输入框左下角注册审批模式菜单；可在插件配置中设置 `mode`（manual/full）与需要确认的 `tools` 列表 |
+| `computer-use` | 窗口列表、屏幕 / 窗口截图、鼠标与键盘输入；输入类工具默认由 `approval` 插件确认 |
 | `browser-use` | 自带浏览器窗口（与主窗口共用 WebView2 用户数据目录）：打开网页、读取、点击、输入、滚动、后退、截图 |
 | `dsml-cleaner` | 清理模型正文中泄漏的 DSML 工具调用标记 |
 | `napcat` | 通过 NapCat 的 OneBot 11 正向 WebSocket 接入 QQ，被 @ 时提醒并按会话回复 |

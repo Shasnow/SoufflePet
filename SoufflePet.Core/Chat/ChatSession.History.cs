@@ -702,7 +702,6 @@ public sealed partial class ChatSession
         _generating,
         SnapshotModelsLocked(),
         _selectedModelKey,
-        _approvalMode,
         ToWorkspace(_workspacePath),
         SnapshotWorkspacesLocked(),
         _usage,
@@ -1017,29 +1016,6 @@ public sealed partial class ChatSession
         return $" {preview}";
     }
 
-    /// <summary>审批气泡里的动作文案：不同工具用不同动词，未知工具回退到通用说法。</summary>
-    private static string ApprovalAction(string toolName)
-    {
-        // 插件工具重名时宿主会加「插件id__」前缀，判断动作时只取原工具名
-        var separator = toolName.LastIndexOf("__", StringComparison.Ordinal);
-        var name = separator >= 0 ? toolName[(separator + 2)..] : toolName;
-        return name switch
-        {
-            "pwsh" => "执行命令",
-            "write_file" => "写入文件",
-            "edit_file" => "编辑文件",
-            "send_attachment" => "发送文件",
-            "scheduled_task" => "操作定时任务",
-            "mouse_click" or "mouse_drag" => "操作鼠标",
-            "keyboard_press" or "keyboard_hotkey" or "keyboard_type" => "发送键盘输入",
-            "browser_click" or "browser_type" or "browser_press_key" => "操作网页",
-            _ => "调用工具",
-        };
-    }
-
-    private static string ApprovalModeString(ToolApprovalMode mode) =>
-        mode == ToolApprovalMode.FullAccess ? ChatApprovalModes.Full : ChatApprovalModes.Manual;
-
     private static string NewMessageId(string prefix) => $"{prefix}-{Guid.NewGuid():N}";
 
     private static MessageState NewMessage(
@@ -1049,7 +1025,7 @@ public sealed partial class ChatSession
         bool? reasoningDone = null,
         ChatToolState? tool = null,
         ChatAttachmentState? attachment = null,
-        ChatApprovalState? approval = null,
+        ChatPluginUiState? pluginUi = null,
         DateTimeOffset? time = null,
         string? rawText = null) =>
         new()
@@ -1062,7 +1038,7 @@ public sealed partial class ChatSession
             ReasoningDone = reasoningDone,
             Tool = tool,
             Attachment = attachment,
-            Approval = approval,
+            PluginUi = pluginUi,
             RawText = rawText,
         };
 
@@ -1076,7 +1052,8 @@ public sealed partial class ChatSession
             _compactCts?.Cancel();
         }
 
-        _toolAccess.ApprovalRequested -= OnApprovalRequested;
+        _pluginUi.UiRequested -= OnPluginUiRequested;
+        _pluginUi.UiResolved -= OnPluginUiResolved;
         _questions.QuestionAsked -= OnQuestionAsked;
         _files.FileShown -= OnFileShown;
         _files.FileEdited -= OnFileEdited;

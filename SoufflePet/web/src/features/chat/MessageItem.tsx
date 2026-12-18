@@ -9,7 +9,6 @@ import {
   FileText,
   Info,
   RotateCcw,
-  ShieldAlert,
   Terminal,
   Wrench,
 } from 'lucide-react'
@@ -17,6 +16,7 @@ import { memo, useState } from 'react'
 import { invoke } from '@/bridge/client'
 import type { ChatMessageDto } from '@/bridge/contracts'
 import { DiffCard } from '@/features/chat/DiffCard'
+import { PluginUi } from '@/features/chat/PluginUi'
 import { useSlashPaletteStore } from '@/stores/slashPaletteStore'
 import { useToastStore } from '@/stores/toastStore'
 import { RenderMarkdown } from '@/ui/Markdown'
@@ -81,7 +81,6 @@ function reasoningHeader(message: ChatMessageDto): string {
 
 function MessageItemInner({ sessionId, message, streaming, generating = false, onRollback }: MessageItemProps) {
   const [copied, setCopied] = useState(false)
-  const [deciding, setDeciding] = useState(false)
   const [rawExpanded, setRawExpanded] = useState(false)
 
   const copy = async () => {
@@ -100,20 +99,8 @@ function MessageItemInner({ sessionId, message, streaming, generating = false, o
     )
   }
 
-  const decide = async (approve: boolean) => {
-    if (deciding) return
-    setDeciding(true)
-    try {
-      await invoke('chat.approval.decide', { sessionId, messageId: message.id, approve })
-    } catch (error) {
-      console.warn('approval failed', error)
-    } finally {
-      setDeciding(false)
-    }
-  }
-
   // 时间、用量与复制按钮只属于对话正文（用户消息 / 助手正文），
-  // 思考、工具、通知、审批、附件等辅助气泡不显示
+  // 思考、工具、通知、附件、插件 UI 等辅助气泡不显示
   const showMeta =
     message.kind === 'user' || (message.kind === 'assistant' && message.text.length > 0)
 
@@ -337,53 +324,13 @@ function MessageItemInner({ sessionId, message, streaming, generating = false, o
         </div>
       )
 
-    case 'approval':
-      return (
-        <div className="message-row group/row flex flex-col items-start py-1.5" data-kind="approval">
-          <div className="bubble bubble-approval relative max-w-[min(76%,640px)] rounded-lg border border-warning bg-warning-soft px-3.25 py-2.5 text-text-1 wrap-anywhere">
-            <div className="flex items-start gap-2">
-              <ShieldAlert size={15} className="mt-0.5 flex-none text-warning" />
-              <div className="min-w-0">
-                <div className="whitespace-pre-wrap">{message.text}</div>
-                {message.approval?.detail ? (
-                  <pre className="approval-detail mt-1.5 max-h-50 overflow-auto rounded-xs bg-surface-0 px-2.5 py-2 font-mono text-[12px] whitespace-pre-wrap text-text-2 wrap-anywhere">
-                    {message.approval.detail}
-                  </pre>
-                ) : null}
-                {message.approval?.pending ? (
-                  <div className="approval-actions mt-2.5 flex gap-2">
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={deciding}
-                      onClick={() => void decide(true)}
-                    >
-                      允许执行
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-danger"
-                      disabled={deciding}
-                      onClick={() => void decide(false)}
-                    >
-                      拒绝
-                    </button>
-                  </div>
-                ) : message.approval?.outcome ? (
-                  <div className="approval-outcome mt-2 text-[12.5px] text-text-2">
-                    {message.approval.outcome === 'approved'
-                      ? '已允许执行'
-                      : message.approval.outcome === 'rejected'
-                        ? '已拒绝执行'
-                        : '已取消'}
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          </div>
+    case 'plugin-ui':
+      return message.pluginUi ? (
+        <div className="message-row group/row flex flex-col items-start py-1.5" data-kind="plugin-ui">
+          <PluginUi sessionId={sessionId} state={message.pluginUi} />
           {meta}
         </div>
-      )
+      ) : null
 
     case 'attachment':
       return (

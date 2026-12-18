@@ -67,10 +67,6 @@ export function reduceChatOps(session: ChatSnapshotDto, ops: ChatOp[]): ChatSnap
         next = { ...next, attachments: op.attachments }
         break
       }
-      case 'approval': {
-        next = { ...next, approvalMode: op.mode }
-        break
-      }
       case 'workspace': {
         // 宿主用 WhenWritingNull，未绑定工作区时 workspace 字段会被省略（undefined），补齐成 null
         next = { ...next, workspace: op.workspace ?? null, workspaces: op.workspaces }

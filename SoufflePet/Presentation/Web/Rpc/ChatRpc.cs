@@ -94,6 +94,7 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
     private readonly IMcpConfigStore _mcpConfig;
     private readonly ISkillService _skills;
     private readonly SettingsApi _settingsApi;
+    private readonly PluginUiService _pluginUi;
     private bool _disposed;
 
     /// <summary>session.updated 合帧窗口：并发生成时各会话会连续改摘要，窗口内只推一次全量列表。</summary>
@@ -112,7 +113,8 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         IMcpToolService mcpTools,
         IMcpConfigStore mcpConfig,
         ISkillService skills,
-        SettingsApi settingsApi)
+        SettingsApi settingsApi,
+        PluginUiService pluginUi)
     {
         _window = window;
         _sessions = sessions;
@@ -124,9 +126,11 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         _mcpConfig = mcpConfig;
         _skills = skills;
         _settingsApi = settingsApi;
+        _pluginUi = pluginUi;
 
         _sessions.OpsProduced += OnSessionOps;
         _sessions.SessionsChanged += OnSessionsChanged;
+        _pluginUi.SlotsChanged += OnPluginUiSlotsChanged;
     }
 
     public string Role => "app";
@@ -140,7 +144,7 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         var records = _sessions.Sessions;
 
         return new AppSnapshotDto(
-            1,
+            2,
             Role,
             active is null ? "#/chat" : $"#/chat/{active.Id}",
             new PetDto(_settings.PetName, InitialOf(_settings.PetName)),
@@ -149,7 +153,17 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
             MapSessions(records),
             _sessions.ActiveSessionId,
             chat,
-            MapWorkspaces());
+            MapWorkspaces(),
+            MapPluginUiSlots());
+    }
+
+    private IReadOnlyList<PluginUiSlotDto> MapPluginUiSlots() =>
+        [.. _pluginUi.Slots.Select(entry => new PluginUiSlotDto(entry.EntryId, entry.PluginId, entry.Slot, entry.View))];
+
+    private void OnPluginUiSlotsChanged()
+    {
+        if (_disposed) return;
+        Raise("plugin.ui", new { slots = MapPluginUiSlots() });
     }
 
     /// <summary>全部已知工作区（含没有任何会话的），侧栏据此保留空工作区分组与新建入口。</summary>
@@ -398,21 +412,28 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
                     return new SlashCommandResultDto(result.Success, result.CommandName, result.Message,
                         result.ModelKey, result.Skipped);
                 }
-                case "chat.approval.mode":
+                case "chat.pluginUi.submit":
                 {
-                    var mode = GetString(parameters, "mode");
-                    if (mode is not ("manual" or "full"))
-                        throw new BridgeRpcException("invalid_argument", "审批模式只能是 manual 或 full");
                     var session = await ResolveSessionAsync(parameters, cancellationToken).ConfigureAwait(false);
-                    await session.SetApprovalModeAsync(mode).ConfigureAwait(false);
+                    await session.SubmitPluginUiAsync(
+                        RequireString(parameters, "uiId"),
+                        RequireString(parameters, "actionId"),
+                        ParseStringValues(parameters)).ConfigureAwait(false);
                     return null;
                 }
-                case "chat.approval.decide":
+                case "chat.pluginUi.cancel":
                 {
                     var session = await ResolveSessionAsync(parameters, cancellationToken).ConfigureAwait(false);
-                    await session.DecideApprovalAsync(
-                        RequireString(parameters, "messageId"),
-                        GetBool(parameters, "approve")).ConfigureAwait(false);
+                    await session.CancelPluginUiAsync(RequireString(parameters, "uiId")).ConfigureAwait(false);
+                    return null;
+                }
+                case "plugin.ui.action":
+                {
+                    var entryId = RequireString(parameters, "entryId");
+                    var actionId = RequireString(parameters, "actionId");
+                    if (!await _pluginUi.InvokeSlotActionAsync(
+                            entryId, actionId, ParseStringValues(parameters)).ConfigureAwait(false))
+                        throw new BridgeRpcException("not_found", "插件界面不存在或已失效");
                     return null;
                 }
                 case "chat.workspace.switch":
@@ -598,7 +619,6 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         snapshot.Models.Select(model => new ChatModelDto(model.Key, model.Provider, model.Name, model.ModelId))
             .ToList(),
         snapshot.SelectedModelKey,
-        snapshot.ApprovalMode,
         MapWorkspace(snapshot.Workspace),
         MapWorkspaces(snapshot.Workspaces),
         MapUsage(snapshot.Usage),
@@ -621,8 +641,8 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
             : null,
         MapUsage(message.Usage),
         MapAttachment(message.Attachment),
-        message.Approval is { } approval
-            ? new ApprovalDetailDto(approval.ToolName, approval.Detail, approval.Pending, approval.Outcome)
+        message.PluginUi is { } pluginUi
+            ? new PluginUiStateDto(pluginUi.UiId, pluginUi.PluginId, pluginUi.View)
             : null,
         message.RawText);
 
@@ -784,7 +804,6 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         ChatOpMessagePatchOp patch => new { op = "msg:patch", id = patch.Id, patch = MapPatch(patch.Patch) },
         ChatOpTurn turn => new { op = "turn", generating = turn.Generating },
         ChatOpAttachments attachments => new { op = "attachments", attachments = MapAttachments(attachments.Attachments) },
-        ChatOpApproval approval => new { op = "approval", mode = approval.Mode },
         ChatOpWorkspace workspace => new
         {
             op = "workspace",
@@ -826,9 +845,6 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
                 MapDiffs(tool.Diffs), MapToolRef(tool.Ref));
         if (patch.Usage is { } usage) result["usage"] = MapUsage(usage);
         if (patch.Attachment is { } attachment) result["attachment"] = MapAttachment(attachment);
-        if (patch.Approval is { } approval)
-            result["approval"] = new ApprovalDetailDto(approval.ToolName, approval.Detail, approval.Pending,
-                approval.Outcome);
         return result;
     }
 
@@ -1259,11 +1275,33 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         }
     }
 
+    private static Dictionary<string, string> ParseStringValues(JsonElement parameters)
+    {
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (parameters.ValueKind != JsonValueKind.Object
+            || !parameters.TryGetProperty("values", out var rawValues)
+            || rawValues.ValueKind != JsonValueKind.Object)
+            return values;
+
+        foreach (var item in rawValues.EnumerateObject())
+        {
+            if (item.Value.ValueKind == JsonValueKind.String)
+                values[item.Name] = item.Value.GetString() ?? string.Empty;
+            else if (item.Value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                values[item.Name] = item.Value.GetBoolean() ? "true" : "false";
+            else if (item.Value.ValueKind == JsonValueKind.Number)
+                values[item.Name] = item.Value.GetRawText();
+        }
+
+        return values;
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
         _sessions.OpsProduced -= OnSessionOps;
         _sessions.SessionsChanged -= OnSessionsChanged;
+        _pluginUi.SlotsChanged -= OnPluginUiSlotsChanged;
     }
 }

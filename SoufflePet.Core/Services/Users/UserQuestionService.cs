@@ -7,7 +7,7 @@ namespace SoufflePet.Core.Services.Users;
 
 /// <summary>
 /// 工具的「向用户提问」通道：工具执行侧发起请求，对话界面展示提问面板并收集答案。
-/// 与 <see cref="ChatToolAccess"/> 的审批类似——没有订阅者（界面不可用）时按取消处理。
+/// 没有订阅者（界面不可用）时按取消处理。
 /// </summary>
 public sealed class UserQuestionService
 {

@@ -8,6 +8,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using SoufflePet.Core.Chat;
+using SoufflePet.Core.Services.Plugins;
 using Xunit;
 
 namespace SoufflePet.Core.Tests;
@@ -41,7 +42,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
         var factory = new ChatSessionFactory(
             _settings,
             new FakeLlm(),
-            new ChatToolAccess(_settings),
+            new PluginUiService(),
             new UserQuestionService(),
             new ChatFileService(),
             new FakeStatistics());
@@ -110,7 +111,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
     [Fact]
     public void FuzzyPrefersPrefixThenContainsThenSubsequence()
     {
-        Assert.True(SlashCommandFuzzy.Score("model", "mod") > SlashCommandFuzzy.Score("approval", "a"));
+        Assert.True(SlashCommandFuzzy.Score("model", "mod") > SlashCommandFuzzy.Score("compact", "omp"));
         Assert.True(
             SlashCommandFuzzy.Score("deepseek-chat", "chat")
             > SlashCommandFuzzy.Score("deepseek-chat", "dsh"));
@@ -203,11 +204,11 @@ public sealed class SlashCommandTests : IAsyncLifetime
         var help = await SlashCommands.ExecuteAsync(session, "/help");
         Assert.True(help.Success);
         Assert.Contains("/model", help.Message);
-        Assert.Contains("/approval", help.Message);
+        Assert.DoesNotContain("/approval", help.Message);
     }
 
     [Fact]
-    public async Task ExecuteStopFailsWhenIdleAndApprovalSwitchesMode()
+    public async Task ExecuteStopFailsWhenIdleAndApprovalCommandIsUnknown()
     {
         var session = _manager.ActiveSession!;
 
@@ -215,25 +216,8 @@ public sealed class SlashCommandTests : IAsyncLifetime
         Assert.False(stop.Success);
 
         var approval = await SlashCommands.ExecuteAsync(session, "/approval full");
-        Assert.True(approval.Success);
-        Assert.Equal(ChatApprovalModes.Full, session.Snapshot.ApprovalMode);
-
-        var manual = await SlashCommands.ExecuteAsync(session, "/approval manual");
-        Assert.True(manual.Success);
-        Assert.Equal(ChatApprovalModes.Manual, session.Snapshot.ApprovalMode);
-    }
-
-    [Fact]
-    public async Task ApprovalIsRejectedWhenCommandComesFromPlatform()
-    {
-        var session = _manager.ActiveSession!;
-
-        var result = await SlashCommands.ExecuteAsync(session, "/approval full", fromPlatform: true);
-
-        Assert.False(result.Success);
-        Assert.Contains("桌面端", result.Message);
-        Assert.Equal(ChatApprovalModes.Manual, session.Snapshot.ApprovalMode);
-        Assert.Equal(ToolApprovalMode.Manual, _settings.ToolApproval);
+        Assert.False(approval.Success);
+        Assert.Contains("/help", approval.Message);
     }
 
     [Fact]
@@ -245,7 +229,6 @@ public sealed class SlashCommandTests : IAsyncLifetime
 
         Assert.True(result.Success);
         Assert.Contains("/model", result.Message);
-        Assert.DoesNotContain("/approval", result.Message);
         Assert.DoesNotContain("/rollback", result.Message);
         Assert.Contains("桌面端", result.Message);
     }
@@ -286,12 +269,11 @@ public sealed class SlashCommandTests : IAsyncLifetime
         // 与 contracts.ts 的 SlashCommandArgumentKind 字面量一一对应
         Assert.Equal("none", SlashCommandArgumentKind.None.WireName());
         Assert.Equal("model", SlashCommandArgumentKind.Model.WireName());
-        Assert.Equal("approval", SlashCommandArgumentKind.ApprovalMode.WireName());
         Assert.Equal("text", SlashCommandArgumentKind.Text.WireName());
 
         // 目录里每条命令都映射得出线名：新增命令 / 新增参数类型时不会漏到界面
         foreach (var command in SlashCommandCatalog.All)
-            Assert.Contains(command.Argument.WireName(), new[] { "none", "model", "approval", "text" });
+            Assert.Contains(command.Argument.WireName(), new[] { "none", "model", "text" });
 
         // 未定义的取值不会被静默映射成 none
         Assert.Throws<ArgumentOutOfRangeException>(() => ((SlashCommandArgumentKind)99).WireName());

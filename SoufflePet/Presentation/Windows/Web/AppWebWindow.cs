@@ -91,6 +91,7 @@ public sealed partial class AppWebWindow : Window, IAppWindowCommands
         ILlmModelCatalog catalog,
         ISkillService skills,
         IPluginService plugins,
+        PluginUiService pluginUi,
         IScheduledTaskService scheduler,
         ILive2DModelService models,
         IUiDispatcher ui,
@@ -127,7 +128,7 @@ public sealed partial class AppWebWindow : Window, IAppWindowCommands
         var settingsApi = new SettingsApi(
             this, settings, memory, theme, catalog, mcpConfig, mcpTools, skills, plugins, scheduler, sessions,
             models, files, ui);
-        _rpc = new ChatRpc(this, sessions, settings, theme, statistics, files, mcpTools, mcpConfig, skills, settingsApi);
+        _rpc = new ChatRpc(this, sessions, settings, theme, statistics, files, mcpTools, mcpConfig, skills, settingsApi, pluginUi);
         _bridge = new WebBridgeServer(
             _view,
             files,

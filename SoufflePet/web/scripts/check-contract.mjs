@@ -50,8 +50,9 @@ const METHODS = [
   'chat.command.list',
   'chat.skill.list',
   'chat.command.execute',
-  'chat.approval.mode',
-  'chat.approval.decide',
+  'chat.pluginUi.submit',
+  'chat.pluginUi.cancel',
+  'plugin.ui.action',
   'chat.workspace.switch',
   'chat.workspace.pick',
   'chat.workspace.delete',
@@ -122,7 +123,7 @@ const METHODS = [
 ]
 
 /** 宿主主动推送的事件名。 */
-const EVENTS = ['chat.ops', 'session.updated', 'host.theme', 'host.log', 'window.state', 'nav.goto', 'toast']
+const EVENTS = ['chat.ops', 'session.updated', 'host.theme', 'host.log', 'window.state', 'nav.goto', 'toast', 'plugin.ui']
 
 /**
  * 宿主不实现、由页面自己发起的入口：
@@ -142,7 +143,6 @@ const OPS = [
   'msg:patch',
   'turn',
   'attachments',
-  'approval',
   'workspace',
   'models',
   'ask',

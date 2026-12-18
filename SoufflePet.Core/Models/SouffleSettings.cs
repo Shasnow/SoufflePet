@@ -168,12 +168,6 @@ public partial class SouffleSettings : ObservableValidator
     public partial bool TimeAwarenessEnabled { get; set; } = true;
 
     [ObservableProperty]
-    [Display(Name = "工具审批模式", GroupName = "对话与 AI", Order = 20)]
-    [Description("命令执行审批规则（Manual 每次询问，FullAccess 直接执行）")]
-    [JsonConverter(typeof(JsonStringEnumConverter))]
-    public partial ToolApprovalMode ToolApproval { get; set; } = ToolApprovalMode.Manual;
-    
-    [ObservableProperty]
     [Display(Name = "最大工具调用轮数", GroupName = "对话与 AI", Order = 30)]
     [Range(1, 100)]
     [Description("最大工具调用轮数：单轮对话里模型最多连续调用工具的轮数，超过后拒绝继续调用")]

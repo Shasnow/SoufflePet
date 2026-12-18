@@ -12,7 +12,7 @@ namespace SoufflePet.Core.Chat;
 public sealed class ChatSessionFactory(
     SouffleSettings settings,
     ILlmChatService llm,
-    ChatToolAccess toolAccess,
+    PluginUiService pluginUi,
     UserQuestionService questions,
     ChatFileService files,
     IStatisticsService statistics)
@@ -26,7 +26,7 @@ public sealed class ChatSessionFactory(
         record.ModelKey,
         settings,
         llm,
-        toolAccess,
+        pluginUi,
         questions,
         files,
         statistics,
@@ -170,7 +170,7 @@ public sealed partial class ChatSessionManager : IAsyncDisposable, IDisposable
         }
     }
 
-    /// <summary>正卡在审批/提问上等用户处理的会话；子代理会话的提示不在当前页面，界面据此提醒。</summary>
+    /// <summary>正卡在提问或插件 UI 上等用户处理的会话；子代理会话的提示不在当前页面，界面据此提醒。</summary>
     public HashSet<string> WaitingForUserSessionIds()
     {
         lock (_gate)

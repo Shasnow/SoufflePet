@@ -22,7 +22,6 @@ const snapshot: ChatSnapshotDto = {
   generating: false,
   models: [{ key: 'p/m', provider: 'p', name: 'm', modelId: 'm' }],
   selectedModelKey: 'p/m',
-  approvalMode: 'manual',
   workspace: { path: 'D:/w', name: 'w' },
   workspaces: [{ path: 'D:/w', name: 'w' }],
   usage: null,

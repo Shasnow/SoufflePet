@@ -7,10 +7,5 @@
   "assembly": "SoufflePet.Plugin.BrowserUse.dll",
   "entryType": "SoufflePet.Plugins.BrowserUse.BrowserUsePlugin",
   "timeoutSeconds": 120,
-  "approvalTools": [
-    "browser_click",
-    "browser_type",
-    "browser_press_key"
-  ],
   "config": {}
 }

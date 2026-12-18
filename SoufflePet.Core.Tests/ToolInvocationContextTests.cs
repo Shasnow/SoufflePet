@@ -5,11 +5,13 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using SoufflePet.Core.Services.Plugins;
+using SoufflePet.Plugin.Sdk;
 using Xunit;
 
 namespace SoufflePet.Core.Tests;
 
-/// <summary>工具上下文：会话 id / 调用 id 随异步流程隔离，并带到审批与提问请求上。</summary>
+/// <summary>工具上下文：会话 id / 调用 id 随异步流程隔离，并带到插件 UI 与提问请求上。</summary>
 public sealed class ToolInvocationContextTests
 {
     [Fact]
@@ -40,23 +42,27 @@ public sealed class ToolInvocationContextTests
     }
 
     [Fact]
-    public async Task ApprovalRequestCarriesSessionAndCallId()
+    public async Task PluginUiRequestCarriesSessionAndCallId()
     {
-        var access = new ChatToolAccess(new SouffleSettings());
-        ToolApprovalRequest? captured = null;
-        access.ApprovalRequested += request =>
+        var service = new PluginUiService();
+        PluginUiRequest? captured = null;
+        service.UiRequested += request =>
         {
             captured = request;
-            request.Approve();
+            request.Submit(new PluginUiResult("ok", new Dictionary<string, string>()));
         };
 
         using var session = ToolInvocationContext.EnterSession("session-a");
         using var call = ToolInvocationContext.Enter("call-1");
-        Assert.True(await access.RequestApprovalAsync("pwsh", "Get-Date", CancellationToken.None));
+        var result = await service.ShowAsync(
+            "demo",
+            PluginUi.View("提示", PluginUi.Button("ok", "确定")),
+            CancellationToken.None);
 
         Assert.NotNull(captured);
         Assert.Equal("session-a", captured.SessionId);
         Assert.Equal("call-1", captured.CallId);
+        Assert.Equal("ok", result!.ActionId);
     }
 
     [Fact]

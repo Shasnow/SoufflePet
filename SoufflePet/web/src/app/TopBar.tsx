@@ -40,7 +40,7 @@ function SubagentMenu({ parentId, sessions }: { parentId: string; sessions: Sess
           title="查看子代理会话"
         >
           <Users size={14} />
-          <span>{waitingCount > 0 ? `${waitingCount} 个等待审批` : `${children.length} 个子代理`}</span>
+          <span>{waitingCount > 0 ? `${waitingCount} 个等待处理` : `${children.length} 个子代理`}</span>
           {children.some((child) => child.generating || child.waitingForUser) ? (
             <span className="subagent-chip-pulse h-1.5 w-1.5 rounded-full bg-accent animate-[subagent-pulse_1.2s_ease-in-out_infinite]" />
           ) : null}
@@ -78,7 +78,7 @@ function SubagentMenu({ parentId, sessions }: { parentId: string; sessions: Sess
               </span>
               <span className="subagent-item-meta flex flex-none flex-col items-end gap-0.5 text-[11px] text-text-3">
                 <span>
-                  {child.waitingForUser ? '等待审批' : child.generating ? '运行中' : formatRelative(child.updatedAt)}
+                  {child.waitingForUser ? '等待你的处理' : child.generating ? '运行中' : formatRelative(child.updatedAt)}
                 </span>
                 <span className="subagent-item-count text-[10px]">{child.messageCount} 条</span>
               </span>

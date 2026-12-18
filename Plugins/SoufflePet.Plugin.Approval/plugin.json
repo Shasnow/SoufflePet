@@ -1,0 +1,41 @@
+{
+  "id": "approval",
+  "name": "审批系统",
+  "version": "1.0.0",
+  "author": "SoufflePet",
+  "description": "在工具执行前弹出插件自绘的确认卡片；支持手动确认与完全放行两种模式，可配置需要确认的工具列表",
+  "assembly": "SoufflePet.Plugin.Approval.dll",
+  "entryType": "SoufflePet.Plugins.Approval.ApprovalPlugin",
+  "timeoutSeconds": 30,
+  "config": {
+    "mode": "manual",
+    "tools": [
+      "pwsh",
+      "send_platform_attachment",
+      "scheduled_task",
+      "mouse_click",
+      "mouse_drag",
+      "keyboard_press",
+      "keyboard_hotkey",
+      "keyboard_type",
+      "browser_click",
+      "browser_type",
+      "browser_press_key"
+    ]
+  },
+  "configSchema": [
+    {
+      "key": "mode",
+      "label": "审批模式",
+      "type": "select",
+      "options": ["manual", "full"],
+      "description": "manual 每次调用需要确认；full 直接放行。"
+    },
+    {
+      "key": "tools",
+      "label": "需要确认的工具",
+      "type": "list",
+      "description": "每行一个工具名，支持 * 通配；不在列表中的工具直接执行。"
+    }
+  ]
+}

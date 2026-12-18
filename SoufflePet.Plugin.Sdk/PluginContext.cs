@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
+using System;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 
 namespace SoufflePet.Plugin.Sdk;
@@ -12,7 +15,9 @@ public sealed class PluginContext(
     string pluginDirectory,
     string dataDirectory,
     JsonElement? configuration,
-    ILogger logger)
+    ILogger logger,
+    IPluginUi ui,
+    Func<JsonElement, CancellationToken, Task> saveConfiguration)
 {
     /// <summary>插件 id（取自 plugin.json）。</summary>
     public string PluginId { get; } = pluginId;
@@ -28,4 +33,14 @@ public sealed class PluginContext(
 
     /// <summary>已按插件 id 分类的日志出口，转发到应用日志。</summary>
     public ILogger Logger { get; } = logger;
+
+    /// <summary>插件 UI 能力：展示插件自定义的声明式界面并等待用户操作；界面不可用、关闭或取消时返回 null。</summary>
+    public IPluginUi Ui { get; } = ui;
+
+    /// <summary>
+    /// 由插件主动保存自己的配置：宿主写入 plugin-configs 并更新清单配置，不重载当前插件实例。
+    /// 插件应同时更新自己的内存状态；之后再次启动或重载时会读到这份新配置。不要在 OnInitializedAsync 中等待它。
+    /// </summary>
+    public Task SaveConfigurationAsync(JsonElement configuration, CancellationToken cancellationToken = default)
+        => saveConfiguration(configuration, cancellationToken);
 }

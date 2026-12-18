@@ -36,7 +36,7 @@ public sealed record CompactionOutcome(CompactionStatus Status, string Message)
 
 /// <summary>
 /// 单会话状态机（替代旧 ChatViewModel 的状态部分）：
-/// 消息/草稿/附件/模型/审批/工作区/用量/Ask 全部由本类持有，界面只镜像 <see cref="ChatOp" /> 事件。
+/// 消息/草稿/附件/模型/插件 UI/工作区/用量/Ask 全部由本类持有，界面只镜像 <see cref="ChatOp" /> 事件。
 /// 内部用锁保护状态、单一生成任务串行执行一轮对话；不引用 Avalonia/Dispatcher，也不使用 async void。
 /// </summary>
 public sealed partial class ChatSession : IAsyncDisposable, IChatSession
@@ -62,7 +62,7 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
     private static readonly TimeSpan AttachmentRetention = TimeSpan.FromDays(7);
 
     /// <summary>
-    /// 当前正在跑一轮对话的会话。工具线程发起审批/提问/展示文件时，按它路由到正确的会话，
+    /// 当前正在跑一轮对话的会话。工具线程发起插件 UI/提问/展示文件时，按它路由到正确的会话，
     /// 多会话并行时不会串到别的窗口。
     /// </summary>
     private static readonly AsyncLocal<ChatSession?> CurrentTurn = new();
@@ -80,7 +80,7 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
 
     private readonly SouffleSettings _settings;
     private readonly ILlmChatService _llm;
-    private readonly ChatToolAccess _toolAccess;
+    private readonly PluginUiService _pluginUi;
     private readonly UserQuestionService _questions;
     private readonly ChatFileService _files;
     private readonly IStatisticsService _statistics;
@@ -90,7 +90,6 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
     private string? _workspacePath;
     private string? _selectedModelKey;
     private string _draft = string.Empty;
-    private string _approvalMode;
     private volatile bool _generating;
     /// <summary>最近一次活动时间（Environment.TickCount64），供管理器判断闲置会话是否可卸载。</summary>
     private long _lastActivityMilliseconds = Environment.TickCount64;
@@ -115,8 +114,8 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
     private IReadOnlyList<PromptPart>? _contextPartsCounted;
     private ChatAskState? _ask;
     private UserQuestionRequest? _askRequest;
-    private ToolApprovalRequest? _approvalRequest;
-    private string? _approvalMessageId;
+    /// <summary>进行中的插件 UI 请求：uiId → 插入到消息列表里的消息 id。</summary>
+    private readonly Dictionary<string, string> _pluginUiMessages = new(StringComparer.Ordinal);
     private CancellationTokenSource? _cts;
     private MessageState? _reply;
     private TaskCompletionSource? _idle;
@@ -134,7 +133,7 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
         string? modelKey,
         SouffleSettings settings,
         ILlmChatService llm,
-        ChatToolAccess toolAccess,
+        PluginUiService pluginUi,
         UserQuestionService questions,
         ChatFileService files,
         IStatisticsService statistics,
@@ -147,15 +146,15 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
         _selectedModelKey = string.IsNullOrWhiteSpace(modelKey) ? settings.ChatModelKey : modelKey;
         _settings = settings;
         _llm = llm;
-        _toolAccess = toolAccess;
+        _pluginUi = pluginUi;
         _questions = questions;
         _files = files;
         _statistics = statistics;
-        _approvalMode = ApprovalModeString(settings.ToolApproval);
 
         _memory = new ChatMemory(settings, directory, "conversation.jsonl", profilePath);
 
-        _toolAccess.ApprovalRequested += OnApprovalRequested;
+        _pluginUi.UiRequested += OnPluginUiRequested;
+        _pluginUi.UiResolved += OnPluginUiResolved;
         _questions.QuestionAsked += OnQuestionAsked;
         _files.FileShown += OnFileShown;
         _files.FileEdited += OnFileEdited;
@@ -449,7 +448,7 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
 
         public ChatAttachmentState? Attachment { get; set; }
 
-        public ChatApprovalState? Approval { get; set; }
+        public ChatPluginUiState? PluginUi { get; set; }
 
         /// <summary>展示文本背后的原始内容；界面据此提供「查看原文」。</summary>
         public string? RawText { get; set; }
@@ -464,7 +463,6 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
             if (patch.Tool is not null) Tool = patch.Tool;
             if (patch.Usage is not null) Usage = patch.Usage;
             if (patch.Attachment is not null) Attachment = patch.Attachment;
-            if (patch.Approval is not null) Approval = patch.Approval;
         }
 
         public ChatMessageState ToState() => new(
@@ -478,7 +476,7 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
             Tool,
             Usage,
             Attachment,
-            Approval,
+            PluginUi,
             RawText);
     }
 }

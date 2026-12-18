@@ -15,10 +15,10 @@ import { useAppStore } from '@/stores/appStore'
 import { useChatStore } from '@/stores/chatStore'
 import { useSlashPaletteStore } from '@/stores/slashPaletteStore'
 import { useToastStore } from '@/stores/toastStore'
-import { ApprovalPicker } from './ApprovalPicker'
 import { AskPanel } from './AskPanel'
 import { MentionPicker, mentionOptionId, type MentionEntry } from './MentionPicker'
 import { ModelPicker } from './ModelPicker'
+import { PluginUiSlot } from './PluginUi'
 import { slashOptionId, SlashCommandMenu } from './SlashCommandMenu'
 import {
   argumentView,
@@ -94,6 +94,8 @@ interface DetachedPalette {
 
 export function Composer({ chat, hero = false }: ComposerProps) {
   const petName = useAppStore((state) => state.pet.name)
+  const pluginUiSlots = useAppStore((state) => state.pluginUiSlots)
+  const leadingSlots = pluginUiSlots.filter((slot) => slot.slot === 'composer.leading')
   const setDraft = useChatStore((state) => state.setDraft)
   const applyOps = useChatStore((state) => state.applyOps)
   const pushToast = useToastStore((state) => state.push)
@@ -229,7 +231,7 @@ export function Composer({ chat, hero = false }: ComposerProps) {
   /**
    * 斜杠面板当前高亮项：**派生值**，不是 state。
    *
-   * 参数阶段的默认高亮落在「当前值」上（已选中的模型 / 当前审批模式），这样面板一打开直接按
+   * 参数阶段的默认高亮落在「当前值」上（已选中的模型），这样面板一打开直接按
    * Enter 只会重新确认当前状态，不会静默切到列表第一项。默认位置随候选实时算出来，
    * 用户 ↑↓ / 悬停后的位置才记进 slashNav。
    *
@@ -708,7 +710,9 @@ export function Composer({ chat, hero = false }: ComposerProps) {
           <button type="button" className="composer-tool" aria-label="添加附件" onClick={() => void attach('pick')}>
             <Paperclip size={15} />
           </button>
-          <ApprovalPicker sessionId={sessionId} mode={chat.approvalMode} />
+          {leadingSlots.map((slot) => (
+            <PluginUiSlot key={slot.entryId} entry={slot} />
+          ))}
           <button
             type="button"
             className="composer-tool composer-tool--compact aria-expanded:bg-surface-3 aria-expanded:text-text-1"

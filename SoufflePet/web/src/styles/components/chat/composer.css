@@ -5,7 +5,7 @@
  * 输入卡。输入卡本体、询问卡、附件、输入框、发送按钮、上下文占用的几何与配色
  * 都已经写成 Composer.tsx / AskPanel.tsx 里的工具类，这里只剩输入条上的工具按钮：
  *
- * .composer-tool 被 Composer（命令按钮）、ApprovalPicker、ModelPicker 三处复用，
+ * .composer-tool 被 Composer（命令按钮）、ModelPicker 两处复用，
  * 几何留在 CSS 才不会「搬到某个调用点、另外两处塌掉」；工具类只用来做一次性微调。
  */
 
@@ -37,7 +37,7 @@
     max-width: 160px;
   }
 
-  /* 窄窗口下审批 / 命令只留图标：给模型名腾出可读宽度，避免挤成「手…」「命…」 */
+  /* 窄窗口下命令等工具按钮只留图标：给模型名腾出可读宽度，避免挤成「手…」「命…」 */
   @media (max-width: 520px) {
     .composer-tool--compact .tool-text {
       display: none;

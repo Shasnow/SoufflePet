@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace SoufflePet.Core.Chat;
 
-/// <summary>草稿、附件、模型、审批与工作区切换。</summary>
+/// <summary>草稿、附件、模型、插件 UI 与工作区切换。</summary>
 public sealed partial class ChatSession
 {
     public Task SetDraftAsync(string text)
@@ -153,36 +153,6 @@ public sealed partial class ChatSession
         }
     }
 
-    public Task SetApprovalModeAsync(string mode)
-    {
-        var parsed = mode == ChatApprovalModes.Full ? ToolApprovalMode.FullAccess : ToolApprovalMode.Manual;
-        lock (_gate)
-        {
-            _settings.ToolApproval = parsed;
-            _settings.Save();
-            _approvalMode = ApprovalModeString(parsed);
-            EmitLocked(new ChatOpApproval(_approvalMode));
-        }
-
-        return Task.CompletedTask;
-    }
-
-    /// <summary>允许/拒绝一条待审批的工具调用；消息 id 必须对应仍在等待的审批气泡。</summary>
-    public Task DecideApprovalAsync(string messageId, bool approve)
-    {
-        ToolApprovalRequest? request;
-        lock (_gate)
-        {
-            if (!string.Equals(_approvalMessageId, messageId, StringComparison.Ordinal) || _approvalRequest is null)
-                throw new ChatSessionException("not_found", "这条审批已经处理过了");
-            request = _approvalRequest;
-        }
-
-        if (approve) request.Approve();
-        else request.Reject();
-        return Task.CompletedTask;
-    }
-
     /// <summary>
     /// 切换工作区：只有还没有消息的草稿会话可以选，目录必须存在；
     /// 只记录为该会话的逻辑工作目录，不改变进程 cwd，也不搬动已落盘的会话文件。
@@ -324,6 +294,44 @@ public sealed partial class ChatSession
         return Task.CompletedTask;
     }
 
+    /// <summary>提交一张插件 UI 卡片上的操作结果；uiId 必须对应本会话仍在等待的插件 UI。</summary>
+    public Task SubmitPluginUiAsync(string uiId, string actionId, IReadOnlyDictionary<string, string>? values)
+    {
+        string? pluginId;
+        lock (_gate)
+        {
+            if (!_pluginUiMessages.ContainsKey(uiId))
+                throw new ChatSessionException("not_found", "这个插件界面已经结束");
+            pluginId = _messages.FirstOrDefault(message =>
+                message.PluginUi is { } state && string.Equals(state.UiId, uiId, StringComparison.Ordinal))
+                ?.PluginUi?.PluginId;
+        }
+
+        if (string.IsNullOrWhiteSpace(actionId))
+            throw new ChatSessionException("invalid_argument", "缺少 actionId");
+        if (pluginId is null || !_pluginUi.Submit(uiId, pluginId, actionId, values))
+            throw new ChatSessionException("not_found", "这个插件界面已经结束");
+        return Task.CompletedTask;
+    }
+
+    /// <summary>关闭本会话一张仍等待操作的插件 UI 卡片（结果按取消处理）。</summary>
+    public Task CancelPluginUiAsync(string uiId)
+    {
+        string? pluginId;
+        lock (_gate)
+        {
+            if (!_pluginUiMessages.ContainsKey(uiId))
+                throw new ChatSessionException("not_found", "这个插件界面已经结束");
+            pluginId = _messages.FirstOrDefault(message =>
+                message.PluginUi is { } state && string.Equals(state.UiId, uiId, StringComparison.Ordinal))
+                ?.PluginUi?.PluginId;
+        }
+
+        if (pluginId is null || !_pluginUi.Cancel(uiId, pluginId))
+            throw new ChatSessionException("not_found", "这个插件界面已经结束");
+        return Task.CompletedTask;
+    }
+
     public Task ExpandMessageAsync(string messageId, bool expanded)
     {
         MessageState? message;
@@ -348,12 +356,12 @@ public sealed partial class ChatSession
         }
     }
 
-    /// <summary>是否卡在需要用户处理的审批/提问上；子代理会话里的这类提示在父会话看不到，界面据此提醒。</summary>
+    /// <summary>是否卡在需要用户处理的提问或插件 UI 上；子代理会话里的这类提示在父会话看不到，界面据此提醒。</summary>
     public bool IsWaitingForUser
     {
         get
         {
-            lock (_gate) return _approvalRequest is not null || _askRequest is not null;
+            lock (_gate) return _askRequest is not null || _pluginUiMessages.Count > 0;
         }
     }
 

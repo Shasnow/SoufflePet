@@ -30,7 +30,7 @@ public sealed partial class ChatTools
     }
 
     /// <summary>
-    /// 写入文本文件：新建或整体覆盖。写入前计算行级差异并请求审批，
+    /// 写入文本文件：新建或整体覆盖。写入前计算行级差异，
     /// 成功后把差异交给界面展示；内容没变化时不写盘。
     /// </summary>
     private async Task<string> WriteFile(

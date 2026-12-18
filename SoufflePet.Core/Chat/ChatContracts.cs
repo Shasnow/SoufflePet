@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Shasnow
 
 using System.Text.Json.Serialization;
+using SoufflePet.Plugin.Sdk;
 
 namespace SoufflePet.Core.Chat;
 
@@ -21,14 +22,9 @@ public static class ChatMessageKinds
     public const string Summary = "summary";
 
     public const string Attachment = "attachment";
-    public const string Approval = "approval";
-}
 
-/// <summary>审批规则字符串：与契约里的 <c>ApprovalMode</c> 一致。</summary>
-public static class ChatApprovalModes
-{
-    public const string Manual = "manual";
-    public const string Full = "full";
+    /// <summary>插件提交的通用交互界面（声明式组件树，由前端 PluginUi 渲染器渲染）。</summary>
+    public const string PluginUi = "plugin-ui";
 }
 
 /// <summary>会话内附件投影。宿主负责把图片路径换成 /local-file token URL。</summary>
@@ -126,8 +122,8 @@ public sealed record ChatToolState(
     IReadOnlyList<ChatFileDiffState>? Diffs = null,
     ChatToolRefState? Ref = null);
 
-/// <summary>审批气泡状态。</summary>
-public sealed record ChatApprovalState(string ToolName, string Detail, bool Pending, string? Outcome = null);
+/// <summary>插件 UI 消息状态：所属插件与声明式界面。</summary>
+public sealed record ChatPluginUiState(string UiId, string PluginId, PluginUiView View);
 
 /// <summary>聊天消息投影（只用于界面展示，不写回历史文件）。</summary>
 public sealed record ChatMessageState(
@@ -141,7 +137,7 @@ public sealed record ChatMessageState(
     ChatToolState? Tool = null,
     ChatUsageState? Usage = null,
     ChatAttachmentState? Attachment = null,
-    ChatApprovalState? Approval = null,
+    ChatPluginUiState? PluginUi = null,
     string? RawText = null);
 
 /// <summary>一个会话的完整快照：页面刷新或切回会话时据此重建界面。</summary>
@@ -153,7 +149,6 @@ public sealed record ChatSessionSnapshot(
     bool Generating,
     IReadOnlyList<ChatModelState> Models,
     string? SelectedModelKey,
-    string ApprovalMode,
     ChatWorkspaceState? Workspace,
     IReadOnlyList<ChatWorkspaceState> Workspaces,
     ChatUsageState? Usage,
@@ -215,8 +210,7 @@ public sealed record ChatMessagePatch(
     bool? ReasoningDone = null,
     ChatToolState? Tool = null,
     ChatUsageState? Usage = null,
-    ChatAttachmentState? Attachment = null,
-    ChatApprovalState? Approval = null);
+    ChatAttachmentState? Attachment = null);
 
 /// <summary>会话增量操作（多态序列化的判别字段为 <c>op</c>）。</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "op")]
@@ -227,7 +221,6 @@ public sealed record ChatMessagePatch(
 [JsonDerivedType(typeof(ChatOpMessagePatchOp), "msg:patch")]
 [JsonDerivedType(typeof(ChatOpTurn), "turn")]
 [JsonDerivedType(typeof(ChatOpAttachments), "attachments")]
-[JsonDerivedType(typeof(ChatOpApproval), "approval")]
 [JsonDerivedType(typeof(ChatOpWorkspace), "workspace")]
 [JsonDerivedType(typeof(ChatOpModels), "models")]
 [JsonDerivedType(typeof(ChatOpAsk), "ask")]
@@ -253,8 +246,6 @@ public sealed record ChatOpMessagePatchOp(string Id, ChatMessagePatch Patch) : C
 public sealed record ChatOpTurn(bool Generating) : ChatOp;
 
 public sealed record ChatOpAttachments(IReadOnlyList<ChatAttachmentState> Attachments) : ChatOp;
-
-public sealed record ChatOpApproval(string Mode) : ChatOp;
 
 public sealed record ChatOpWorkspace(ChatWorkspaceState? Workspace, IReadOnlyList<ChatWorkspaceState> Workspaces) : ChatOp;
 

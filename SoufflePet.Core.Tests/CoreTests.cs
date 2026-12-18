@@ -731,28 +731,19 @@ public sealed class FileTokenStoreTests
 public sealed class PluginManifestTests
 {
     [Fact]
-    public void ParsesApprovalToolsAndValidatesThem()
+    public void IgnoresUnknownManifestFields()
     {
         var manifest = PluginManifest.Parse(
             """
             {
               "id": "demo",
               "assembly": "Demo.dll",
-              "approvalTools": ["mouse_click", "keyboard_type"]
+              "unknownField": true
             }
             """);
 
-        Assert.Equal(["mouse_click", "keyboard_type"], manifest.ApprovalTools);
+        Assert.Equal("demo", manifest.Id);
         Assert.Null(manifest.Validate());
-    }
-
-    [Fact]
-    public void RejectsBlankApprovalToolName()
-    {
-        var manifest = PluginManifest.Parse(
-            """{"id":"demo","assembly":"Demo.dll","approvalTools":[" "] }""");
-
-        Assert.Equal("approvalTools 中存在空工具名", manifest.Validate());
     }
 }
 

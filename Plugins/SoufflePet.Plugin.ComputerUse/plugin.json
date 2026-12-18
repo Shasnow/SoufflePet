@@ -7,12 +7,5 @@
   "assembly": "SoufflePet.Plugin.ComputerUse.dll",
   "entryType": "SoufflePet.Plugins.ComputerUse.ComputerUsePlugin",
   "timeoutSeconds": 30,
-  "approvalTools": [
-    "mouse_click",
-    "mouse_drag",
-    "keyboard_press",
-    "keyboard_hotkey",
-    "keyboard_type"
-  ],
   "config": {}
 }

@@ -18,7 +18,6 @@ function snapshot(messages: ChatMessageDto[], hasMoreMessages = false): ChatSnap
     generating: false,
     models: [],
     selectedModelKey: null,
-    approvalMode: 'manual',
     workspace: null,
     workspaces: [],
     usage: null,

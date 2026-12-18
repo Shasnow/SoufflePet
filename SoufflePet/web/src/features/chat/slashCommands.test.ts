@@ -4,7 +4,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatSnapshotDto, SlashCommandDto, SlashSkillDto } from '@/bridge/contracts'
 import {
-  argumentSuggestions,
   commandListView,
   commandText,
   defaultSuggestionIndex,
@@ -29,15 +28,6 @@ const CATALOG: SlashCommandDto[] = [
     argumentKind: 'model',
     argumentLabel: '模型名称/模型ID',
     aliases: ['m', 'models'],
-  },
-  {
-    name: 'approval',
-    usage: '/approval [manual/full]',
-    summary: '切换工具审批模式',
-    description: '切换工具审批模式。',
-    argumentKind: 'approval',
-    argumentLabel: 'manual/full',
-    aliases: ['approve'],
   },
   {
     name: 'help',
@@ -72,7 +62,6 @@ const chat: ChatSnapshotDto = {
     },
   ],
   selectedModelKey: 'deepseek/deepseek-chat',
-  approvalMode: 'manual',
   workspace: null,
   workspaces: [],
   usage: null,
@@ -176,7 +165,7 @@ describe('补全视图', () => {
     expect(view.usage).toBe('/model [模型名称/模型ID]')
 
     const all = resolveSlashView(CATALOG, chat, '/')!
-    expect(all.suggestions).toHaveLength(3)
+    expect(all.suggestions).toHaveLength(2)
   })
 
   it('输入「命令 + 空格」后列出全部模型并标记当前模型', () => {
@@ -193,12 +182,6 @@ describe('补全视图', () => {
     expect(view.suggestions[0].value).toBe('DeepSeek Reasoner')
   })
 
-  it('审批模式参数跟随当前值', () => {
-    const args = argumentSuggestions(CATALOG[1], chat)
-    expect(args.map((item) => item.value)).toEqual(['manual', 'full'])
-    expect(args[0].selected).toBe(true)
-  })
-
   it('未知命令与普通文本', () => {
     expect(resolveSlashView(CATALOG, chat, '你好')).toBeNull()
     const unknown = resolveSlashView(CATALOG, chat, '/nope ')!
@@ -209,15 +192,14 @@ describe('补全视图', () => {
   it('按钮唤起时给出完整命令列表', () => {
     const view = commandListView(CATALOG)
     expect(view.command).toBeNull()
-    expect(view.suggestions.map((item) => item.value)).toEqual(['model', 'approval', 'help'])
+    expect(view.suggestions.map((item) => item.value)).toEqual(['model', 'help'])
   })
 })
 
 describe('初始高亮', () => {
-  const chatWith = (selectedModelKey: string, approvalMode: 'manual' | 'full'): ChatSnapshotDto => ({
+  const chatWith = (selectedModelKey: string): ChatSnapshotDto => ({
     ...chat,
     selectedModelKey,
-    approvalMode,
   })
 
   it('命令阶段从第一项开始', () => {
@@ -227,20 +209,15 @@ describe('初始高亮', () => {
   })
 
   it('模型参数落在当前模型上，而不是列表第一项', () => {
-    const second = chatWith('deepseek/deepseek-reasoner', 'manual')
+    const second = chatWith('deepseek/deepseek-reasoner')
     // 当前模型在第二位：直接回车应当重新确认它，而不是切到 models[0]
     expect(defaultSuggestionIndex(resolveSlashView(CATALOG, second, '/model '))).toBe(1)
 
-    const first = chatWith('deepseek/deepseek-chat', 'manual')
+    const first = chatWith('deepseek/deepseek-chat')
     expect(defaultSuggestionIndex(resolveSlashView(CATALOG, first, '/model '))).toBe(0)
 
     // 过滤后只剩一个候选：自然落在它上面
     expect(defaultSuggestionIndex(resolveSlashView(CATALOG, second, '/model reason'))).toBe(0)
-  })
-
-  it('审批模式参数落在当前模式上', () => {
-    expect(defaultSuggestionIndex(resolveSlashView(CATALOG, chatWith('deepseek/deepseek-chat', 'full'), '/approval '))).toBe(1)
-    expect(defaultSuggestionIndex(resolveSlashView(CATALOG, chatWith('deepseek/deepseek-chat', 'manual'), '/approval '))).toBe(0)
   })
 })
 
@@ -250,7 +227,7 @@ describe('选中候选', () => {
     expect(
       draftAfterPick(CATALOG[0], { kind: 'argument', value: 'DeepSeek Reasoner', label: 'DeepSeek Reasoner' }),
     ).toBe('/model DeepSeek Reasoner')
-    expect(commandText(CATALOG[2], { kind: 'command', value: 'help', label: '/help' })).toBe('/help')
+    expect(commandText(CATALOG[1], { kind: 'command', value: 'help', label: '/help' })).toBe('/help')
     expect(commandText(CATALOG[0], { kind: 'argument', value: 'DeepSeek Chat', label: 'DeepSeek Chat' })).toBe(
       '/model DeepSeek Chat',
     )
@@ -294,7 +271,6 @@ describe('斜杠技能', () => {
   it('输入单个斜杠列出命令与技能两组，命令在前、技能在后', () => {
     const view = resolveSlashView(CATALOG, chat, '/', SKILLS)!
     expect(view.suggestions.map((item) => item.group)).toEqual([
-      'command',
       'command',
       'command',
       'skill',

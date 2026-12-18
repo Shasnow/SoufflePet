@@ -85,7 +85,7 @@ export function PluginConfigForm({
           config[field.key] = Array.isArray(value)
             ? value
             : String(value ?? '')
-                .split(/[\n,]/)
+                .split(/[\n,，;；]/)
                 .map((item) => item.trim())
                 .filter(Boolean)
         } else config[field.key] = value ?? ''
@@ -131,7 +131,7 @@ export function PluginConfigForm({
                   className="textarea"
                   rows={field.kind === 'list' ? 3 : 4}
                   value={displayValue(value)}
-                  placeholder={field.kind === 'list' ? '每行一个；也可用逗号分隔' : undefined}
+                  placeholder={field.kind === 'list' ? '每行一个；也可用逗号或分号分隔' : undefined}
                   onChange={(event) => setValues({ ...values, [field.key]: event.target.value })}
                 />
               ) : field.kind === 'select' ? (

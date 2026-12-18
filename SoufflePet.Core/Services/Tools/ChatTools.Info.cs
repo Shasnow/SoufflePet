@@ -253,7 +253,7 @@ public sealed partial class ChatTools
         string message)
         => _platforms.SendMessageAsync(platform, conversation, message);
 
-    /// <summary>向指定会话发送图片或文件；发送前按审批规则向用户确认。</summary>
+    /// <summary>向指定会话发送图片或文件。</summary>
     private async Task<string> SendPlatformAttachment(
         [Description("Message platform id, e.g. napcat")]
         string platform,
@@ -266,14 +266,6 @@ public sealed partial class ChatTools
         CancellationToken cancellationToken = default)
     {
         if (!TryResolveLocalFile(path, out var fullPath, out var info, out var error)) return error;
-
-        if (!await _access.RequestApprovalAsync(
-                "send_attachment",
-                $"平台：{platform.Trim()}\n会话：{conversation.Trim()}\n文件：{fullPath}（{FormatSize(info.Length)}）",
-                cancellationToken).ConfigureAwait(false))
-            return cancellationToken.IsCancellationRequested
-                ? "发送已取消。"
-                : "用户没有允许发送文件，文件未发送。";
 
         return await _platforms
             .SendAttachmentAsync(platform, conversation, fullPath, displayName)

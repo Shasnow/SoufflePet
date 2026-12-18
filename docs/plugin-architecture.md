@@ -6,7 +6,7 @@
 
 ```text
 Plugins/SoufflePet.Plugin.<Name>/
-├─ plugin.json              # 清单：id、名称、版本、host、config、approvalTools
+├─ plugin.json              # 清单：id、名称、版本、host、config、configSchema
 ├─ <Name>Plugin.cs          # 入口：PluginBase 子类，保留在根目录
 ├─ Common/                  # 纯工具与常量
 ├─ Configuration/           # 配置模型、默认值、校验
@@ -44,6 +44,16 @@ Plugins/SoufflePet.Plugin.<Name>/
 
 实现 `IMessagePlatform`：接收平台事件后通过 `OnMentioned` 上报 `PlatformIncomingMessage`（按 `MessageId` 去重），并实现发送、会话枚举、历史读取与命令回执。平台提示词放在 `PlatformPrompt`，不要写进消息正文。
 
+### 3.4 工具拦截器
+
+入口类同时实现 `IToolInterceptor`：宿主自动登记所有启用插件的拦截器，按发现顺序包裹本地、插件与 MCP 工具。拦截器可查看工具名/参数与会话调用上下文，调用 `next` 继续执行或直接返回结果；异常由宿主兜底为错误文本且不执行后续工具。
+
+### 3.5 插件 UI
+
+入口类通过 `PluginContext.Ui`（`IPluginUi`）调用 `ShowAsync` 展示 `PluginUiView`：标题、说明与声明式组件树。宿主渲染通用 `plugin-ui` 卡片，用户点击按钮后把 `ActionId` 与表单 `Values` 回传给插件；关闭、取消或界面不可用时返回 `null`。插件可多次调用实现多步交互。
+
+插件还可以通过 `RegisterSlotAsync` / `UpdateSlotAsync` / `UnregisterSlotAsync` 把常驻 UI 注册到宿主界面插槽（例如 `PluginUiSlots.ComposerLeading`：对话输入框左下角操作区），使用 `Popover` / `MenuItem` 等通用节点自行绘制入口与菜单；宿主通过通用 `plugin.ui.action` 回传操作，插件停用/卸载时自动清理该插件的插槽项。
+
 ## 4. 配置与数据
 
 | 内容 | 路径 |
@@ -53,12 +63,15 @@ Plugins/SoufflePet.Plugin.<Name>/
 | 运行期数据 | `~/.souffle/plugin-data/<id>/` |
 | 用户安装目录 | `~/.souffle/plugins/<id>/` |
 
-`plugin.json` 描述插件 id、名称、版本、配置默认值与 `approvalTools`；不要修改插件 id 或程序集名。
+`plugin.json` 描述插件 id、名称、版本、配置默认值与配置表单 `configSchema`；不要修改插件 id 或程序集名。
 
-## 5. 审批与安全
+## 5. 安全与权限
 
-- 只有 `plugin.json` 的 `approvalTools` 显式声明的工具才走人工审批；未声明的工具直接执行。
-- 审批不是安全沙箱：插件仍以宿主进程权限运行。涉及文件、命令、网络的工具应自行做参数校验与路径约束。
+- 插件可扩展五种形态：工具、正文后处理、消息平台、工具拦截器（`IToolInterceptor`）与插件 UI（`IPluginUi`）。
+- 插件以宿主进程权限运行，不是安全沙箱；涉及文件、命令、网络的工具应自行做参数校验与路径约束。
+- 工具拦截器按插件加载顺序包裹所有工具调用，不调用 `next` 即短路；拦截器抛异常时宿主返回错误文本且不执行后续工具。
+- 插件 UI 是声明式组件树白名单（stack/row/text/code/divider/input/textarea/select/checkbox/button），宿主只渲染白名单节点并限制节点数量、深度与文本长度，不执行任意 HTML/JS。
+- 内置 `approval` 插件通过工具拦截器 + 插件 UI 提供工具确认：模式（`manual`/`full`）与需要确认的工具列表写在插件配置中；停用该插件即移除拦截，工具直接执行。
 - 插件不要自带 `SoufflePet.Plugin.Sdk.dll` 与 `Microsoft.Extensions.AI.Abstractions.dll` 副本，二者由宿主共享。
 
 ## 6. 打包

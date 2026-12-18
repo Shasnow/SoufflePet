@@ -1,6 +1,6 @@
 # 插件开发指南
 
-SoufflePet 的插件是独立的 .NET 程序集，通过 `plugin.json` 声明后由宿主发现、加载，可以向对话模型提供工具（`AIFunction`），也可以对模型回复做流式后处理（响应钩子）。新增能力不需要修改主程序代码。
+SoufflePet 的插件是独立的 .NET 程序集，通过 `plugin.json` 声明后由宿主发现、加载，可以向对话模型提供工具（`AIFunction`）、对模型回复做流式后处理（响应钩子）、接入消息平台、拦截工具调用（`IToolInterceptor`），或通过声明式 UI 能力展示插件自己的界面。新增能力不需要修改主程序代码。
 
 ## 1. 架构与运行方式
 
@@ -10,14 +10,16 @@ SoufflePet（宿主）
    ├─ 扫描 plugins 目录 → 读取 plugin.json
    ├─ 每个插件独占一个可卸载的 AssemblyLoadContext
    ├─ 实例化 PluginBase → InitializeAsync → BuildTools（触发 OnToolsBuilding 收集工具）→ 每轮响应钩子
-   ├─ 每轮对话：本地工具 + 插件工具 + MCP 工具 → ChatOptions.Tools
-   └─ 每轮正文：按插件顺序串联响应钩子 → 界面
+   ├─ 每轮对话：本地工具 + 插件工具 + MCP 工具 → 工具拦截器管道（IToolInterceptor）→ ChatOptions.Tools
+   ├─ 每轮正文：按插件顺序串联响应钩子 → 界面
+   └─ 插件 UI：Context.Ui.ShowAsync → 通用 plugin-ui 卡片 → 用户操作回传插件
 ```
 
 - 契约程序集 `SoufflePet.Plugin.Sdk.dll` 与 `Microsoft.Extensions.AI.Abstractions.dll` 由宿主共享，插件不要自带这两个 dll 的副本。
 - 插件入口类型必须继承 `PluginBase`；宿主按它发现、实例化插件，并调用 `InitializeAsync` / `BuildTools` / `ShutdownAsync`。
 - 插件工具与主程序工具走同一条 `AIFunction` 调用通道：模型发起调用 → 宿主执行 → 结果回传模型。
-- 插件工具由宿主套上守卫：单次调用超时（`timeoutSeconds`）、异常捕获与清单声明的审批，失败只影响该次调用。超时后宿主会取消传给工具的 `CancellationToken`，插件应把它继续传给内部等待与 I/O，否则已放弃的操作可能继续占着插件自己的锁或资源。
+- 插件工具由宿主套上守卫：单次调用超时（`timeoutSeconds`）与异常捕获，失败只影响该次调用。超时后宿主会取消传给工具的 `CancellationToken`，插件应把它继续传给内部等待与 I/O，否则已放弃的操作可能继续占着插件自己的锁或资源。
+- 工具拦截器（`IToolInterceptor`）可拦截所有暴露给模型的工具调用；插件 UI（`IPluginUi`）使用声明式组件树，由宿主统一渲染。
 - 插件响应钩子也有异常守卫：处理失败时原样放行文本，插件失败次数 +1，不影响本次回复。
 
 ## 2. 依赖要求
@@ -79,7 +81,6 @@ SoufflePet（宿主）
 | `version` / `author` / `description` | 否 | 界面展示信息 |
 | `entryType` | 否 | 入口类型全名；省略时取程序集内唯一的 `PluginBase` 子类 |
 | `timeoutSeconds` | 否 | 单个工具调用超时秒数，宿主限制 1–300，默认 30 |
-| `approvalTools` | 否 | 需要人工审批的工具名数组，见 3.2 节 |
 | `config` | 否 | 任意 JSON，原样交给 `PluginContext.Configuration` |
 | `configSchema` | 否 | 配置表单描述；声明后插件窗口会生成可视化配置，见第 6 节 |
 
@@ -150,18 +151,104 @@ tools.Add(AIFunctionFactory.Create(
 
 不设置 `display` 时，插件工具在气泡里回退为「调用工具：工具名」；模板展开为空时同样回退。内置工具与 MCP 工具不需要插件处理：宿主会按内置规则或 MCP 服务的 `title` 生成标题。
 
-### 3.2 工具审批（可选）
+### 3.2 工具调用拦截器（可选）
 
-有副作用、可能被网页正文或用户输入诱导的工具（点击、键盘输入、提交表单等），应在 `plugin.json` 的 `approvalTools` 里声明工具名：
+入口类同时实现 `IToolInterceptor`，宿主加载插件后会自动登记；所有暴露给模型的工具（本地、插件与 MCP 工具）都会按插件发现顺序经过拦截器管道：
 
-```json
-"approvalTools": ["browser_click", "browser_type", "browser_press_key"]
+```csharp
+public sealed class GuardPlugin : PluginBase, IToolInterceptor
+{
+    public async Task<object?> InvokeAsync(
+        ToolCallInfo call,
+        Func<CancellationToken, Task<object?>> next,
+        CancellationToken cancellationToken)
+    {
+        if (call.ToolName == "pwsh" && !IsSafe(call.Arguments))
+            return "已阻止这次调用。";
+        return await next(cancellationToken);
+    }
+}
 ```
 
-- 声明后，这些工具每次执行前都按设置里的 `ToolApproval` 走同一条审批气泡；`Manual` 等待用户点「允许」，`FullAccess` 直接执行。用户拒绝或取消时工具不会执行，模型会收到「用户未允许」的结果文本。
-- 工具名与 `OnToolsBuilding` 里注册的原名一致，宿主自动加 `{插件id}__` 前缀时无需修改声明。
-- **未声明的插件工具直接执行**。审批只是把调用交给用户确认，插件程序集仍在宿主进程内运行，不能作为安全沙箱；不要依赖它阻止恶意插件。
-- 审批气泡里会显示插件 id 与调用参数 JSON（超长截断），便于判断这次操作。
+- `ToolCallInfo` 提供实际工具名、`AIFunctionArguments` 参数、`SessionId` 与 `CallId`。插件工具重名时宿主会加 `{插件id}__` 前缀；按名称匹配时建议兼容去掉前缀后的原名（内置 `approval` 插件即如此）。
+- 不调用 `next` 即短路，返回的内容直接作为工具结果交给模型；调用 `next` 则继续执行后续拦截器与实际工具。
+- 多个拦截器按插件加载顺序串联；拦截器抛异常时宿主记录日志并返回「工具拦截器处理失败」文本，不执行后续工具。
+- 拦截器在工具调用的异步上下文内运行，`CancellationToken` 随对话停止/工具超时取消，内部等待与 I/O 必须继续传递该令牌。
+- 内置 `approval` 插件是示例：它在 `manual` 模式下通过插件 UI 等待用户确认，`full` 模式直接放行，并按配置的 `tools` 列表过滤需要确认的工具。停用插件即移除对应拦截器；插件与宿主同进程，拦截器只能作为提醒，不能当成安全沙箱。
+
+### 3.3 插件 UI（可选）
+
+插件通过 `Context.Ui`（`IPluginUi`）提交自己的声明式界面，宿主负责渲染通用 `plugin-ui` 卡片并把用户操作回传：
+
+```csharp
+var view = PluginUi.View(
+    "需要你的确认",
+    PluginUi.Stack(8,
+        PluginUi.Text("模型请求执行工具「pwsh」", weight: "semibold"),
+        PluginUi.Code(detail),
+        PluginUi.Divider(),
+        PluginUi.Row(8,
+            PluginUi.Button("allow", "允许执行", "primary"),
+            PluginUi.Button("deny", "拒绝", "danger"))));
+
+var result = await Context.Ui.ShowAsync(view, cancellationToken);
+if (result?.ActionId == "allow")
+{
+    // 用户点击了允许按钮
+}
+```
+
+- `ShowAsync` 在发起调用的会话里展示卡片并等待用户点击某个操作按钮；返回 `PluginUiResult`（`ActionId` 与表单 `Values`）。用户关闭、对话停止、不在会话上下文内或界面不可用时返回 `null`。
+- 可多次调用 `ShowAsync` 实现多步交互。
+- 节点白名单：`stack`、`row`、`text`、`code`、`divider`、`input`、`textarea`、`select`、`checkbox`、`button`、`popover`；宿主只按白名单渲染并套用现有主题样式，不执行任意 HTML/JS。节点数量、嵌套深度与文本长度有上限，超限时请求被拒绝并返回 `null`。
+- `button` 必须提供 `actionId`；`input` / `textarea` / `select` / `checkbox` 的 `field` 作为 `PluginUiResult.Values` 的键（checkbox 为 `"true"` / `"false"`）。
+- `PluginUi.MenuItem(actionId, label, description, selected, icon)` 生成菜单项样式的按钮（标题 + 说明 + 选中勾选），适合放在 `popover` 内容里。
+- `PluginUi.Popover(label, icon, children...)` 生成弹出层节点：`label` 为触发按钮文案，`icon` 为可选图标名（`shield-check` / `shield-alert` / `settings` / `sliders` / `lock` / `zap` / `check`，未知图标忽略），子节点在点击后弹出。
+- `PluginUiView.Dismissible`（默认 `true`）控制卡片是否显示关闭按钮；关闭时 `ShowAsync` 返回 `null`。
+
+#### 常驻插槽 UI
+
+插件可以把 UI 注册到宿主界面的固定插槽，常驻显示并由操作回调更新。当前支持的插槽：
+
+| 插槽常量 | 位置 |
+| --- | --- |
+| `PluginUiSlots.ComposerLeading`（`"composer.leading"`） | 对话输入框左下角操作区（附件按钮右侧，与旧版审批模式选择器相同的位置） |
+
+```csharp
+private const string SlotId = "mode-picker";
+
+protected override async Task OnInitializedAsync(CancellationToken cancellationToken)
+{
+    await Context.Ui.RegisterSlotAsync(
+        PluginUiSlots.ComposerLeading,
+        SlotId,
+        BuildSlotView(),
+        OnSlotActionAsync,
+        cancellationToken);
+}
+
+private PluginUiView BuildSlotView() => PluginUi.View(
+    null,
+    PluginUi.Popover(
+        "手动审批",
+        "shield-check",
+        PluginUi.Stack(0,
+            PluginUi.Text("审批模式", tone: "muted", weight: "semibold"),
+            PluginUi.MenuItem("manual", "手动审批", "执行前询问", selected: true, icon: "shield-check"),
+            PluginUi.MenuItem("full", "完全权限", "直接执行", selected: false, icon: "shield-alert"))),
+    dismissible: false);
+
+private async Task OnSlotActionAsync(PluginUiResult result)
+{
+    // 处理操作并刷新插槽界面
+    await Context.Ui.UpdateSlotAsync(PluginUiSlots.ComposerLeading, SlotId, BuildSlotView());
+}
+```
+
+- `RegisterSlotAsync(slot, id, view, onAction)`：同一插件同一 `id` 覆盖原插槽项；宿主收到操作后调用 `onAction`，回调内用 `UpdateSlotAsync` 刷新界面。
+- `UpdateSlotAsync(slot, id, view)`：只更新视图，保留原操作回调；`UnregisterSlotAsync(slot, id)` 注销插槽项。插件停用/卸载时宿主自动清理该插件的全部插槽项。
+- 插槽操作通过宿主通用 `plugin.ui.action` 回传，与 `ShowAsync` 的会话卡片互不干扰。
+- 插件在操作回调里需要把状态写回自己的配置时，可调用 `Context.SaveConfigurationAsync(config)`：宿主合并写入 `plugin-configs` 并更新清单配置，**不重载当前插件实例**；插件应同时更新自身内存状态。
 
 ## 4. 响应后处理钩子（可选）
 
@@ -255,7 +342,7 @@ public interface IMessagePlatform
 - 「是否新消息、是否值得提醒、是否是自己发的」都由插件判定，宿主不关心平台细节；只有确实需要桌宠处理时才抛 `OnMentioned`（例如被 @、被引用）。
 - `Content` 只放正文：平台自己的展示前缀（会话 id、发送者昵称）由宿主按 `PlatformId` / `ConversationId` / `Sender` 组装。宿主凭「正文以 `/` 开头」识别平台命令，带前缀会让命令永远识别不到。
 - 装饰同理走字段，不要拼进正文：@ 了桌宠用 `MentionsSelf = true`，引用了某条消息用 `Quote = "发送者：正文摘要"`（正文为空也可以上报，宿主照样会回应）。**把这些拼进正文是踩过的坑**：NapCat 群聊曾在正文前加「@你」，于是群里 @桌宠 发 `/model` 得到「@你 /model」，命令分支永远不命中、管理员判定也不触发，而私聊与唤醒词触发的消息却正常——这种「只有某个平台的某个场景坏掉」的问题很难靠肉眼看出来。
-- 平台命令默认全部拒绝：需要在自己的插件设置里提供管理员名单（内置插件是 `commandAdmins` 配置项），并实现 `IMessagePlatform.AllowsPlatformCommands(senderId)` 按名单判定。接口默认返回 false，没实现的平台不能用命令触发任何操作；`/approval` 属于整机安全策略，平台侧一律拒绝。名单写进插件自己的配置（`plugin-configs/<id>.json`），不改 `SoufflePet.json`。
+- 平台命令默认全部拒绝：需要在自己的插件设置里提供管理员名单（内置插件是 `commandAdmins` 配置项），并实现 `IMessagePlatform.AllowsPlatformCommands(senderId)` 按名单判定。接口默认返回 false，没实现的平台不能用命令触发任何操作；敏感命令（例如回滚）只能在桌面端执行。名单写进插件自己的配置（`plugin-configs/<id>.json`），不改 `SoufflePet.json`。
 - 会话缓存要设上限，否则长时间挂机会持续增长（NapCat 插件按最近活跃淘汰，最多保留 200 个会话）。
 - 附件只传路径，不要自己读成 base64 塞进模型上下文。宿主会先校验文件存在、不是目录、图片不超过 5 MB、其他文件不超过 50 MB，并按扩展名决定 `Kind`。
 - `OnMentioned` 可能在后台线程触发，处理函数里不要长时间同步阻塞；耗时工作放到后台任务。
@@ -273,7 +360,7 @@ public interface IMessagePlatform
 | --- | --- | --- |
 | `get_platform_messages` | `platform`、`conversation`、`limit` | 读取该会话最近消息 |
 | `send_platform_message` | `platform`、`conversation`、`message` | 向该会话发送文本 |
-| `send_attachment` | `platform`、`conversation`、`path`、`display_name` | 发送本地图片或文件，按 `ToolApproval` 规则向用户确认 |
+| `send_platform_attachment` | `platform`、`conversation`、`path`、`display_name` | 发送本地图片或文件 |
 
 ### 最小结构
 
@@ -317,6 +404,10 @@ public sealed class DemoPlatformPlugin : PluginBase, IMessagePlatform
 | `BuildTools` | 初始化之后 | 宿主调用，传入空集合并触发 `OnToolsBuilding` |
 | `OnToolsBuilding` | 工具收集时 | 用 `tools.Add(...)` 添加工具；不提供工具时保持默认实现 |
 | 调用 | 每轮对话中模型发起 | 可能在后台线程执行；参数里的 `CancellationToken` 会随对话取消或工具超时触发，内部等待必须传递它 |
+| `IToolInterceptor.InvokeAsync` | 每次工具调用前（按插件顺序） | 不调用 `next` 即短路返回结果；抛出异常时终止后续工具 |
+| `Context.Ui.ShowAsync` | 工具调用过程中需要展示插件 UI 时 | 等待用户操作；取消/关闭/无界面时返回 `null` |
+| `Context.Ui.RegisterSlotAsync` / `UpdateSlotAsync` | 插件初始化或操作回调中 | 管理常驻插槽 UI；操作回调中刷新界面 |
+| `Context.SaveConfigurationAsync` | 插件 UI 操作需要持久化自身配置时 | 保存后不重载当前实例，需自行更新内存状态 |
 | `BeginResponse` → `OnResponseStarting` | 每轮回复开始 | 返回 `true` 才参与本轮；参与前重置缓冲状态 |
 | `ProcessResponse` → `OnResponseDelta` | 每收到一段正文 | 返回可展示文本，空串表示暂存 |
 | `EndResponse` → `OnResponseCompleted` | 本轮正文结束 | 返回暂存文本；之后不会再收到增量 |
@@ -410,7 +501,8 @@ dotnet publish Plugins\SoufflePet.Plugin.ComputerUse -c Release
 - `InitializeAsync` 或 `OnToolsBuilding` 抛异常 → 该插件标记「加载失败」，其它插件与对话不受影响。
 - 工具抛异常 → 返回错误文本给模型，插件失败次数 +1，主程序不崩溃。
 - 工具超时 → 宿主取消传给插件的 `CancellationToken`，再返回超时文本（默认 30 秒）。
-- 工具审批 → 仅对 `approvalTools` 声明的工具生效；用户拒绝时返回「用户未允许」且不执行。
+- 工具拦截器异常 → 返回「工具拦截器处理失败」文本，不执行后续拦截器与实际工具。
+- 插件 UI 视图非法 → 请求被拒绝并返回 `null`；节点白名单以外的内容不会被渲染。
 - 禁用插件 → `ShutdownAsync` → 卸载程序集 → 尽力回收内存。
 
 进程内隔离无法防御以下进程级致命错误，插件必须自行避免：
@@ -424,4 +516,4 @@ dotnet publish Plugins\SoufflePet.Plugin.ComputerUse -c Release
 - 工具名建议使用小写字母、数字与下划线，长度不超过 64 个字符。
 - 插件工具与本地工具或其它插件重名时，宿主自动改为 `{插件id}__{工具名}`；仍冲突则追加 `_2`、`_3` 等后缀。
 - 插件只能依赖宿主已加载的程序集版本；需要额外私有依赖时，把对应 dll 放进插件目录一起分发（`plugin.json` 的 `assembly` 指向入口 dll）。
-- 插件可扩展对话工具、模型回复后处理与消息平台接入，不参与 UI 或主程序内部逻辑；如需新功能，做成独立工具、响应钩子或消息平台实现即可，无需修改主程序。
+- 插件可扩展对话工具、模型回复后处理、消息平台接入、工具调用拦截器与声明式插件 UI，不需要修改主程序。

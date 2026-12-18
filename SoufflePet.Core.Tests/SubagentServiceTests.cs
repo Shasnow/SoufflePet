@@ -9,6 +9,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using SoufflePet.Core.Chat;
+using SoufflePet.Core.Services.Plugins;
 using Xunit;
 
 namespace SoufflePet.Core.Tests;
@@ -19,7 +20,7 @@ public sealed class SubagentServiceTests : IAsyncLifetime
     private readonly string _root = TempDirectory.Create("soufflepet-subagent-tests");
 
     private SouffleSettings _settings = null!;
-    private ChatToolAccess _access = null!;
+    private PluginUiService _pluginUi = null!;
     private UserQuestionService _questions = null!;
     private ChatFileService _files = null!;
     private ChatSessionStore _store = null!;
@@ -40,7 +41,7 @@ public sealed class SubagentServiceTests : IAsyncLifetime
         _settings.RebuildChatModels();
         _settings.ChatModelKey = _settings.ChatModels[0].Key;
 
-        _access = new ChatToolAccess(_settings);
+        _pluginUi = new PluginUiService();
         _questions = new UserQuestionService();
         _files = new ChatFileService();
         _store = new ChatSessionStore(Path.Combine(_root, "sessions"), Path.Combine(_root, "memory.json"));
@@ -278,7 +279,7 @@ public sealed class SubagentServiceTests : IAsyncLifetime
 
     private void CreateManager(FakeLlm llm)
     {
-        _factory = new ChatSessionFactory(_settings, llm, _access, _questions, _files, new FakeStatistics());
+        _factory = new ChatSessionFactory(_settings, llm, _pluginUi, _questions, _files, new FakeStatistics());
         _manager = new ChatSessionManager(_settings, _factory, _store);
     }
 

@@ -21,6 +21,7 @@ import type {
   MemoryEntryDto,
   PersonaDto,
   PluginDto,
+  PluginUiSlotDto,
   ProviderDto,
   ScheduledTaskLogDto,
   SessionSummaryDto,
@@ -122,15 +123,6 @@ const SLASH_COMMANDS: SlashCommandDto[] = [
       '把较早的对话总结成摘要、只保留窗口预算内的最近原文，释放上下文窗口；接近窗口上限时会自动压缩。',
     argumentKind: 'none',
     aliases: ['compress'],
-  },
-  {
-    name: 'approval',
-    usage: '/approval [manual/full]',
-    summary: '切换工具审批模式',
-    description: 'manual 每次调用工具都要确认，full 直接放行。',
-    argumentKind: 'approval',
-    argumentLabel: 'manual/full',
-    aliases: ['approve'],
   },
   {
     name: 'stop',
@@ -244,21 +236,6 @@ function executeMockCommand(
     }
   }
 
-  if (command.name === 'approval') {
-    const mode = argument.toLowerCase()
-    if (mode !== 'manual' && mode !== 'full') {
-      return { ok: false, message: `未知的审批模式「${argument}」，只能是 manual 或 full。` }
-    }
-    chat.approvalMode = mode
-    return {
-      ok: true,
-      message: mode === 'full'
-        ? '已切换为 full：工具调用直接放行（全局默认，当前及之后新开的会话都生效）。'
-        : '已切换为 manual：工具调用前需要确认（全局默认，当前及之后新开的会话都生效）。',
-      ops: [{ op: 'approval', mode }],
-    }
-  }
-
   if (command.name === 'rollback') {
     // mock 宿主没有真实文件系统与检查点：命令面板里只给出可用入口与用法
     return argument
@@ -327,6 +304,45 @@ export interface MockHost {
   dispose: () => void
 }
 
+type MockSlotMode = 'fast' | 'safe'
+
+function mockPluginSlot(mode: MockSlotMode): PluginUiSlotDto {
+  const fast = mode === 'fast'
+  return {
+    entryId: 'demo:composer.leading:mode',
+    pluginId: 'demo',
+    slot: 'composer.leading',
+    view: {
+      title: null,
+      dismissible: false,
+      content: {
+        type: 'popover',
+        text: fast ? '快速模式' : '安全模式',
+        icon: fast ? 'zap' : 'shield-check',
+        children: [
+          { type: 'text', text: '示例模式', tone: 'muted', weight: 'semibold' },
+          {
+            type: 'button',
+            actionId: 'fast',
+            text: '快速模式',
+            description: '直接执行，不弹出确认',
+            selected: fast,
+            icon: 'zap',
+          },
+          {
+            type: 'button',
+            actionId: 'safe',
+            text: '安全模式',
+            description: '执行前展示插件确认界面',
+            selected: !fast,
+            icon: 'shield-check',
+          },
+        ],
+      },
+    },
+  }
+}
+
 export interface MockHostOptions {
   scenario?: string | null
   /** 初始外观；截图/调试时可通过 ?mode=light 打开浅色 */
@@ -339,14 +355,6 @@ type GeneralFieldSpec = Omit<ConfigFieldDto, 'value'>
 
 const GENERAL_FIELDS: GeneralFieldSpec[] = [
   { key: 'TimeAwarenessEnabled', label: '时间感知', description: '每轮把当前本地时间附加到用户消息末尾。', kind: 'boolean' },
-  {
-    key: 'ToolApproval',
-    label: '工具审批模式',
-    description: 'Manual 每次询问，FullAccess 直接执行。',
-    kind: 'select',
-    options: ['Manual', 'FullAccess'],
-    optionLabels: { Manual: '每次询问', FullAccess: '直接放行' },
-  },
   { key: 'DefaultContextWindowTokens', label: '默认上下文窗口 (token)', description: '模型未单独设置时使用；范围 65536–2000000。', kind: 'number' },
   { key: 'MaxToolRounds', label: '最大工具调用轮数', description: '单轮对话里模型最多连续调用工具的轮数。', kind: 'number' },
   { key: 'MaxSubagentDepth', label: '子代理最大嵌套深度', description: '超过此深度将拒绝创建子代理。', kind: 'number' },
@@ -357,7 +365,7 @@ const GENERAL_FIELDS: GeneralFieldSpec[] = [
 const GENERAL_GROUPS: { title: string; keys: string[] }[] = [
   {
     title: '对话与 AI',
-    keys: ['TimeAwarenessEnabled', 'ToolApproval', 'MaxToolRounds', 'DefaultContextWindowTokens', 'MaxSubagentDepth', 'HistoryKeepTurns', 'WebSearchApiKey'],
+    keys: ['TimeAwarenessEnabled', 'MaxToolRounds', 'DefaultContextWindowTokens', 'MaxSubagentDepth', 'HistoryKeepTurns', 'WebSearchApiKey'],
   },
 ]
 
@@ -403,13 +411,15 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
 
   let generalValues: Record<string, unknown> = {
     TimeAwarenessEnabled: true,
-    ToolApproval: 'Manual',
     MaxToolRounds: 10,
     DefaultContextWindowTokens: 131072,
     MaxSubagentDepth: 2,
     HistoryKeepTurns: 30,
     WebSearchApiKey: '',
   }
+
+  let mockSlotMode: MockSlotMode = 'fast'
+  let pluginUiSlots: PluginUiSlotDto[] = [mockPluginSlot(mockSlotMode)]
 
   function generalPayload(): GeneralSettingsPayload {
     return {
@@ -620,7 +630,6 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
       generating: false,
       models: MODELS,
       selectedModelKey: MODELS[0].key,
-      approvalMode: 'manual',
       workspace,
       workspaces: [WORKSPACE, NOTES_WORKSPACE],
       usage: null,
@@ -744,15 +753,35 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
         },
       },
       {
-        id: 'm-approval',
-        kind: 'approval',
-        text: '模型请求执行命令，等待你的确认：\npwsh {"command":"node scripts/export.mjs"}',
+        id: 'm-plugin-ui',
+        kind: 'plugin-ui',
+        text: '',
         time: timeLabel(13),
-        approval: {
-          toolName: 'pwsh',
-          detail: '{"command":"node scripts/export.mjs"}',
-          pending: false,
-          outcome: 'approved',
+        pluginUi: {
+          uiId: 'ui-demo',
+          pluginId: 'demo',
+          view: {
+            title: '示例插件界面',
+            description: '由插件提交的声明式组件树，宿主只负责通用渲染',
+            dismissible: true,
+            content: {
+              type: 'stack',
+              gap: 8,
+              children: [
+                { type: 'text', text: '模型请求执行操作：', weight: 'semibold' },
+                { type: 'code', text: '{"command":"node scripts/export.mjs"}' },
+                { type: 'divider' },
+                {
+                  type: 'row',
+                  gap: 8,
+                  children: [
+                    { type: 'button', actionId: 'allow', text: '允许执行', tone: 'primary' },
+                    { type: 'button', actionId: 'deny', text: '拒绝', tone: 'danger' },
+                  ],
+                },
+              ],
+            },
+          },
         },
       },
     ]
@@ -1072,7 +1101,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
     rev += 1
     const chat = activeId ? getSessionChat(activeId) ?? null : null
     const snapshot: AppSnapshotDto = {
-      protocolVersion: 1,
+      protocolVersion: 2,
       window: 'app',
       route: activeId ? `#/chat/${activeId}` : '#/chat',
       pet: { name: persona.petName, initial: persona.petName.slice(0, 1) || '舒' },
@@ -1090,6 +1119,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
       activeSessionId: activeId,
       chat: chat ? pageChat(chat) : null,
       workspaces: collectWorkspaces(),
+      pluginUiSlots,
     }
     emit({ v: 1, type: 'snapshot', rev, data: snapshot })
   }
@@ -1643,32 +1673,34 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
             })
             return
           }
-          case 'chat.approval.mode': {
+          case 'chat.pluginUi.submit':
+          case 'chat.pluginUi.cancel': {
             const sessionId = targetSessionId(payload)
             const chat = sessionId ? getSessionChat(sessionId) : undefined
-            if (!chat) {
-              fail(id, 'not_found', '会话不存在')
+            const message = chat?.messages.find(
+              (item) => item.kind === 'plugin-ui' && item.pluginUi?.uiId === payload.uiId,
+            )
+            if (!chat || !message) {
+              fail(id, 'not_found', '插件界面不存在')
               return
             }
-            const mode = payload.mode === 'full' ? 'full' : 'manual'
-            chat.approvalMode = mode
-            emitOps(sessionId!, [{ op: 'approval', mode }])
+            chat.messages = chat.messages.filter((item) => item.id !== message.id)
+            emitOps(sessionId!, [{ op: 'msg:remove', id: message.id }])
             response(id, null)
             return
           }
-          case 'chat.approval.decide': {
-            const sessionId = targetSessionId(payload)
-            const chat = sessionId ? getSessionChat(sessionId) : undefined
-            const message = chat?.messages.find((item) => item.id === payload.messageId)
-            if (!chat || !message?.approval) {
-              fail(id, 'not_found', '审批消息不存在')
+          case 'plugin.ui.action': {
+            const entry = pluginUiSlots.find((item) => item.entryId === payload.entryId)
+            if (!entry) {
+              fail(id, 'not_found', '插件界面不存在')
               return
             }
-            message.approval.pending = false
-            message.approval.outcome = payload.approve === true ? 'approved' : 'rejected'
-            emitOps(sessionId!, [
-              { op: 'msg:patch', id: message.id, patch: { approval: message.approval } },
-            ])
+            const actionId = String(payload.actionId ?? '')
+            if (actionId === 'fast' || actionId === 'safe') {
+              mockSlotMode = actionId
+              pluginUiSlots = [mockPluginSlot(mockSlotMode)]
+              emitEvent('plugin.ui', { slots: pluginUiSlots })
+            }
             response(id, null)
             return
           }

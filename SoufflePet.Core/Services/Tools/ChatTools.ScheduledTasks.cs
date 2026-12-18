@@ -13,7 +13,7 @@ namespace SoufflePet.Core.Services.Tools;
 /// </summary>
 public sealed partial class ChatTools
 {
-    /// <summary>定时任务工具名：审批气泡与工具声明共用同一个字符串，避免两处手写脱钩。</summary>
+    /// <summary>定时任务工具名：工具声明与结果提示共用同一个字符串，避免两处手写脱钩。</summary>
     private const string ScheduledTaskToolName = "scheduled_task";
 
     /// <summary>
@@ -134,12 +134,6 @@ public sealed partial class ChatTools
         var taskName = string.IsNullOrWhiteSpace(name) ? "新任务" : name.Trim();
         var taskContent = content.Trim();
         var preview = ScheduledTaskService.PreviewTask(null, taskName, taskContent, schedule, enabled);
-        var detail = $"新建任务「{preview.Name}」（{preview.ScheduleText}，{(preview.Enabled ? "启用" : "停用")}，"
-            + $"投递到：{TaskTargetText(sessionId, workspacePath)}）\n"
-            + $"内容：{ContentPreview(preview.Content)}";
-        if (!await _access.RequestApprovalAsync(ScheduledTaskToolName, detail, cancellationToken).ConfigureAwait(false))
-            return ApprovalDenied(cancellationToken, "新建定时任务");
-
         var created = _scheduledTasks.CreateScheduledTask(
             taskName, taskContent, schedule, workspacePath, sessionId: sessionId, enabled: enabled);
         return $"已新建定时任务「{created.Name}」（{created.ScheduleText}，{(created.Enabled ? "启用" : "停用")}，"
@@ -211,13 +205,6 @@ public sealed partial class ChatTools
         var preview = ScheduledTaskService.PreviewTask(task, newName, newContent, schedule, enabled);
         var targetWorkspace = workspaceSpecified ? workspacePath : task.WorkspacePath;
         var targetSession = sessionSpecified ? sessionId : task.SessionId;
-        var detail = $"修改任务「{task.Name}」\n"
-            + $"当前：{task.ScheduleText}，{(task.Enabled ? "启用" : "停用")}，投递到：{TaskTargetText(task.SessionId, task.WorkspacePath)}\n"
-            + $"改动后：{preview.ScheduleText}，{(preview.Enabled ? "启用" : "停用")}，投递到：{TaskTargetText(targetSession, targetWorkspace)}\n"
-            + $"内容：{ContentPreview(preview.Content)}";
-        if (!await _access.RequestApprovalAsync(ScheduledTaskToolName, detail, cancellationToken).ConfigureAwait(false))
-            return ApprovalDenied(cancellationToken, "修改定时任务");
-
         return _scheduledTasks.UpdateScheduledTask(
             task.Id, newName, newContent, schedule, enabled, workspacePath, sessionId: sessionId) is { } updated
             ? $"已修改定时任务「{updated.Name}」（{updated.ScheduleText}，投递到：{TaskTargetText(updated.SessionId, updated.WorkspacePath)}），"
@@ -231,10 +218,6 @@ public sealed partial class ChatTools
         CancellationToken cancellationToken = default)
     {
         if (_scheduledTasks.FindTask(id) is not { } task) return TaskLookupFailed(id, _scheduledTasks.ListScheduledTasks());
-
-        var detail = $"删除任务「{task.Name}」（{task.ScheduleText}）\n内容：{ContentPreview(task.Content)}";
-        if (!await _access.RequestApprovalAsync(ScheduledTaskToolName, detail, cancellationToken).ConfigureAwait(false))
-            return ApprovalDenied(cancellationToken, "删除定时任务");
 
         return _scheduledTasks.DeleteScheduledTask(task.Id) is { } removed
             ? $"已删除定时任务「{removed.Name}」。"
@@ -493,17 +476,12 @@ public sealed partial class ChatTools
     private static string TaskWorkspaceText(string? workspacePath) =>
         string.IsNullOrWhiteSpace(workspacePath) ? "默认分组" : workspacePath;
 
-    /// <summary>把任务内容压成单行预览，供审批与结果转述。</summary>
+    /// <summary>把任务内容压成单行预览，供结果转述。</summary>
     private static string ContentPreview(string content)
     {
         var singleLine = content.ReplaceLineEndings(" ").Trim();
         return singleLine.Length == 0 ? "(空)" : Truncate(singleLine, TaskContentPreviewLength);
     }
-
-    private static string ApprovalDenied(CancellationToken cancellationToken, string action) =>
-        cancellationToken.IsCancellationRequested
-            ? $"{action}已取消。"
-            : $"用户拒绝{action}，不要重试，改为告知用户已被拒绝。";
 
     /// <summary>
     /// 没找到任务时的提示：id 与名称都不命中时给出通用提示；名称命中多个任务时说明是重名，

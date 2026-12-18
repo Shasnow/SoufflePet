@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using SoufflePet.Plugin.Sdk;
 
 namespace SoufflePet.Presentation.Web.Dto;
 
@@ -91,11 +92,11 @@ public sealed record ToolDetailDto(
     IReadOnlyList<FileDiffDto>? Diffs = null,
     ToolRefDto? Ref = null);
 
-public sealed record ApprovalDetailDto(
-    string ToolName,
-    string Detail,
-    bool Pending,
-    string? Outcome = null);
+/// <summary>插件 UI 消息：所属插件与声明式组件树，前端用通用渲染器绘制。</summary>
+public sealed record PluginUiStateDto(string UiId, string PluginId, PluginUiView View);
+
+/// <summary>注册在宿主界面插槽里的常驻插件 UI 项。</summary>
+public sealed record PluginUiSlotDto(string EntryId, string PluginId, string Slot, PluginUiView View);
 
 public sealed record ChatMessageDto(
     string Id,
@@ -108,7 +109,7 @@ public sealed record ChatMessageDto(
     ToolDetailDto? Tool = null,
     UsageDto? Usage = null,
     AttachmentDto? Attachment = null,
-    ApprovalDetailDto? Approval = null,
+    PluginUiStateDto? PluginUi = null,
     string? RawText = null);
 
 /// <summary>
@@ -138,7 +139,6 @@ public sealed record ChatSnapshotDto(
     bool Generating,
     IReadOnlyList<ChatModelDto> Models,
     string? SelectedModelKey,
-    string ApprovalMode,
     WorkspaceDto? Workspace,
     IReadOnlyList<WorkspaceDto> Workspaces,
     UsageDto? Usage,
@@ -181,7 +181,7 @@ public sealed record SessionSummaryDto(
     string? ModelKey,
     bool Generating,
     string? ParentSessionId = null,
-    /// <summary>正卡在审批/提问上等用户处理；子代理会话的提示不在当前页面，界面据此提醒。</summary>
+    /// <summary>正卡在提问或插件 UI 上等用户处理；子代理会话的提示不在当前页面，界面据此提醒。</summary>
     bool WaitingForUser = false,
     /// <summary>定时任务 id：非空表示这是某个定时任务的独立会话，侧栏显示任务图标。</summary>
     string? ScheduledTaskId = null,
@@ -198,11 +198,12 @@ public sealed record AppSnapshotDto(
     IReadOnlyList<SessionSummaryDto> Sessions,
     string? ActiveSessionId,
     ChatSnapshotDto? Chat,
-    IReadOnlyList<WorkspaceDto> Workspaces);
+    IReadOnlyList<WorkspaceDto> Workspaces,
+    IReadOnlyList<PluginUiSlotDto>? PluginUiSlots = null);
 
 public sealed record WindowStateDto(bool Visible, bool Maximized, bool AlwaysOnTop);
 
-/// <summary>一条命令的定义。<c>ArgumentKind</c> 为 none / model / approval，界面据此决定参数补全来源。</summary>
+/// <summary>一条命令的定义。<c>ArgumentKind</c> 为 none / model / text，界面据此决定参数补全来源。</summary>
 public sealed record SlashCommandDto(
     string Name,
     string Usage,

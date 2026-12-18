@@ -9,21 +9,13 @@ import { GeneralSettings } from './GeneralSettings'
 const payload: GeneralSettingsPayload = {
   fields: [
     { key: 'TimeAwarenessEnabled', label: '时间感知', kind: 'boolean', value: true },
-    {
-      key: 'ToolApproval',
-      label: '工具审批模式',
-      kind: 'select',
-      options: ['manual', 'full'],
-      optionLabels: { manual: '每次询问', full: '直接放行' },
-      value: 'manual',
-    },
     { key: 'DefaultContextWindowTokens', label: '默认上下文窗口 (token)', kind: 'number', value: 131072 },
     { key: 'WebSearchApiKey', label: '联网搜索 API Key', kind: 'password', value: 'sk-test' },
   ],
   groups: [
     {
       title: '对话与 AI',
-      keys: ['TimeAwarenessEnabled', 'ToolApproval', 'DefaultContextWindowTokens', 'WebSearchApiKey'],
+      keys: ['TimeAwarenessEnabled', 'DefaultContextWindowTokens', 'WebSearchApiKey'],
     },
   ],
 }
@@ -57,7 +49,7 @@ describe('GeneralSettings', () => {
 
     expect(await screen.findByText('对话与 AI')).toBeTruthy()
     expect(screen.getByLabelText('时间感知')).toBeTruthy()
-    expect(screen.getByLabelText('工具审批模式')).toBeTruthy()
+    expect(screen.getByLabelText('默认上下文窗口 (token)')).toBeTruthy()
   })
 
   it('修改后保存提交 values', async () => {

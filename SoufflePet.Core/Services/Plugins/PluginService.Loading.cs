@@ -150,18 +150,21 @@ public sealed partial class PluginService
                 descriptor.Directory,
                 Path.Combine(_dataDirectory, descriptor.Manifest.Id),
                 descriptor.Manifest.Config,
-                _loggerFactory.CreateLogger($"Plugin.{id}"));
+                _loggerFactory.CreateLogger($"Plugin.{id}"),
+                new ScopedPluginUi(_pluginUi, id),
+                (config, ct) => SavePluginConfigurationAsync(id, config, ct));
             await instance.InitializeAsync(pluginContext, cancellationToken).ConfigureAwait(false);
 
             // 工具由插件在钩子里自行添加；只做后处理、不提供工具的插件同样允许
             List<AIFunction> builtTools = [];
             instance.BuildTools(builtTools);
 
-            _loaded[id] = new LoadedPlugin(context, instance, builtTools);
+            _loaded[id] = new LoadedPlugin(id, context, instance, builtTools);
             context = null; // 所有权移交，禁用时再卸载
 
             // 插件同时实现了消息平台接口时，交给平台服务统一收发
             if (instance is IMessagePlatform platform) RegisterPlatform(id, platform);
+            if (instance is IToolInterceptor interceptor) RegisterInterceptor(id, interceptor);
 
             descriptor.ToolNames = [.. builtTools.Select(t => t.Name)];
             descriptor.State = PluginState.Enabled;
@@ -170,6 +173,7 @@ public sealed partial class PluginService
         catch (Exception ex)
         {
             context?.Unload();
+            _pluginUi.UnregisterPlugin(id);
             descriptor.State = PluginState.Failed;
             descriptor.Error = Unwrap(ex).Message;
             descriptor.ToolNames = [];
@@ -193,6 +197,8 @@ public sealed partial class PluginService
             }
 
             if (loaded.Instance is IMessagePlatform platform) _platformService.Unregister(platform);
+            if (loaded.Instance is IToolInterceptor interceptor) UnregisterInterceptor(interceptor);
+            _pluginUi.UnregisterPlugin(id);
 
             UnloadContext(loaded.Context);
         }
@@ -264,6 +270,22 @@ public sealed partial class PluginService
         }
     }
 
+    private void RegisterInterceptor(string pluginId, IToolInterceptor interceptor)
+    {
+        lock (_sync)
+        {
+            if (_interceptors.Any(item => ReferenceEquals(item, interceptor))) return;
+            _interceptors.Add(interceptor);
+        }
+
+        Logger.Information("plugin {Plugin} registered tool interceptor", pluginId);
+    }
+
+    private void UnregisterInterceptor(IToolInterceptor interceptor)
+    {
+        lock (_sync) _interceptors.RemoveAll(item => ReferenceEquals(item, interceptor));
+    }
+
     /// <summary>卸载加载上下文并尽力回收（JIT 局部变量可能短暂持有引用，属正常现象）。</summary>
     private static void UnloadContext(PluginLoadContext? context)
     {
@@ -333,12 +355,55 @@ public sealed partial class PluginService
         exception is TargetInvocationException { InnerException: { } inner } ? inner : exception;
 
     /// <summary>已加载插件：保持加载上下文、实例与原始工具列表（包装在每次取工具时生成）。</summary>
-    private sealed class LoadedPlugin(PluginLoadContext context, PluginBase instance, IReadOnlyList<AIFunction> tools)
+    private sealed class LoadedPlugin(
+        string id,
+        PluginLoadContext context,
+        PluginBase instance,
+        IReadOnlyList<AIFunction> tools)
     {
+        public string Id { get; } = id;
+
         public PluginLoadContext Context { get; } = context;
 
         public PluginBase Instance { get; } = instance;
 
         public IReadOnlyList<AIFunction> Tools { get; } = tools;
+    }
+
+    /// <summary>绑定插件 id 的 UI 适配器：插件通过 Context.Ui 发起请求或注册插槽时归属到自己的插件。</summary>
+    private sealed class ScopedPluginUi(PluginUiService service, string pluginId) : IPluginUi
+    {
+        public Task<PluginUiResult?> ShowAsync(PluginUiView view, CancellationToken cancellationToken = default)
+            => service.ShowAsync(pluginId, view, cancellationToken);
+
+        public Task RegisterSlotAsync(
+            string slot,
+            string id,
+            PluginUiView view,
+            Func<PluginUiResult, Task> onAction,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            service.RegisterSlot(pluginId, slot, id, view, onAction);
+            return Task.CompletedTask;
+        }
+
+        public Task UpdateSlotAsync(
+            string slot,
+            string id,
+            PluginUiView view,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            service.UpdateSlot(pluginId, slot, id, view);
+            return Task.CompletedTask;
+        }
+
+        public Task UnregisterSlotAsync(string slot, string id, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            service.UnregisterSlot(pluginId, slot, id);
+            return Task.CompletedTask;
+        }
     }
 }

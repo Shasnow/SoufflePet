@@ -19,7 +19,6 @@ function snapshot(): ChatSnapshotDto {
     generating: false,
     models: [],
     selectedModelKey: null,
-    approvalMode: 'manual',
     workspace: null,
     workspaces: [],
     usage: null,
@@ -64,10 +63,9 @@ describe('chat op reducer', () => {
     expect(state.messages[0].text).toBe('reset')
   })
 
-  it('updates round state, attachments, approval, workspace, models, ask and usage', () => {
+  it('updates round state, attachments, workspace, models, ask and usage', () => {
     const state = reduceChatOps(snapshot(), [
       { op: 'turn', generating: true },
-      { op: 'approval', mode: 'full' },
       { op: 'attachments', attachments: [{ id: 'f', name: 'a.txt', path: 'C:/a.txt', isImage: false }] },
       { op: 'workspace', workspace: { path: 'C:/w', name: 'w' }, workspaces: [] },
       {
@@ -80,7 +78,6 @@ describe('chat op reducer', () => {
     ])
 
     expect(state.generating).toBe(true)
-    expect(state.approvalMode).toBe('full')
     expect(state.attachments).toHaveLength(1)
     expect(state.workspace?.name).toBe('w')
     expect(state.selectedModelKey).toBe('p/m')
@@ -129,7 +126,7 @@ describe('protocol', () => {
       parseIncoming({ v: 1, type: 'event', name: 'list', rev: 4, payload: ['a', 'b'] }),
     ).toMatchObject({ type: 'event', name: 'list', rev: 4, payload: ['a', 'b'] })
     expect(
-      parseIncoming({ v: 1, type: 'snapshot', rev: 1, data: { protocolVersion: 1 } }),
+      parseIncoming({ v: 1, type: 'snapshot', rev: 1, data: { protocolVersion: 2 } }),
     ).toMatchObject({ type: 'snapshot', rev: 1 })
     expect(parseIncoming({ v: 2, id: 1, ok: true })).toBeNull()
     expect(parseIncoming(null)).toBeNull()

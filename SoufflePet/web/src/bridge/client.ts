@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-import type { AppSnapshotDto, ChatMessageDto, ChatOp, ThemeDto } from './contracts'
+import type { AppSnapshotDto, ChatMessageDto, ChatOp, PluginUiSlotDto, ThemeDto } from './contracts'
 import type { IncomingEnvelope, RequestEnvelope } from './protocol'
 import { BridgeError, makeRequest, parseIncoming } from './protocol'
 import { createMockHost, mockModeFromUrl, mockScenarioFromUrl } from './mock-host'
@@ -117,7 +117,7 @@ export class BridgeClient {
 
     this.transport.send(
       makeRequest(this.nextId++, 'hello', {
-        protocolVersion: 1,
+        protocolVersion: 2,
         route: window.location.hash || undefined,
       }),
     )
@@ -303,6 +303,11 @@ export class BridgeClient {
         useToastStore.getState().push(payload as { level: 'info' | 'success' | 'error'; text: string })
         break
       }
+      case 'plugin.ui': {
+        const data = payload as { slots?: PluginUiSlotDto[] }
+        useAppStore.getState().setPluginUiSlots(data.slots ?? [])
+        break
+      }
       case 'nav.goto': {
         const route = (payload as { route?: string }).route
         if (route) navigate(parseHash(route))
@@ -327,6 +332,7 @@ export class BridgeClient {
     app.setPet(data.pet)
     app.setUsage(data.usage)
     app.setWorkspaces(data.workspaces ?? [])
+    app.setPluginUiSlots(data.pluginUiSlots ?? [])
     app.setReady(true)
     app.setBridgeError(null)
 
