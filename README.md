@@ -144,7 +144,9 @@ dotnet test SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj            
 
 ### 上下文窗口
 
-每轮响应结束后，用服务端返回的实际输入 token 更新上下文占用（含系统提示词、工具定义与历史，不做本地估算），接近窗口 **90%** 时自动压缩：让模型把完整历史写成一段 Markdown 摘要，再用「`<conversation_summary>` 摘要 + 保留预算内的最近原文」替换请求历史。
+每轮响应结束后，用服务端返回的实际输入 token 更新上下文占用（含系统提示词、工具定义与历史，不做本地估算），达到触发阈值（`ContextCompactionTriggerPercent`，默认窗口的 **80%**）时自动压缩：让模型把完整历史写成一段 Markdown 摘要，再用「`<conversation_summary>` 摘要 + 保留预算内的最近原文」替换请求历史。
+
+- 触发阈值可在「设置 → 通用设置」里调整（`ContextCompactionTriggerPercent`，百分比，范围 10–95）：越小越早压缩、更省窗口，越大保留更多原文。
 
 - 窗口按模型配置：设置页每行模型填「上下文」，留空 / 0 时用全局默认 `DefaultContextWindowTokens`（默认 128K）；手动值最小 64K，最大 2,000,000。
 - 对话页底部显示当前占用（实际输入 token / 窗口大小与百分比），达到触发线时数字变黄；数据随会话落盘在 `state.json`，重启后继续显示。

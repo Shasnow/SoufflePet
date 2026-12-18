@@ -4,6 +4,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Extensions.AI;
+using SoufflePet.Core.Models;
 using Xunit;
 
 namespace SoufflePet.Core.Tests;
@@ -120,6 +121,30 @@ public sealed class ContextCompactionTests
         Assert.True(ContextCompaction.ShouldCompress(3513, 10000, counted: false));
         // 实测态的触发线不受影响
         Assert.False(ContextCompaction.ShouldCompress(3513, 10000, counted: true));
+    }
+
+    [Fact]
+    public void TriggerTokens_HonorsConfiguredRatio()
+    {
+        // 窗口 10000、触发水位 50% = 5000，减去预留 4096 → 904 时触发
+        Assert.Equal(904, ContextCompaction.TriggerTokens(10000, 0.5, counted: true));
+        // 估算态再按九成收紧：904 * 0.9 = 813.6 → 813
+        Assert.Equal(813, ContextCompaction.TriggerTokens(10000, 0.5, counted: false));
+        // 默认水位取自设置里的默认百分比，未配置时行为不变（单一来源）
+        Assert.Equal(
+            ContextCompaction.TriggerTokens(10000, counted: true),
+            ContextCompaction.TriggerTokens(
+                10000, SouffleSettings.DefaultCompactionTriggerPercent / 100.0, counted: true));
+    }
+
+    [Fact]
+    public void ShouldCompress_HonorsConfiguredRatio()
+    {
+        // 窗口 10000、触发水位 50% = 5000，减预留 4096 → 904 时触发
+        Assert.False(ContextCompaction.ShouldCompress(903, 10000, 0.5, counted: true));
+        Assert.True(ContextCompaction.ShouldCompress(904, 10000, 0.5, counted: true));
+        // 窗口未知（0）时永不触发
+        Assert.False(ContextCompaction.ShouldCompress(100_000, 0, 0.5, counted: true));
     }
 
     [Fact]

@@ -2,18 +2,23 @@
 // Copyright (C) 2026 Shasnow
 
 using Microsoft.Extensions.AI;
+using SoufflePet.Core.Models;
 
 namespace SoufflePet.Core.Chat;
 
 /// <summary>
 /// 上下文压缩的纯逻辑：水位判断、按 token 预算确定拆分点、摘要包装、把摘要挂回历史、压缩指令的生成。
+/// 除引用设置里的默认水位常量（<see cref="SouffleSettings.DefaultCompactionTriggerPercent" />）外，
 /// 只依赖静态的 <see cref="TokenEstimator" />（同样无状态），便于单测；
 /// 真正的模型调用与历史替换由 <c>ChatSession</c> 负责。
 /// </summary>
 public static class ContextCompaction
 {
-    /// <summary>占用达到窗口的这个比例即触发压缩。</summary>
-    public const double TriggerRatio = 0.8;
+    /// <summary>
+    /// 默认触发水位：直接取自设置里的默认百分比（<see cref="SouffleSettings.DefaultCompactionTriggerPercent" />），
+    /// 保证默认值只有单一来源。运行时实际水位由设置项 <c>ContextCompactionTriggerPercent</c> 决定。
+    /// </summary>
+    private const double DefaultTriggerRatio = SouffleSettings.DefaultCompactionTriggerPercent / 100.0;
 
     /// <summary>为模型输出预留的 token：避免请求本身把窗口顶满、拿不到回复。</summary>
     public const int ReservedOutputTokens = 4096;
@@ -173,30 +178,46 @@ public static class ContextCompaction
         + "请把它当作已知背景继续对话，不要向用户复述这段摘要。\n"
         + "</system_reminder>";
 
-    /// <summary>触发自动压缩的 token 数：窗口的 90% 再减去为输出预留的部分。</summary>
-    public static int TriggerTokens(int windowTokens) => TriggerTokens(windowTokens, counted: true);
+    /// <summary>触发自动压缩的 token 数：窗口的默认比例减去为输出预留的部分。</summary>
+    public static int TriggerTokens(int windowTokens) =>
+        TriggerTokens(windowTokens, DefaultTriggerRatio, counted: true);
 
     /// <summary>
-    /// 触发压缩的 token 数。<paramref name="counted" /> 为 false 表示水位来自本地估算，
+    /// 触发压缩的 token 数（默认水位）。<paramref name="counted" /> 为 false 表示水位来自本地估算，
     /// 触发线再按 <see cref="EstimateTriggerRatio" /> 收紧。
     /// </summary>
-    public static int TriggerTokens(int windowTokens, bool counted)
+    public static int TriggerTokens(int windowTokens, bool counted) =>
+        TriggerTokens(windowTokens, DefaultTriggerRatio, counted);
+
+    /// <summary>
+    /// 触发压缩的 token 数：窗口乘以可配置的触发水位 <paramref name="triggerRatio" />，再减去为输出预留的部分；
+    /// <paramref name="counted" /> 为 false 时触发线再按 <see cref="EstimateTriggerRatio" /> 收紧。
+    /// </summary>
+    public static int TriggerTokens(int windowTokens, double triggerRatio, bool counted)
     {
         if (windowTokens <= 0) return 0;
 
-        var trigger = Math.Max(0, (int)Math.Ceiling(windowTokens * TriggerRatio) - ReservedOutputTokens);
+        var trigger = Math.Max(0, (int)Math.Ceiling(windowTokens * triggerRatio) - ReservedOutputTokens);
         return counted ? trigger : (int)(trigger * EstimateTriggerRatio);
     }
 
-    /// <summary>占用是否已达到触发线（窗口未知时永不触发）。</summary>
+    /// <summary>
+    /// 占用是否已达到默认触发线（窗口未知时永不触发）。
+    /// 这里用默认水位判断、不读取运行时配置；生产路径请比较 <see cref="ChatContextUsageState.TriggerTokens" />，
+    /// 需要按指定水位判断时改用带 <paramref name="triggerRatio" /> 的重载。
+    /// </summary>
     public static bool ShouldCompress(int usedTokens, int windowTokens) =>
-        ShouldCompress(usedTokens, windowTokens, counted: true);
+        ShouldCompress(usedTokens, windowTokens, DefaultTriggerRatio, counted: true);
 
-    /// <summary>占用是否已达到触发线；<paramref name="counted" /> 决定用哪条触发线。</summary>
-    public static bool ShouldCompress(int usedTokens, int windowTokens, bool counted)
+    /// <summary>占用是否已达到默认触发线；<paramref name="counted" /> 决定用哪条触发线（不读取运行时配置）。</summary>
+    public static bool ShouldCompress(int usedTokens, int windowTokens, bool counted) =>
+        ShouldCompress(usedTokens, windowTokens, DefaultTriggerRatio, counted);
+
+    /// <summary>占用是否已达到按指定水位计算的触发线；窗口未知时永不触发。</summary>
+    public static bool ShouldCompress(int usedTokens, int windowTokens, double triggerRatio, bool counted)
     {
         if (windowTokens <= 0) return false;
-        return usedTokens >= TriggerTokens(windowTokens, counted);
+        return usedTokens >= TriggerTokens(windowTokens, triggerRatio, counted);
     }
 
     /// <summary>把摘要正文包成 <c>&lt;conversation_summary&gt;</c> 块。</summary>

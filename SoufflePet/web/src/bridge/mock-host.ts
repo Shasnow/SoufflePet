@@ -356,6 +356,7 @@ type GeneralFieldSpec = Omit<ConfigFieldDto, 'value'>
 const GENERAL_FIELDS: GeneralFieldSpec[] = [
   { key: 'TimeAwarenessEnabled', label: '时间感知', description: '每轮把当前本地时间附加到用户消息末尾。', kind: 'boolean' },
   { key: 'DefaultContextWindowTokens', label: '默认上下文窗口 (token)', description: '模型未单独设置时使用；范围 65536–2000000。', kind: 'number' },
+  { key: 'ContextCompactionTriggerPercent', label: '上下文压缩触发阈值 (%)', description: '上下文占用达到窗口的该百分比时自动压缩历史；范围 10–95。', kind: 'number' },
   { key: 'MaxToolRounds', label: '最大工具调用轮数', description: '单轮对话里模型最多连续调用工具的轮数。', kind: 'number' },
   { key: 'MaxSubagentDepth', label: '子代理最大嵌套深度', description: '超过此深度将拒绝创建子代理。', kind: 'number' },
   { key: 'HistoryKeepTurns', label: '历史保留轮数', description: '压缩失败时最多保留的最近轮数。', kind: 'number' },
@@ -365,7 +366,7 @@ const GENERAL_FIELDS: GeneralFieldSpec[] = [
 const GENERAL_GROUPS: { title: string; keys: string[] }[] = [
   {
     title: '对话与 AI',
-    keys: ['TimeAwarenessEnabled', 'MaxToolRounds', 'DefaultContextWindowTokens', 'MaxSubagentDepth', 'HistoryKeepTurns', 'WebSearchApiKey'],
+    keys: ['TimeAwarenessEnabled', 'MaxToolRounds', 'DefaultContextWindowTokens', 'ContextCompactionTriggerPercent', 'MaxSubagentDepth', 'HistoryKeepTurns', 'WebSearchApiKey'],
   },
 ]
 
@@ -413,6 +414,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
     TimeAwarenessEnabled: true,
     MaxToolRounds: 10,
     DefaultContextWindowTokens: 131072,
+    ContextCompactionTriggerPercent: 80,
     MaxSubagentDepth: 2,
     HistoryKeepTurns: 30,
     WebSearchApiKey: '',

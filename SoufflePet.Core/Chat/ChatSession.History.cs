@@ -303,8 +303,8 @@ public sealed partial class ChatSession
 
         if (model is null || usage is not { Tokens: { } tokens }) return null;
 
-        // 实测优先；没有实测时用「上次实测 + 估算增量」的锚定值，触发线随之收紧
-        if (!ContextCompaction.ShouldCompress(tokens, usage.WindowTokens, usage.Counted)) return null;
+        // 触发线由 ContextUsageLocked 统一按可配置水位算好（实测 / 估算口径已包含在内），这里直接比水位
+        if (tokens < usage.TriggerTokens) return null;
         var outcome = await CompactCoreAsync(model, announceResult: true, inTurn: true, cancellationToken).ConfigureAwait(false);
         if (!outcome.Compacted)
         {
@@ -729,7 +729,7 @@ public sealed partial class ChatSession
             : new ChatContextUsageState(
                 _contextTokensFromUsage,
                 window,
-                ContextCompaction.TriggerTokens(window, display.Counted),
+                ContextCompaction.TriggerTokens(window, _settings.ContextCompactionTriggerPercent / 100.0, display.Counted),
                 display.Tokens,
                 display.Counted,
                 display.Parts);

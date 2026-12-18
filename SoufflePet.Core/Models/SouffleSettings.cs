@@ -175,7 +175,7 @@ public partial class SouffleSettings : ObservableValidator
 
     [Display(Name = "默认上下文窗口 (token)", GroupName = "对话与 AI", Order = 40)]
     [Range(MinContextWindowTokens, MaxContextWindowTokens)]
-    [Description("默认上下文窗口长度（token）：模型未单独设置时使用；接近 90% 时自动压缩历史")]
+    [Description("默认上下文窗口长度（token）：模型未单独设置时使用；达到压缩触发阈值时自动压缩历史")]
     public int DefaultContextWindowTokens { get; set; } = 128 * 1024;
 
     /// <summary>允许的最小上下文窗口：再小会让压缩几乎每轮都触发。</summary>
@@ -183,6 +183,20 @@ public partial class SouffleSettings : ObservableValidator
 
     /// <summary>允许的最大上下文窗口：防止误填超大值导致请求远超模型能力。</summary>
     public const int MaxContextWindowTokens = 2_000_000;
+
+    [Display(Name = "上下文压缩触发阈值 (%)", GroupName = "对话与 AI", Order = 45)]
+    [Range(MinCompactionTriggerPercent, MaxCompactionTriggerPercent)]
+    [Description("上下文占用达到模型窗口的这个百分比时自动压缩历史（默认 80）；越小越早压缩、更省窗口，越大保留更多原文")]
+    public int ContextCompactionTriggerPercent { get; set; } = DefaultCompactionTriggerPercent;
+
+    /// <summary>压缩触发水位的默认百分比：占模型窗口的比例（80 即 80%）。</summary>
+    public const int DefaultCompactionTriggerPercent = 80;
+
+    /// <summary>允许的最小触发水位：再小会让压缩过于频繁、历史几乎留不住。</summary>
+    public const int MinCompactionTriggerPercent = 10;
+
+    /// <summary>允许的最大触发水位：留一点余量给输出，避免请求本身把窗口顶满。</summary>
+    public const int MaxCompactionTriggerPercent = 95;
 
     [Display(Name = "子代理最大嵌套深度", GroupName = "对话与 AI", Order = 50)]
     [Range(0, 8)]
@@ -290,6 +304,9 @@ public partial class SouffleSettings : ObservableValidator
         // 上下文窗口：太小会让压缩每次请求都触发，太大则可能超出实际模型能力
         DefaultContextWindowTokens = Math.Clamp(
             DefaultContextWindowTokens, MinContextWindowTokens, MaxContextWindowTokens);
+        // 压缩触发水位：夹到合法区间，避免过小导致每轮都压缩、过大把窗口顶满
+        ContextCompactionTriggerPercent = Math.Clamp(
+            ContextCompactionTriggerPercent, MinCompactionTriggerPercent, MaxCompactionTriggerPercent);
         // 模型单独设置的窗口同样夹到合法区间；0 仍表示未设置（回落到全局默认值）
         foreach (var provider in ChatProviders)
         foreach (var model in provider.Models)

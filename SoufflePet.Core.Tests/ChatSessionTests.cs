@@ -519,6 +519,39 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ContextUsageTriggerTokensFollowConfiguredPercent()
+    {
+        // 触发水位改成 50%：水位线下移，由后端统一按配置算出并下发给界面
+        _settings.ContextCompactionTriggerPercent = 50;
+
+        async IAsyncEnumerable<LlmStreamEvent> StreamAsync()
+        {
+            await Task.Yield();
+            yield return new LlmTextDelta("回复");
+            yield return new LlmUsageEvent(1_234, 10, 0, LastInputTokens: 1_234);
+        }
+
+        var llm = new FakeLlm((_, _, _) => StreamAsync());
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+
+        var published = new List<ChatContextUsageState?>();
+        session.OpsProduced += batch =>
+        {
+            foreach (var op in batch.Ops)
+                if (op is ChatOpContextUsage usage) published.Add(usage.ContextUsage);
+        };
+
+        await session.SendAsync("第一问", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        var state = Assert.IsType<ChatContextUsageState>(Assert.Single(published));
+        Assert.Equal(
+            ContextCompaction.TriggerTokens(state.WindowTokens, 0.5, counted: true),
+            state.TriggerTokens);
+    }
+
+    [Fact]
     public async Task ReasoningInsertCarriesBeforeIdForPagedHistory()
     {
         async IAsyncEnumerable<LlmStreamEvent> StreamAsync()
