@@ -1910,6 +1910,17 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
             response(id, generalPayload())
             return
           }
+          case 'settings.data.export': {
+            response(id, {
+              cancelled: false,
+              fileName: 'SoufflePet-backup-demo.zip',
+            })
+            return
+          }
+          case 'settings.data.import': {
+            response(id, { cancelled: false, restarting: true })
+            return
+          }
           case 'settings.persona.get': {
             response(id, persona)
             return

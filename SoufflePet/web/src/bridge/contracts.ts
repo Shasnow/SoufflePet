@@ -378,6 +378,16 @@ export interface GeneralSettingsPayload {
   groups: { title: string; keys: string[] }[]
 }
 
+export interface DataExportResultDto {
+  cancelled: boolean
+  fileName?: string
+}
+
+export interface DataImportResultDto {
+  cancelled: boolean
+  restarting: boolean
+}
+
 export type PluginState = 'enabled' | 'disabled' | 'loading' | 'discovered' | 'failed'
 
 export interface PluginDto {

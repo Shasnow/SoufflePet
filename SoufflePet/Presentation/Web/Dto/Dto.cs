@@ -50,6 +50,10 @@ public sealed record UsageDto(
 
 public sealed record ChatModelDto(string Key, string Provider, string Name, string ModelId);
 
+public sealed record DataExportResultDto(bool Cancelled, string? FileName = null);
+
+public sealed record DataImportResultDto(bool Cancelled, bool Restarting = false);
+
 public sealed record WorkspaceDto(string Path, string Name);
 
 public sealed record AskOptionDto(string Text, string? Description = null);

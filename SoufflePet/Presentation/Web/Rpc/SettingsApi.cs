@@ -35,7 +35,8 @@ public sealed class SettingsApi(
     ChatSessionManager sessions,
     ILive2DModelService models,
     ILocalFileServer files,
-    IUiDispatcher ui)
+    IUiDispatcher ui,
+    DataTransferService dataTransfer)
 {
     private static readonly ILogger Logger = Log.ForContext<SettingsApi>();
 
@@ -105,6 +106,9 @@ public sealed class SettingsApi(
 
                 "settings.general.get" => GeneralGet(),
                 "settings.general.save" => GeneralSave(parameters),
+
+                "settings.data.export" => await ExportDataAsync(cancellationToken),
+                "settings.data.import" => await ImportDataAsync(cancellationToken),
 
                 _ => throw new BridgeRpcException("unknown_method", $"未知设置方法 {method}"),
             };
@@ -1098,6 +1102,71 @@ public sealed class SettingsApi(
         settings.Save();
         return GeneralGet();
     }
+
+    // ===== 备份与迁移 =====
+
+    private async Task<object> ExportDataAsync(CancellationToken cancellationToken)
+    {
+        var suggested = $"SoufflePet-backup-{DateTime.Now:yyyyMMdd-HHmmss}.zip";
+        var path = await window.PickSaveFileAsync("导出 SoufflePet 备份", suggested, [".zip"]).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (path is null) return new { cancelled = true };
+
+        path = EnsureZipExtension(path);
+        try
+        {
+            await dataTransfer.ExportAsync(path, cancellationToken).ConfigureAwait(false);
+            return new DataExportResultDto(false, Path.GetFileName(path));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            throw new BridgeRpcException("invalid_argument", ex.Message);
+        }
+        catch (OperationCanceledException)
+        {
+            throw new BridgeRpcException("timeout", "导出已取消");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Logger.Warning(ex, "export data to {Path} failed", path);
+            throw new BridgeRpcException("io_error", ex.Message);
+        }
+    }
+
+    private async Task<object> ImportDataAsync(CancellationToken cancellationToken)
+    {
+        var archive = await window.PickFileAsync("选择 SoufflePet 数据备份", [".zip"]).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (archive is null) return new { cancelled = true };
+
+        try
+        {
+            await dataTransfer.ImportAsync(archive, cancellationToken).ConfigureAwait(false);
+            return new DataImportResultDto(false, true);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new BridgeRpcException("invalid_argument", $"备份文件无效：{ex.Message}");
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new BridgeRpcException("conflict", ex.Message);
+        }
+        catch (OperationCanceledException)
+        {
+            throw new BridgeRpcException("timeout", "导入已取消");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Logger.Warning(ex, "import data from {Archive} failed", archive);
+            throw new BridgeRpcException("io_error", ex.Message);
+        }
+    }
+
+    private static string EnsureZipExtension(string path) =>
+        string.Equals(Path.GetExtension(path), ".zip", StringComparison.OrdinalIgnoreCase)
+            ? path
+            : path + ".zip";
 
     // ===== 参数与通用工具 =====
 

@@ -8,6 +8,7 @@ import { LlmSettings } from './llm/LlmSettings'
 import { MemorySettings } from './memory/MemorySettings'
 import { ModelsSettings } from './models/ModelsSettings'
 import { PersonaSettings } from './persona/PersonaSettings'
+import { DataTransferSettings } from './transfer/DataTransferSettings'
 
 const DESCRIPTIONS: Record<SettingsPanel, string> = {
   persona: '桌宠的称呼与对话人设：名称会同步到侧栏、窗口标题与输入提示。',
@@ -16,6 +17,7 @@ const DESCRIPTIONS: Record<SettingsPanel, string> = {
   models: '导入、切换或移除 Live2D 桌宠模型。',
   appearance: '强调色、预设与“跟随系统”由 OKLCH token 驱动。',
   general: '调整未在其他面板或托盘菜单提供的对话与 AI 参数；修改后即时生效。',
+  transfer: '将全部数据打包带走，或从另一台电脑导出的备份完整恢复。',
 }
 
 /** 对话模型页的模型表格需要更宽的内容区，其余面板维持原宽度。 */
@@ -26,6 +28,7 @@ const CONTENT_WIDTH: Record<SettingsPanel, string> = {
   models: 'max-w-[760px]',
   appearance: 'max-w-[760px]',
   general: 'max-w-[760px]',
+  transfer: 'max-w-[760px]',
 }
 
 function PanelBody({ panel }: { panel: SettingsPanel }) {
@@ -42,6 +45,8 @@ function PanelBody({ panel }: { panel: SettingsPanel }) {
       return <AppearanceSettings />
     case 'general':
       return <GeneralSettings />
+    case 'transfer':
+      return <DataTransferSettings />
     default:
       return null
   }

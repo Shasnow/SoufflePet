@@ -34,6 +34,9 @@ public interface IAppWindowCommands
     /// <summary>打开系统文件选择器（单个文件 + 扩展名过滤）；用户取消时返回 null。</summary>
     Task<string?> PickFileAsync(string title, IReadOnlyList<string> extensions);
 
+    /// <summary>打开系统保存文件选择器；用户取消时返回 null。</summary>
+    Task<string?> PickSaveFileAsync(string title, string suggestedName, IReadOnlyList<string> extensions);
+
     /// <summary>打开系统目录选择器；用户取消时返回 null。</summary>
     Task<string?> PickFolderAsync(string title);
 

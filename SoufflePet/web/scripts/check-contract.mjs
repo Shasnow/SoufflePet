@@ -120,6 +120,8 @@ const METHODS = [
   'settings.appearance.setSidebarCollapsed',
   'settings.general.get',
   'settings.general.save',
+  'settings.data.export',
+  'settings.data.import',
 ]
 
 /** 宿主主动推送的事件名。 */

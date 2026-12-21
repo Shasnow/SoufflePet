@@ -23,6 +23,28 @@ class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        // 数据导入交接：继任进程必须在旧实例退出后、任何设置/服务加载前替换数据目录。
+        if (ImportHandoff.TryParse(args, out var previousProcessId, out var preparedDirectory, out var normalArgs))
+        {
+            try
+            {
+                ImportHandoff.WaitAndApply(previousProcessId, preparedDirectory);
+                args = normalArgs.Contains("--open-ui", StringComparer.Ordinal)
+                    ? normalArgs
+                    : [.. normalArgs, "--open-ui"];
+            }
+            catch (TimeoutException ex)
+            {
+                ImportHandoff.ShowError($"导入备份失败：{ex.Message}\n\n原有数据未改动，请退出当前 SoufflePet 后重试。");
+                return;
+            }
+            catch (Exception ex)
+            {
+                ImportHandoff.ShowError($"导入备份失败：{ex.Message}\n\n已恢复原有数据，应用将继续使用原配置启动。");
+                args = normalArgs;
+            }
+        }
+
         // Serilog：DEBUG 级别，按天滚动写入 logs/pet-YYYYMMDD.log（保留 7 天）。
         // 完整 LLM 请求/响应不走 Serilog，而是覆盖写入 logs/llm/latest.json（见 LlmChatService）。
         // DEBUG 构建额外输出到控制台。日志模板带 SourceContext（类名）便于定位。

@@ -68,6 +68,8 @@ public class App : Application
             services.AddSingleton<PetExpressionService>();
             services.AddSingleton<IPetController>(sp => sp.GetRequiredService<PetExpressionService>());
             services.AddSingleton<IUiDispatcher, AvaloniaUiDispatcher>();
+            services.AddSingleton<IAppLifecycle>(_ => new AvaloniaAppLifecycle(desktop));
+            services.AddSingleton<DataTransferService>();
 
             // 无 Avalonia 的 Core：模型、会话记忆、LLM/工具/MCP/技能/插件/调度、Live2D 文件操作
             services.AddSouffleCore();

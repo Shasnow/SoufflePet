@@ -95,7 +95,8 @@ public sealed partial class AppWebWindow : Window, IAppWindowCommands
         IScheduledTaskService scheduler,
         ILive2DModelService models,
         IUiDispatcher ui,
-        UiMode mode)
+        UiMode mode,
+        DataTransferService dataTransfer)
     {
         _theme = theme;
         _mode = mode;
@@ -127,7 +128,7 @@ public sealed partial class AppWebWindow : Window, IAppWindowCommands
 
         var settingsApi = new SettingsApi(
             this, settings, memory, theme, catalog, mcpConfig, mcpTools, skills, plugins, scheduler, sessions,
-            models, files, ui);
+            models, files, ui, dataTransfer);
         _rpc = new ChatRpc(this, sessions, settings, theme, statistics, files, mcpTools, mcpConfig, skills, settingsApi, pluginUi);
         _bridge = new WebBridgeServer(
             _view,
@@ -373,6 +374,35 @@ public sealed partial class AppWebWindow : Window, IAppWindowCommands
         catch (Exception ex)
         {
             Logger.Warning(ex, "pick file failed title={Title}", title);
+            return null;
+        }
+    }
+
+    public async Task<string?> PickSaveFileAsync(string title, string suggestedName, IReadOnlyList<string> extensions)
+    {
+        try
+        {
+            var types = extensions.Count == 0
+                ? null
+                : new List<FilePickerFileType>
+                {
+                    new(title) { Patterns = [.. extensions.Select(extension => $"*{extension}")] },
+                };
+
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = title,
+                SuggestedFileName = suggestedName,
+                DefaultExtension = extensions.Count == 0 ? null : extensions[0].TrimStart('.'),
+                FileTypeChoices = types,
+                ShowOverwritePrompt = true,
+            });
+
+            return file?.TryGetLocalPath();
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning(ex, "pick save file failed title={Title}", title);
             return null;
         }
     }
