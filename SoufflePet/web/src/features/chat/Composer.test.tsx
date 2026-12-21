@@ -333,15 +333,53 @@ describe('Composer', () => {
       expect(await screen.findByText(/1\. 2026-12-10 10:00:00/)).toBeInTheDocument()
       expect(invoke).not.toHaveBeenCalledWith('chat.command.execute', expect.anything(), expect.anything())
 
-      // 参数阶段回车执行当前内容，而不是再确认一次候选
+      // 参数阶段回车确认高亮候选并直接执行：回滚到选中的检查点，而不是发无参命令列出全部
       fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
       await waitFor(() => {
         expect(invoke).toHaveBeenCalledWith(
           'chat.command.execute',
-          { sessionId: 's1', text: '/rollback' },
+          { sessionId: 's1', text: '/rollback cp-2' },
           0,
         )
       })
+    })
+
+    it('方向键把高亮移到其他检查点后，回车回滚到该检查点', async () => {
+      vi.mocked(invoke).mockImplementation(async (method: string) => {
+        if (method === 'chat.command.list') return { commands: SLASH_CATALOG }
+        if (method === 'chat.command.arguments') {
+          return {
+            suggestions: [
+              { value: 'cp-2', label: '1. 2026-12-10 10:00:00', detail: '2 个文件' },
+              { value: 'cp-1', label: '2. 2026-12-10 09:00:00', detail: '0 个文件' },
+            ],
+          }
+        }
+        if (method === 'chat.command.execute') return { ok: true, command: 'rollback', message: '已回滚。' }
+        return null
+      })
+
+      render(<Harness />)
+      const input = screen.getByLabelText('输入消息') as HTMLTextAreaElement
+
+      fireEvent.change(input, { target: { value: '/rollback ' } })
+      await waitFor(() =>
+        expect(document.querySelector('.slash-usage')?.textContent).toBe('/rollback [序号/检查点ID]'),
+      )
+      expect(await screen.findByText(/2\. 2026-12-10 09:00:00/)).toBeInTheDocument()
+
+      // 默认高亮在第一项（cp-2），↓ 移到第二项（cp-1）后回车应回滚到这一项
+      fireEvent.keyDown(input, { key: 'ArrowDown', code: 'ArrowDown' })
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
+
+      await waitFor(() => {
+        expect(invoke).toHaveBeenCalledWith(
+          'chat.command.execute',
+          { sessionId: 's1', text: '/rollback cp-1' },
+          0,
+        )
+      })
+      expect(useChatStore.getState().bySession.s1.draft).toBe('')
     })
 
     it('输入斜杠立即唤起命令与技能面板，并给出用法预览', async () => {

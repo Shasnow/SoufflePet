@@ -673,17 +673,30 @@ export function Composer({ chat, hero = false }: ComposerProps) {
             }
             // 命令面板可见时（showMention=false）跳过上面的 @ 分支，键盘统一交给斜杠面板处理
             if (slashView && !composing.current) {
-              // 自由文本参数的命令：参数阶段回车直接执行当前内容，Tab 仍用于补全候选
-              const textArgumentEnter = event.key === 'Enter' && slashView.command?.argumentKind === 'text'
-              if (!textArgumentEnter) {
-                const action = handleSlashKey(event, slashView, slashIndex)
-                if (action) {
-                  event.preventDefault()
-                  if (action.type === 'move') setSlashIndex(action.index)
-                  else if (action.type === 'pick') pickSlash(action.suggestion)
-                  else closeSlash()
-                  return
+              // 自由文本参数的命令（目前是 /rollback）：参数面板列着候选时，回车确认高亮的那一项
+              // 并直接执行——直接回滚到选中的检查点，而不是把无参命令发出去、只列出全部检查点。
+              // Tab 仍只补全到输入框；没有候选（参数还没到、确实为空，或正在生成）时退回按回车发送。
+              const plainEnter =
+                event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey
+              if (plainEnter && slashView.command?.argumentKind === 'text') {
+                event.preventDefault()
+                if (!chat.generating) {
+                  const suggestion = slashView.suggestions[Math.min(slashIndex, slashView.suggestions.length - 1)]
+                  if (suggestion) {
+                    void executeCommand(commandText(slashView.command ?? null, suggestion))
+                    return
+                  }
                 }
+                void send()
+                return
+              }
+              const action = handleSlashKey(event, slashView, slashIndex)
+              if (action) {
+                event.preventDefault()
+                if (action.type === 'move') setSlashIndex(action.index)
+                else if (action.type === 'pick') pickSlash(action.suggestion)
+                else closeSlash()
+                return
               }
             }
             if (event.key === 'Enter' && !event.shiftKey && !composing.current) {
