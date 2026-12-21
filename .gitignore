@@ -17,6 +17,7 @@ tools
 *.DotSettings.user
 *.Vulkan*
 Plugins/**/artifacts/
+/release/
 
 # Live2DSdk C++ 源代码参考
 docs/CubismSdkForNative*

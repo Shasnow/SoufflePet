@@ -86,75 +86,13 @@ jobs:
           dotnet test SoufflePet.Core.Tests\SoufflePet.Core.Tests.csproj -c Release --nologo
           if ($LASTEXITCODE -ne 0) { throw '单元测试未通过' }
 
-      - name: 发布主程序（自包含）
+      - name: 打包发布产物与内置插件
         shell: pwsh
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          dotnet publish SoufflePet\SoufflePet.csproj -c Release -r win-x64 --self-contained true -p:SelfContained=true -p:Version=$env:VERSION -p:DebugType=none -p:DebugSymbols=false -o publish\self-contained
-          if ($LASTEXITCODE -ne 0) { throw '自包含版本发布失败' }
-
-      - name: 发布主程序（依赖运行时）
-        shell: pwsh
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          dotnet publish SoufflePet\SoufflePet.csproj -c Release -r win-x64 --self-contained false -p:SelfContained=false -p:Version=$env:VERSION -p:DebugType=none -p:DebugSymbols=false -o publish\framework-dependent
-          if ($LASTEXITCODE -ne 0) { throw '依赖运行时版本发布失败' }
-
-      - name: 构建内置插件
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          # 内置插件随主程序分发，不在 Release 里单独出包；这里只构建出 dll 与 plugin.json
-          $projects = Get-ChildItem -Path Plugins -Directory |
-            ForEach-Object { Join-Path $_.FullName "$($_.Name).csproj" } |
-            Where-Object { Test-Path -LiteralPath $_ }
-          if (-not $projects) { throw '未找到内置插件工程' }
-          foreach ($project in $projects) {
-            Write-Host "==> 构建插件：$project"
-            dotnet build $project -c Release -p:DeployToHost=false -p:DebugType=none -p:DebugSymbols=false
-            if ($LASTEXITCODE -ne 0) { throw "插件构建失败：$project" }
-          }
-
-      - name: 组装发布包
-        shell: pwsh
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $releaseDir = 'release'
-          if (Test-Path -LiteralPath $releaseDir) { Remove-Item -LiteralPath $releaseDir -Recurse -Force }
-          New-Item -ItemType Directory -Path $releaseDir | Out-Null
-
-          $flavors = @(
-            @{ Dir = 'publish\self-contained'; Suffix = 'win-x64-self-contained' },
-            @{ Dir = 'publish\framework-dependent'; Suffix = 'win-x64-framework-dependent' }
-          )
-
-          foreach ($flavor in $flavors) {
-            $dir = $flavor.Dir
-            Copy-Item -Path LICENSE, README.md -Destination $dir
-
-            # NuGet 原生库附带的 pdb 对运行无用且体积很大（SkiaSharp / HarfBuzz 合计约 100MB）
-            Get-ChildItem -Path $dir -Filter *.pdb -File -Recurse | Remove-Item -Force
-
-            # 内置插件放到应用目录的 plugins/<id>/，随主程序一起分发
-            foreach ($projectDir in Get-ChildItem -Path Plugins -Directory) {
-              $pluginOutputDir = Join-Path $projectDir.FullName 'bin\Release\net10.0'
-              $manifestPath = Join-Path $pluginOutputDir 'plugin.json'
-              if (-not (Test-Path -LiteralPath $manifestPath)) { continue }
-              $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-              $targetDir = Join-Path $dir "plugins\$($manifest.id)"
-              New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
-              Copy-Item -LiteralPath (Join-Path $pluginOutputDir $manifest.assembly) -Destination $targetDir
-              Copy-Item -LiteralPath $manifestPath -Destination $targetDir
-            }
-
-            $zipPath = Join-Path $releaseDir "SoufflePet-$env:VERSION-$($flavor.Suffix).zip"
-            Compress-Archive -Path (Join-Path $dir '*') -DestinationPath $zipPath -Force
-            Write-Host "已生成 $zipPath"
-          }
+          pwsh -NoProfile -File scripts/package.ps1 -Version $env:VERSION -OutputDirectory release
+          if ($LASTEXITCODE -ne 0) { throw '发布包打包失败' }
 
       - name: 创建 GitHub Release
         shell: pwsh
