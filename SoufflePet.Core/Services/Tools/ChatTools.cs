@@ -114,8 +114,7 @@ public sealed partial class ChatTools
     private readonly SouffleSettings _settings;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IPetController _expressions;
-    private readonly ChatMemory _memory;
-    private readonly IMcpToolService _mcp;
+    private readonly MemoryProfile _profile;
     private readonly ISkillService _skills;
     private readonly IPluginService _plugins;
     private readonly UserQuestionService _questions;
@@ -129,8 +128,7 @@ public sealed partial class ChatTools
         SouffleSettings settings,
         IHttpClientFactory httpClientFactory,
         IPetController expressions,
-        ChatMemory memory,
-        IMcpToolService mcp,
+        MemoryProfile memory,
         ISkillService skills,
         IPluginService plugins,
         UserQuestionService questions,
@@ -143,8 +141,7 @@ public sealed partial class ChatTools
         _settings = settings;
         _httpClientFactory = httpClientFactory;
         _expressions = expressions;
-        _memory = memory;
-        _mcp = mcp;
+        _profile = memory;
         _skills = skills;
         _plugins = plugins;
         _questions = questions;
@@ -153,120 +150,120 @@ public sealed partial class ChatTools
         _scheduledTasks = scheduledTasks;
         _statistics = statistics;
         _subagents = subagents;
-        Tools =
+        LocalTools =
         [
             AIFunctionFactory.Create(
                 WebSearch,
-                "web_search",
+                ToolNames.WebSearch,
                 "Search the web for current information"),
             AIFunctionFactory.Create(
                 GetExpressions,
-                "get_expressions",
+                ToolNames.GetExpressions,
                 "List the available expressions of the current Live2D model and the one being shown"),
             AIFunctionFactory.Create(
                 SetExpression,
-                "set_expression",
+                ToolNames.SetExpression,
                 "Switch the pet's Live2D expression; an empty string restores the default"),
             AIFunctionFactory.Create(
                 ReadFile,
-                "read_file",
+                ToolNames.ReadFile,
                 "Read file contents; supports text, images and audio"),
             AIFunctionFactory.Create(
                 RunPwshCommand,
-                "pwsh",
+                ToolNames.Pwsh,
                 "Run a PowerShell command and return its exit code and output"),
             AIFunctionFactory.Create(
                 SpawnSubagent,
-                "subagent",
+                ToolNames.Subagent,
                 "Create a subagent to run an independent subtask: it runs in the background in its own sub-session and returns immediately without blocking the current reply"),
             AIFunctionFactory.Create(
                 WaitForAgent,
-                "wait_agent",
+                ToolNames.WaitAgent,
                 "Wait for the subagent's current turn to finish and return its conclusion; leave agent empty to wait for all direct subagents"),
             AIFunctionFactory.Create(
                 SendMessageToAgent,
-                "send_message",
+                ToolNames.SendMessage,
                 "Send another message to a subagent: starts a new turn when it is idle, queues when it is running"),
             AIFunctionFactory.Create(
                 AskUser,
-                "ask_user",
+                ToolNames.AskUser,
                 "Ask the user questions to fill in missing information: give 2-5 preset options per question; "
                 + "the UI adds an \"Other\" option; returns the answers once the user replies to all of them"),
             AIFunctionFactory.Create(
                 Remember,
-                "remember",
+                ToolNames.Remember,
                 "Write to long-term memory; the same key overwrites the old value"),
             AIFunctionFactory.Create(
                 Forget,
-                "forget",
+                ToolNames.Forget,
                 "Delete one entry from long-term memory"),
             AIFunctionFactory.Create(
                 ReadSkill,
-                "read_skill",
+                ToolNames.ReadSkill,
                 "Read the full instructions of a skill"),
             AIFunctionFactory.Create(
                 ListPlugins,
-                "list_plugins",
+                ToolNames.ListPlugins,
                 "List discovered plugins with their id, version, enabled state and provided tools"),
             AIFunctionFactory.Create(
                 SetPluginEnabled,
-                "set_plugin_enabled",
+                ToolNames.SetPluginEnabled,
                 "Enable or disable a plugin: once enabled, its tools are available from the next turn"),
             AIFunctionFactory.Create(
                 ReloadPlugins,
-                "reload_plugins",
+                ToolNames.ReloadPlugins,
                 "Rescan the plugin directory to discover added or removed plugins; already loaded plugins keep running"),
             AIFunctionFactory.Create(
                 ListPlatformConversations,
-                "list_platform_conversations",
+                ToolNames.ListPlatformConversations,
                 "List all conversations (group / private) currently known on the message platforms with their conversation ids"),
             AIFunctionFactory.Create(
                 ListSessions,
-                "list_sessions",
+                ToolNames.ListSessions,
                 "List local conversations (excluding subagent and scheduled-task conversations); can list only those updated on a given day"),
             AIFunctionFactory.Create(
                 GetSessionHistory,
-                "get_session_history",
+                ToolNames.GetSessionHistory,
                 "Read the recent turns of a conversation, or the turns in a given time range (start inclusive, end exclusive)"),
             AIFunctionFactory.Create(
                 GetPlatformMessages,
-                "get_platform_messages",
+                ToolNames.GetPlatformMessages,
                 "Read recent messages from a conversation on a message platform"),
             AIFunctionFactory.Create(
                 SendPlatformMessage,
-                "send_platform_message",
+                ToolNames.SendPlatformMessage,
                 "Send a message to a conversation on a message platform"),
             AIFunctionFactory.Create(
                 SendPlatformAttachment,
-                "send_platform_attachment",
+                ToolNames.SendPlatformAttachment,
                 "Send a file to a conversation on a message platform"),
             AIFunctionFactory.Create(
                 ShowFile,
-                "show_file",
+                ToolNames.ShowFile,
                 "Show a file in the chat UI"),
             AIFunctionFactory.Create(
                 WriteFile,
-                "write_file",
+                ToolNames.WriteFile,
                 "Write a text file: create it or overwrite it entirely; relative paths resolve against the current session workspace"),
             AIFunctionFactory.Create(
                 EditFile,
-                "edit_file",
+                ToolNames.EditFile,
                 "Edit a text file by replacing a piece of old text with new text; returns a summary of the change"),
             AIFunctionFactory.Create(
                 Grep,
-                "grep",
+                ToolNames.Grep,
                 "Search file contents with a .NET regex and return matching lines with line numbers grouped by file; case-sensitive, prefix (?i) to ignore case, "
                 + "skips .git, node_modules and hidden files by default; "
                 + "at most 250 matches; when there are more, the path of the full match list is returned"),
             AIFunctionFactory.Create(
                 Glob,
-                "glob",
+                ToolNames.Glob,
                 "Find files (not directories) by glob pattern, including hidden files and skipping .git / node_modules by default"
                 + " (includeIgnored=true searches those too); "
                 + "returns up to 100 paths sorted by modification time, newest first; when there are more, the first 100 are kept and the path of the full list is returned"),
             AIFunctionFactory.Create(
                 ListScheduledTasks,
-                "list_scheduled_tasks",
+                ToolNames.ListScheduledTasks,
                 "List all scheduled tasks"),
             AIFunctionFactory.Create(
                 ScheduledTask,
@@ -275,41 +272,18 @@ public sealed partial class ChatTools
                 + "create creates, update modifies, delete removes"),
             AIFunctionFactory.Create(
                 GetStatistics,
-                "get_statistics",
+                ToolNames.GetStatistics,
                 "Query statistics")
         ];
-        LocalToolNames = [.. Tools.Select(t => t.Name)];
+        LocalToolNames = [.. LocalTools.Select(t => t.Name)];
     }
 
-    /// <summary>可传给 ChatOptions.Tools 的工具列表。</summary>
-    private IReadOnlyList<AITool> Tools { get; }
+    /// <summary>内置工具列表（可传给 ChatOptions.Tools；聚合插件/MCP 由 ToolsetBuilder 负责）。</summary>
+    internal IReadOnlyList<AITool> LocalTools { get; }
 
     /// <summary>本地工具名：插件工具与之重名时由插件服务自动加前缀。</summary>
-    private IReadOnlyCollection<string> LocalToolNames { get; }
+    internal IReadOnlyCollection<string> LocalToolNames { get; }
 
     /// <summary>内置工具名（仅供测试核对气泡标题规则，名字是手写字符串，没有编译期保护）。</summary>
     internal IReadOnlyCollection<string> BuiltInToolNames => LocalToolNames;
-
-    /// <summary>
-    /// 本次请求可用的全部工具：本地工具 + 已启用插件的工具 + 已连接 MCP 服务器的工具（首次调用时连接）。
-    /// 插件或 MCP 失败不影响其余工具。
-    /// </summary>
-    public async Task<IReadOnlyList<AITool>> GetToolsAsync(CancellationToken cancellationToken)
-    {
-        var pluginTools = await _plugins.GetToolsAsync(LocalToolNames, cancellationToken).ConfigureAwait(false);
-        var mcpTools = await _mcp.GetToolsAsync(cancellationToken).ConfigureAwait(false);
-
-        var tools = new List<AITool>(Tools.Count + pluginTools.Count + mcpTools.Count);
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var tool in Tools.Concat(pluginTools).Concat(mcpTools))
-        {
-            if (seen.Add(tool.Name)) tools.Add(tool);
-        }
-
-        // tools 数组同样属于请求前缀的一部分：按名称固定排序，避免插件 / MCP 服务器的
-        // 枚举顺序变化导致每轮 tools 段不同、服务端前缀缓存整段失效。
-        tools.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.Name, b.Name));
-        return ToolInterceptorPipeline.Wrap(tools, _plugins.GetToolInterceptors());
-    }
-
 }

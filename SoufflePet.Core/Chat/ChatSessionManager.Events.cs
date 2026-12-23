@@ -8,30 +8,49 @@ public sealed partial class ChatSessionManager
 {
     /// <summary>
     /// 内部打开：创建会话实例并订阅它的增量/摘要事件；调用方负责持久化。
-    /// 整个创建过程在管理器锁内完成，避免并发 session.open 为同一个 id 建出两个实例。
+    /// 构造会话会同步读历史文件，放到管理器锁外执行；并发打开同一 id 时由锁内复查丢弃后建出的实例。
     /// </summary>
     private ChatSession? OpenCore(string sessionId)
     {
+        SessionRecord? record;
         lock (_gate)
         {
             if (_open.TryGetValue(sessionId, out var existing)) return existing;
-
-            var record = _records.FirstOrDefault(item => item.Id == sessionId);
+            record = _records.FirstOrDefault(item => item.Id == sessionId);
             if (record is null) return null;
+        }
 
-            try
+        ChatSession created;
+        try
+        {
+            created = _factory.Create(record, _store);
+        }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "open session failed id={Id}", sessionId);
+            return null;
+        }
+
+        lock (_gate)
+        {
+            if (_open.TryGetValue(sessionId, out var existing))
             {
-                var session = _factory.Create(record, _store);
-                session.OpsProduced += OnSessionOps;
-                session.SummaryChanged += summary => OnSessionSummary(sessionId, summary);
-                _open[sessionId] = session;
-                return session;
+                // 并发打开了同一个会话：后建出的实例没有副作用，直接释放
+                created.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                return existing;
             }
-            catch (Exception ex)
+
+            if (_disposed || _records.All(item => item.Id != sessionId))
             {
-                Logger.Error(ex, "open session failed id={Id}", sessionId);
+                created.DisposeAsync().AsTask().GetAwaiter().GetResult();
                 return null;
             }
+
+            created.OpsProduced += OnSessionOps;
+            created.SummaryChanged += summary => OnSessionSummary(sessionId, summary);
+            created.Attach();
+            _open[sessionId] = created;
+            return created;
         }
     }
 
@@ -64,7 +83,7 @@ public sealed partial class ChatSessionManager
 
         if (promoted)
         {
-            // 目录由 ChatMemory 在写入对话时按需创建；这里只把记录写进索引，
+            // 目录由 TranscriptStore 在写入对话时按需创建；这里只把记录写进索引，
             // 避免与正在进行的 AddTurn 抢同一个 conversation.jsonl。
             PersistActive();
             Logger.Information("draft session persisted id={Id} title={Title}", sessionId, summary.Title);

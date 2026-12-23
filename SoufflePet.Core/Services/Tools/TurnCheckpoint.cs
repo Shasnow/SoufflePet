@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using Serilog;
+using SoufflePet.Core.Conversation;
 
 namespace SoufflePet.Core.Services.Tools;
 
@@ -18,7 +19,7 @@ internal sealed class TurnCheckpoint
     private readonly HashSet<string> _recorded = new(StringComparer.OrdinalIgnoreCase);
     private readonly string _sessionDirectory;
     private readonly DateTimeOffset _turnTime;
-    private readonly int _windowTurns;
+    private readonly ContextPolicy? _contextPolicy;
     private readonly int? _contextInputTokens;
     private string? _directory;
     private CheckpointManifest? _manifest;
@@ -27,12 +28,12 @@ internal sealed class TurnCheckpoint
     public TurnCheckpoint(
         string sessionDirectory,
         DateTimeOffset turnTime,
-        int windowTurns = 0,
+        ContextPolicy? contextPolicy = null,
         int? contextInputTokens = null)
     {
         _sessionDirectory = sessionDirectory;
         _turnTime = turnTime;
-        _windowTurns = windowTurns;
+        _contextPolicy = contextPolicy;
         _contextInputTokens = contextInputTokens;
 
         try
@@ -91,7 +92,7 @@ internal sealed class TurnCheckpoint
 
         _directory = directory;
         _manifest = new CheckpointManifest(
-            id, [], _turnTime, _windowTurns, _contextInputTokens);
+            id, [], _turnTime, _contextPolicy, _contextInputTokens);
         PruneLocked(root, id);
         SaveManifestLocked();
     }

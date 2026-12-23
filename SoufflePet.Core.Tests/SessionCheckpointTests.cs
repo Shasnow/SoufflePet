@@ -253,13 +253,15 @@ public sealed class SessionCheckpointTests : IDisposable
     }
 
     [Fact]
-    public void TurnCheckpointRecordsContextWindowAtStart()
+    public void TurnCheckpointRecordsContextPolicyAtStart()
     {
-        var turn = new TurnCheckpoint(_session, Start.AddSeconds(1), windowTurns: 7, contextInputTokens: 1234);
+        var turn = new TurnCheckpoint(_session, Start.AddSeconds(1),
+            contextPolicy: new ContextPolicy(StartTurn: 3, SummaryCoversThroughTurn: 7), contextInputTokens: 1234);
 
         Assert.NotNull(turn.Id);
         var stored = Assert.Single(SessionCheckpoints.Load(_session));
-        Assert.Equal(7, stored.Manifest.WindowTurns);
+        Assert.Equal(3, stored.Manifest.ContextPolicy!.StartTurn);
+        Assert.Equal(7, stored.Manifest.ContextPolicy.SummaryCoversThroughTurn);
         Assert.Equal(1234, stored.Manifest.ContextInputTokens);
     }
 

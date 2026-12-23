@@ -14,6 +14,7 @@ using Serilog;
 using SoufflePet.Core.Chat;
 using static SoufflePet.Presentation.Web.Rpc.JsonRpcArgs;
 
+using SoufflePet.Core.Conversation;
 namespace SoufflePet.Presentation.Web.Rpc;
 
 /// <summary>AppWebWindow 暴露给桥的窗口命令（拖拽/缩放/三键/状态/文件与目录选择/剪贴板）。</summary>

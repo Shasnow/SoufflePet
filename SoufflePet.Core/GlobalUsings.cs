@@ -4,7 +4,9 @@
 // Core 内部统一引用：确保分层前缀 SoufflePet.Core.* 在项目内可见。
 // 外部项目（宿主、测试）需显式 using 对应子命名空间。
 global using SoufflePet.Core.Abstractions;
+global using SoufflePet.Core.Agent;
 global using SoufflePet.Core.Chat;
+global using SoufflePet.Core.Conversation;
 global using SoufflePet.Core.Infrastructure;
 global using SoufflePet.Core.Models;
 global using SoufflePet.Core.Services;

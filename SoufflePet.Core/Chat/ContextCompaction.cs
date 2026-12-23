@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Shasnow
 
 using Microsoft.Extensions.AI;
-using SoufflePet.Core.Models;
 
 namespace SoufflePet.Core.Chat;
 
@@ -148,8 +147,7 @@ public static class ContextCompaction
         var closeTag = $"</{SummaryTag}>";
         // 说明与开标记之间只允许空白，否则说明不是这一块摘要的引导，不做剥离
         var open = text.IndexOf(openTag, SummaryReminder.Length, StringComparison.Ordinal);
-        if (open < 0) return message;
-        if (!text.AsSpan(SummaryReminder.Length, open - SummaryReminder.Length).Trim().IsEmpty) return message;
+        if (open < 0 || !text.AsSpan(SummaryReminder.Length, open - SummaryReminder.Length).Trim().IsEmpty) return message;
 
         var close = text.IndexOf(closeTag, open + openTag.Length, StringComparison.Ordinal);
         if (close < 0) return message;
@@ -204,7 +202,7 @@ public static class ContextCompaction
     /// <summary>
     /// 占用是否已达到默认触发线（窗口未知时永不触发）。
     /// 这里用默认水位判断、不读取运行时配置；生产路径请比较 <see cref="ChatContextUsageState.TriggerTokens" />，
-    /// 需要按指定水位判断时改用带 <paramref name="triggerRatio" /> 的重载。
+    /// 需要按指定水位判断时改用带 "triggerRatio" 的重载。
     /// </summary>
     public static bool ShouldCompress(int usedTokens, int windowTokens) =>
         ShouldCompress(usedTokens, windowTokens, DefaultTriggerRatio, counted: true);

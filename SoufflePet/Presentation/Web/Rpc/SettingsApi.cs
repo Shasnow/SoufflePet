@@ -24,7 +24,7 @@ namespace SoufflePet.Presentation.Web.Rpc;
 public sealed class SettingsApi(
     IAppWindowCommands window,
     SouffleSettings settings,
-    ChatMemory memory,
+    MemoryProfile memory,
     ThemeService theme,
     ILlmModelCatalog catalog,
     IMcpConfigStore mcpConfig,

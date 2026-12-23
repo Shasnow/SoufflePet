@@ -133,6 +133,15 @@ const SLASH_COMMANDS: SlashCommandDto[] = [
     aliases: ['cancel'],
   },
   {
+    name: 'clear',
+    usage: '/clear',
+    summary: '清空当前会话的上下文',
+    description:
+      '清空当前会话的模型上下文与压缩摘要，让后续对话从空白开始；聊天记录、会话、工作区与文件都保留。',
+    argumentKind: 'none',
+    aliases: [],
+  },
+  {
     name: 'rollback',
     usage: '/rollback [序号/检查点ID]',
     summary: '回滚对话与文件到某一轮之前',
@@ -232,6 +241,19 @@ function executeMockCommand(
         '',
         '**下一步**：继续打磨压缩后的界面提示。',
       ].join('\n'),
+      ops: [{ op: 'context', contextUsage }],
+    }
+  }
+
+  if (command.name === 'clear') {
+    // 与宿主一致：消息、会话、文件都保留，只把模型上下文与摘要清空（这里体现为水位复位）
+    const contextUsage = chat.contextUsage
+      ? { ...chat.contextUsage, inputTokens: null, tokens: 0, counted: false, parts: [] }
+      : null
+    chat.contextUsage = contextUsage
+    return {
+      ok: true,
+      message: '已清空当前会话上下文：模型不再记得此前对话，聊天记录与文件保持不变。',
       ops: [{ op: 'context', contextUsage }],
     }
   }

@@ -81,7 +81,7 @@ public sealed partial class AppWebWindow : Window, IAppWindowCommands
 
     public AppWebWindow(
         SouffleSettings settings,
-        ChatMemory memory,
+        MemoryProfile memory,
         ILocalFileServer files,
         ThemeService theme,
         IStatisticsService statistics,

@@ -24,7 +24,7 @@ public interface IChatSession
     /// 会话据此记下这一版请求的分项估算，界面在响应回来之前就能显示「≈ 估算」，
     /// 响应回来后用实测值校准同一组分项。默认空实现，测试替身不必关心。
     /// </summary>
-    void OnPromptComposed(IReadOnlyList<Services.Llm.PromptPart> parts, int estimate)
+    void OnPromptComposed(IReadOnlyList<PromptPart> parts, int estimate)
     {
     }
 

@@ -2,15 +2,24 @@
 // Copyright (C) 2026 Shasnow
 
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.AI;
 using ChatMessage = Microsoft.Extensions.AI.ChatMessage;
 
-namespace SoufflePet.Core.Services.Llm;
+namespace SoufflePet.Core.Agent;
 
-/// <summary>请求响应追踪：日志摘要与 JSON 往返存档。</summary>
-public sealed partial class LlmChatService
+/// <summary>请求响应追踪：日志摘要与 JSON 往返存档（按会话目录隔离，没会话时退回 logs/latest_request.json）。</summary>
+public sealed partial class AgentTurn
 {
-    /// <summary>请求摘要：完整内容见最新一次对话的 JSON 存档（logs/llm/latest.json）。</summary>
+    /// <summary>LLM 请求/响应存档的序列化选项：缩进、中文原样、省略空字段，方便直接阅读。</summary>
+    private static readonly JsonSerializerOptions TraceJsonOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    };
+
+    /// <summary>请求摘要：完整内容见本次对话的 JSON 存档。</summary>
     private static void LogRequest(
         string endpoint,
         ChatModelConfig model,
@@ -19,9 +28,25 @@ public sealed partial class LlmChatService
         Logger.Debug("LLM request {Endpoint} model={Model} messages={Messages} tools={Tools}",
             endpoint, model.ModelId, messages.Count, tools.Count);
 
-    /// <summary>存档路径固定为 logs/llm/latest.json：每次对话覆盖写入，目录不会无限增长。</summary>
-    private static string BuildTracePath()
+    /// <summary>
+    /// 存档路径：有会话时写进会话目录的 <c>llm-trace.json</c>（多会话并发互不覆盖，随会话删除清理）；
+    /// 没有会话时退回进程级 <c>logs/latest_request.json</c>（每次覆盖）。
+    /// </summary>
+    private static string BuildTracePath(IChatSession? session)
     {
+        if (session?.PromptSnapshotDirectory is { Length: > 0 } sessionDirectory)
+        {
+            try
+            {
+                Directory.CreateDirectory(sessionDirectory);
+                return Path.Combine(sessionDirectory, "llm-trace.json");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Logger.Warning(ex, "prepare session trace directory failed path={Path}", sessionDirectory);
+            }
+        }
+
         var directory = Path.Combine(AppContext.BaseDirectory, "logs");
         Directory.CreateDirectory(directory);
         return Path.Combine(directory, "latest_request.json");
@@ -84,14 +109,14 @@ public sealed partial class LlmChatService
             Name = call.Name,
             Arguments = call.Arguments is null
                 ? null
-                : JsonSerializer.SerializeToElement(call.Arguments, ToolJsonOptions)
+                : JsonSerializer.SerializeToElement(call.Arguments, ToolRunner.ToolJsonOptions)
         },
         FunctionResultContent result => new LlmTraceContent
         {
             Type = "toolResult",
             Result = result.Result is null
                 ? null
-                : JsonSerializer.SerializeToElement(result.Result, ToolJsonOptions)
+                : JsonSerializer.SerializeToElement(result.Result, ToolRunner.ToolJsonOptions)
         },
         DataContent data => new LlmTraceContent
         {
@@ -166,5 +191,4 @@ public sealed partial class LlmChatService
         public string? Uri { get; init; }
         public string? Error { get; init; }
     }
-
 }

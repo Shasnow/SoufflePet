@@ -51,44 +51,44 @@ public static class ToolDisplay
 
         return name switch
         {
-            "web_search" => Compose("搜索", ReadString(root, "query")),
+            ToolNames.WebSearch => Compose("搜索", ReadString(root, "query")),
             "web_fetch" => Compose("抓取网页", ReadString(root, "url")),
-            "get_expressions" => "查看表情",
-            "set_expression" => ReadString(root, "name") is { Length: > 0 } expression
+            ToolNames.GetExpressions => "查看表情",
+            ToolNames.SetExpression => ReadString(root, "name") is { Length: > 0 } expression
                 ? Compose("切换表情", expression)
                 : "恢复默认表情",
-            "read_file" => Compose("读取", FileName(ReadString(root, "path"))),
-            "pwsh" => Compose("运行命令", ReadString(root, "command")),
+            ToolNames.ReadFile => Compose("读取", FileName(ReadString(root, "path"))),
+            ToolNames.Pwsh => Compose("运行命令", ReadString(root, "command")),
             "list_windows" => "列出窗口",
-            "ask_user" => Compose("提问", FirstQuestion(root)),
+            ToolNames.AskUser => Compose("提问", FirstQuestion(root)),
             "take_screenshot" => Compose("截图", Clip(ReadString(root, "window")) ?? "当前显示器"),
-            "remember" => Compose("记住", ReadString(root, "key")),
-            "forget" => Compose("忘记", ReadString(root, "key")),
-            "read_skill" => Compose("读取技能", ReadString(root, "name")),
-            "list_plugins" => "列出插件",
-            "set_plugin_enabled" => Compose(
+            ToolNames.Remember => Compose("记住", ReadString(root, "key")),
+            ToolNames.Forget => Compose("忘记", ReadString(root, "key")),
+            ToolNames.ReadSkill => Compose("读取技能", ReadString(root, "name")),
+            ToolNames.ListPlugins => "列出插件",
+            ToolNames.SetPluginEnabled => Compose(
                 ReadString(root, "enabled") == "false" ? "停用插件" : "启用插件",
                 ReadString(root, "pluginId")),
-            "reload_plugins" => "重新扫描插件",
-            "list_platform_conversations" => "列出平台会话",
-            "get_platform_messages" => Compose("读取消息", ReadString(root, "conversation")),
-            "get_session_history" => Compose("读取会话", ReadString(root, "sessionId")),
-            "list_sessions" => "列出会话",
-            "send_platform_message" => Compose("发送消息", ReadString(root, "conversation")),
-            "send_platform_attachment" => Compose("发送文件",
+            ToolNames.ReloadPlugins => "重新扫描插件",
+            ToolNames.ListPlatformConversations => "列出平台会话",
+            ToolNames.GetPlatformMessages => Compose("读取消息", ReadString(root, "conversation")),
+            ToolNames.GetSessionHistory => Compose("读取会话", ReadString(root, "sessionId")),
+            ToolNames.ListSessions => "列出会话",
+            ToolNames.SendPlatformMessage => Compose("发送消息", ReadString(root, "conversation")),
+            ToolNames.SendPlatformAttachment => Compose("发送文件",
                 Clip(ReadString(root, "displayName")) ?? FileName(ReadString(root, "path"))),
-            "show_file" => Compose("展示文件",
+            ToolNames.ShowFile => Compose("展示文件",
                 Clip(ReadString(root, "displayName")) ?? FileName(ReadString(root, "path"))),
-            "write_file" => Compose("写入", FileName(ReadString(root, "path"))),
-            "edit_file" => Compose("编辑", FileName(ReadString(root, "path"))),
-            "grep" => Compose("搜索内容", ReadString(root, "pattern")),
-            "glob" => Compose("查找文件", ReadString(root, "pattern")),
-            "subagent" => Compose("子代理", ReadString(root, "description")),
-            "wait_agent" => Compose("等待子代理", ReadString(root, "agent")),
-            "send_message" => Compose("给子代理发消息", ReadString(root, "agent")),
-            "list_scheduled_tasks" => "列出定时任务",
+            ToolNames.WriteFile => Compose("写入", FileName(ReadString(root, "path"))),
+            ToolNames.EditFile => Compose("编辑", FileName(ReadString(root, "path"))),
+            ToolNames.Grep => Compose("搜索内容", ReadString(root, "pattern")),
+            ToolNames.Glob => Compose("查找文件", ReadString(root, "pattern")),
+            ToolNames.Subagent => Compose("子代理", ReadString(root, "description")),
+            ToolNames.WaitAgent => Compose("等待子代理", ReadString(root, "agent")),
+            ToolNames.SendMessage => Compose("给子代理发消息", ReadString(root, "agent")),
+            ToolNames.ListScheduledTasks => "列出定时任务",
             "scheduled_task" => ScheduledTaskTitle(root),
-            "get_statistics" => Compose("查询统计", ReadString(root, "item")),
+            ToolNames.GetStatistics => Compose("查询统计", ReadString(root, "item")),
             _ => null,
         };
     }
@@ -137,7 +137,7 @@ public static class ToolDisplay
     /// 因此即使参数为空或 action 未识别，也返回「定时任务」占位标题，
     /// 保证「每个内置工具都能生成标题」的约定成立。
     /// </summary>
-    private static string? ScheduledTaskTitle(JsonElement? root)
+    private static string ScheduledTaskTitle(JsonElement? root)
     {
         var action = ReadString(root, "action")?.Trim().ToLowerInvariant();
         return action switch

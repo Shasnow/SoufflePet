@@ -10,24 +10,23 @@ namespace SoufflePet.Core.Services.Files;
 /// <param name="FilePath">本地绝对路径。</param>
 /// <param name="FileName">展示文件名。</param>
 /// <param name="IsImage">true 表示按图片预览，false 表示文件卡片。</param>
-public sealed record ChatFileDisplay(string FilePath, string FileName, bool IsImage);
-
-/// <summary>工具编辑文件后交给界面展示的差异；CallId 用于把差异贴回对应的工具气泡。</summary>
-public sealed record ChatFileEdit(string CallId, IReadOnlyList<ChatFileDiffState> Diffs);
+/// <param name="SessionId">触发展示的会话 id；为空时由接收方按当前异步上下文判断。</param>
+public sealed record ChatFileDisplay(
+    string FilePath,
+    string FileName,
+    bool IsImage,
+    string? SessionId = null);
 
 /// <summary>
-/// 工具的「向对话窗口展示文件」通道：展示文件与编辑差异都从这里进入界面。
+/// 工具的「向对话窗口展示文件」通道：展示文件从这里进入界面。
 /// 与 <see cref="UserQuestionService" /> 类似，界面不可用时只记日志，不影响工具返回。
 /// </summary>
 public sealed class ChatFileService
 {
     private static readonly ILogger Logger = Log.ForContext<ChatFileService>();
 
-    /// <summary>需要展示文件时触发；界面订阅后插入气泡。</summary>
+    /// <summary>需要展示文件时触发；界面按事件携带的会话 id 过滤后插入气泡。</summary>
     public event Action<ChatFileDisplay>? FileShown;
-
-    /// <summary>工具完成文件编辑时触发；界面据此把 diff 贴到当前工具气泡。</summary>
-    public event Action<ChatFileEdit>? FileEdited;
 
     public void Show(ChatFileDisplay display)
     {
@@ -58,7 +57,7 @@ public sealed class ChatFileService
         string? result,
         string? workspacePath = null)
     {
-        if (!string.Equals(toolName, "show_file", StringComparison.OrdinalIgnoreCase)) return null;
+        if (!string.Equals(toolName, ToolNames.ShowFile, StringComparison.OrdinalIgnoreCase)) return null;
         if (result is null || !result.StartsWith(ShownResultPrefix, StringComparison.Ordinal)) return null;
 
         try
@@ -90,15 +89,4 @@ public sealed class ChatFileService
         }
     }
 
-    public void RecordEdit(ChatFileEdit edit)
-    {
-        if (edit.Diffs.Count == 0) return;
-        if (FileEdited is { } handler)
-        {
-            handler(edit);
-            return;
-        }
-
-        Logger.Debug("file edit ignored: no UI subscriber path={Path}", edit.Diffs[0].Path);
-    }
 }

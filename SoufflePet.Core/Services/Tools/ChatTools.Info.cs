@@ -135,11 +135,11 @@ public sealed partial class ChatTools
         [Description("Memory key, a short word, e.g. 'nickname'")]
         string key,
         [Description("Memory content, one sentence")] string value)
-        => _memory.Remember(key, value);
+        => _profile.Remember(key, value);
 
     private string Forget(
         [Description("Memory key to delete")] string key)
-        => _memory.Forget(key);
+        => _profile.Forget(key);
 
     private string ReadSkill(
         [Description("Skill name")] string name)

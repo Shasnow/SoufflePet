@@ -9,11 +9,9 @@ public sealed partial class ChatSessionManager
     public Task RenameAsync(string sessionId, string title, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        title = (title ?? string.Empty).Trim();
-        if (title.Length == 0) throw new ChatSessionException("invalid_argument", "标题不能为空");
+        if (string.IsNullOrWhiteSpace(title)) throw new ChatSessionException("invalid_argument", "标题不能为空");
         if (title.Length > 80) title = title[..80];
 
-        SessionRecord updated;
         ChatSession? session;
         lock (_gate)
         {
@@ -28,7 +26,7 @@ public sealed partial class ChatSessionManager
             if (DedicatedSessionTitles.IsReserved(title))
                 throw new ChatSessionException("invalid_argument", $"「{title}」是后台专用会话名称，请换一个标题");
 
-            updated = _records[index] = _records[index] with { Title = title, UpdatedAt = DateTimeOffset.Now };
+            _records[index] = _records[index] with { Title = title, UpdatedAt = DateTimeOffset.Now };
             _open.TryGetValue(sessionId, out session);
         }
 
@@ -70,7 +68,7 @@ public sealed partial class ChatSessionManager
 
             foreach (var id in removedIds)
             {
-                if (_open.Remove(id, out var open) && open is not null) openSessions.Add(open);
+                if (_open.Remove(id, out var open)) openSessions.Add(open);
             }
         }
 
@@ -117,8 +115,7 @@ public sealed partial class ChatSessionManager
         if (nextActive is null)
         {
             // 删掉最后一个会话：内存里补一个草稿，保证页面有可打开的会话
-            var replacement = await CreateAsync(null, cancellationToken).ConfigureAwait(false);
-            nextActive = replacement.Id;
+            await CreateAsync(null, cancellationToken).ConfigureAwait(false);
         }
 
         PersistActive();
@@ -205,11 +202,10 @@ public sealed partial class ChatSessionManager
     public Task<IReadOnlyList<SessionRecord>> SearchAsync(string query, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        query = (query ?? string.Empty).Trim();
         lock (_gate)
         {
             var source = PersistedLocked();
-            if (query.Length == 0) return Task.FromResult<IReadOnlyList<SessionRecord>>(source);
+            if (string.IsNullOrWhiteSpace(query)) return Task.FromResult<IReadOnlyList<SessionRecord>>(source);
             var result = source
                 .Where(record =>
                     Contains(record.Title, query)

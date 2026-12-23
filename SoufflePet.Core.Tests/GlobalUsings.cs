@@ -3,7 +3,9 @@
 
 // 测试项目统一引用 Core 分层，避免逐文件重复 using。
 global using SoufflePet.Core.Abstractions;
+global using SoufflePet.Core.Agent;
 global using SoufflePet.Core.Chat;
+global using SoufflePet.Core.Conversation;
 global using SoufflePet.Core.Infrastructure;
 global using SoufflePet.Core.Models;
 global using SoufflePet.Core.Services;

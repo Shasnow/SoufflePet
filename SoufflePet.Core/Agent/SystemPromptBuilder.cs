@@ -2,12 +2,68 @@
 // Copyright (C) 2026 Shasnow
 
 using System.Text;
+using Serilog;
 
-namespace SoufflePet.Core.Services.Llm;
+namespace SoufflePet.Core.Agent;
 
-/// <summary>系统提示词中稳定的说明块：子代理、平台与工作区。</summary>
-public sealed partial class LlmChatService
+/// <summary>
+/// 系统提示词拼装：按「变化频率从低到高、跨会话共享程度从高到低」排列各块，
+/// 保证前缀尽量稳定以命中服务端缓存。随每轮变化的「当前时间」不在这里，由会话追加到用户消息末尾。
+/// </summary>
+public sealed class SystemPromptBuilder(
+    SouffleSettings settings,
+    MemoryProfile memory,
+    ISkillService skills,
+    PlatformService platforms)
 {
+    private static readonly ILogger Logger = Log.ForContext<SystemPromptBuilder>();
+    /// <summary>工作目录下的项目说明文件名：每轮对话完整注入系统提示词。</summary>
+    private const string AgentsFileName = "AGENTS.md";
+
+    /// <summary>工作目录下的项目记忆文件名：每轮对话完整注入系统提示词。</summary>
+    private const string SouffleFileName = "SOUFFLE.md";
+
+    /// <summary>
+    /// 拼装系统提示词分块：全局块 人设 → 子代理 → 消息平台 → 记忆系统 →
+    /// 会话块 技能清单 → 工作区（路径与 AGENTS.md / SOUFFLE.md）。
+    /// 顺序与拼接结果必须逐字节稳定，调整前先改这段注释与测试。
+    /// </summary>
+    public List<PromptBlock> BuildBlocks()
+    {
+        var blocks = new List<PromptBlock>(8);
+
+        // 人设：仅在设置里修改，极低变化；通常体量较大，放最前让稳定前缀尽量长
+        var persona = new StringBuilder("You are an AI agent powered by SoufflePet.\n\n");
+        persona.AppendLine("## 人设\n");
+        persona.AppendLine(settings.ChatSystemPrompt);
+        blocks.Add(new PromptBlock("人设", persona.ToString()));
+
+        // 子代理：代码里的静态说明，恒定不变，紧跟人设
+        var subagent = new StringBuilder();
+        BuildSubagentBlock(subagent);
+        blocks.Add(new PromptBlock("子代理", subagent.ToString()));
+
+        // 消息平台：由插件注册的 IMessagePlatform 生成，随插件加载/卸载变化；全局共享，体量小
+        var platform = new StringBuilder();
+        BuildPlatformBlock(platform);
+        if (platform.Length > 0) blocks.Add(new PromptBlock("消息平台", platform.ToString()));
+
+        // 记忆系统：全局记忆档案，remember/forget 变化且按 UpdatedAt 重排；全局共享
+        var memoryBlock = new StringBuilder();
+        memory.BuildMemoryBlock(memoryBlock);
+        if (memoryBlock.Length > 0) blocks.Add(new PromptBlock("长期记忆", memoryBlock.ToString()));
+
+        // 技能清单：扫描用户级与「当前工作区」的 skills/，随工作区切换变化，属会话级内容，放在全局块之后
+        var skillBlock = new StringBuilder();
+        skills.BuildCatalog(skillBlock);
+        if (skillBlock.Length > 0) blocks.Add(new PromptBlock("技能清单", skillBlock.ToString()));
+
+        // 工作区：当前工作区路径 + AGENTS.md / SOUFFLE.md 全文，随会话切换与文件编辑变化，放最后
+        blocks.AddRange(BuildWorkspaceBlocks());
+
+        return blocks;
+    }
+
     /// <summary>子代理工具的使用说明：静态块，不随轮次变化，不影响前缀缓存。</summary>
     private static void BuildSubagentBlock(StringBuilder builder)
     {
@@ -44,11 +100,11 @@ public sealed partial class LlmChatService
         if (prompts.Count > 0)
         {
             builder.AppendLine("各平台提示词：");
-            foreach (var entry in prompts)
+            foreach (var prompt in prompts)
             {
                 // 平台提示词可能是多行：首行跟在列表项后面，其余行续行缩进，避免与全局说明混在一起
-                var lines = entry.Prompt!.Trim().Split('\n');
-                builder.Append($"- {entry.Id}: ").AppendLine(lines[0].TrimEnd('\r'));
+                var lines = prompt.Prompt!.Trim().Split('\n');
+                builder.Append($"- {prompt.Id}: ").AppendLine(lines[0].TrimEnd('\r'));
                 for (var index = 1; index < lines.Length; index++)
                 {
                     var line = lines[index].TrimEnd('\r').Trim();
@@ -118,8 +174,4 @@ public sealed partial class LlmChatService
             Logger.Warning(ex, "read {File} {Path} failed", fileName, path);
         }
     }
-
-    /// <summary>截断过长的展示文本。</summary>
-    private static string Truncate(string text, int max) =>
-        text.Length <= max ? text : text[..max] + "…";
 }

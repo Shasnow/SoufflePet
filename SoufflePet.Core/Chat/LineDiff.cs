@@ -50,7 +50,7 @@ public static class LineDiff
     }
 
     /// <summary>按 \r\n / \r / \n 切行；末尾换行不额外产生空行。</summary>
-    internal static List<string> SplitLines(string text)
+    private static List<string> SplitLines(string text)
     {
         if (text.Length == 0) return [];
 

@@ -101,7 +101,7 @@ public sealed partial class ChatSessionManager
             {
                 var record = _records.FirstOrDefault(item => item.Id == id);
                 if (record is null) continue;
-                if (_open.Remove(id, out var session) && session is not null) removed.Add((record, session));
+                if (_open.Remove(id, out var session)) removed.Add((record, session));
                 _records.RemoveAll(item => item.Id == id);
                 _drafts.Remove(id);
                 if (string.Equals(_activeId, id, StringComparison.Ordinal)) _activeId = null;
@@ -223,38 +223,45 @@ public sealed partial class ChatSessionManager
     /// 创建一个子代理会话：立即写入索引与会话列表（但侧栏按 ParentSessionId 隐藏），
     /// 不切换当前活动会话，也不占用草稿名额。子会话沿用父会话的工作区与模型。
     /// </summary>
-    public async Task<SessionRecord> CreateChildAsync(
+    public Task<SessionRecord> CreateChildAsync(
         string parentSessionId,
         string title,
         string? modelKey,
         CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        SessionRecord parent;
-        lock (_gate)
+        try
         {
-            parent = _records.FirstOrDefault(record => record.Id == parentSessionId)
-                     ?? throw new ChatSessionException("not_found", "父会话不存在");
+            cancellationToken.ThrowIfCancellationRequested();
+
+            SessionRecord parent;
+            lock (_gate)
+            {
+                parent = _records.FirstOrDefault(record => record.Id == parentSessionId)
+                         ?? throw new ChatSessionException("not_found", "父会话不存在");
+            }
+
+            var model = NormalizeModelKey(modelKey) ?? NormalizeModelKey(parent.ModelKey);
+            var record = _store.NewDraftRecord(parent.WorkspacePath) with
+            {
+                Title = string.IsNullOrWhiteSpace(title) ? "子代理" : title.Trim(),
+                ParentSessionId = parentSessionId,
+                ModelKey = model,
+            };
+
+            lock (_gate)
+            {
+                _records.Add(record);
+            }
+
+            Save();
+            RaiseSessionsChanged();
+            Logger.Information("child session created id={Id} parent={Parent} title={Title}", record.Id, parentSessionId, record.Title);
+            return Task.FromResult(record);
         }
-
-        var model = NormalizeModelKey(modelKey) ?? NormalizeModelKey(parent.ModelKey);
-        var record = _store.NewDraftRecord(parent.WorkspacePath) with
+        catch (Exception exception)
         {
-            Title = string.IsNullOrWhiteSpace(title) ? "子代理" : title.Trim(),
-            ParentSessionId = parentSessionId,
-            ModelKey = model,
-        };
-
-        lock (_gate)
-        {
-            _records.Add(record);
+            return Task.FromException<SessionRecord>(exception);
         }
-
-        Save();
-        RaiseSessionsChanged();
-        Logger.Information("child session created id={Id} parent={Parent} title={Title}", record.Id, parentSessionId, record.Title);
-        return record;
     }
 
     /// <summary>某个会话直接派生的子代理会话（按创建时间排序）。</summary>
@@ -334,7 +341,7 @@ public sealed partial class ChatSessionManager
     private void OnIdleTimerTick(object? state) => _ = SweepIdleSessionsAsync();
 
     /// <summary>扫描并卸载闲置的非活动会话；定时器定期调用，测试也可直接调用。</summary>
-    internal async Task SweepIdleSessionsAsync()
+    private async Task SweepIdleSessionsAsync()
     {
         List<ChatSession> idle;
         lock (_gate)

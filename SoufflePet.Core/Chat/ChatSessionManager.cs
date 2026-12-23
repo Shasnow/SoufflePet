@@ -20,7 +20,6 @@ public sealed class ChatSessionFactory(
     internal ChatSession Create(SessionRecord record, ChatSessionStore store) => new(
         record.Id,
         store.SessionDirectory(record.Id, record.WorkspacePath),
-        store.ProfilePath,
         record.Title,
         record.WorkspacePath,
         record.ModelKey,
@@ -43,7 +42,7 @@ public sealed partial class ChatSessionManager : IAsyncDisposable, IDisposable
     private static readonly ILogger Logger = Log.ForContext<ChatSessionManager>();
     private const string PlatformInboxTitle = DedicatedSessionTitles.PlatformInbox;
 
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     /// <summary>索引落盘串行化：多会话并发生成会同时触发 Save，共享的 index.json.tmp 不能并发写。</summary>
     private readonly object _saveGate = new();
     private readonly ChatSessionStore _store;
@@ -150,11 +149,14 @@ public sealed partial class ChatSessionManager : IAsyncDisposable, IDisposable
     {
         get
         {
+            string? id;
             lock (_gate)
             {
                 if (_activeId is not null && _open.TryGetValue(_activeId, out var session)) return session;
-                return _activeId is null ? null : OpenCore(_activeId);
+                id = _activeId;
             }
+
+            return id is null ? null : OpenCore(id);
         }
     }
 

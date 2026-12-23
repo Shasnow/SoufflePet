@@ -24,7 +24,7 @@ public sealed partial class ChatTools
 
         var name = string.IsNullOrWhiteSpace(displayName) ? info.Name : displayName.Trim();
         var isImage = ImageExtensions.Contains(info.Extension);
-        _files.Show(new ChatFileDisplay(fullPath, name, isImage));
+        _files.Show(new ChatFileDisplay(fullPath, name, isImage, ToolInvocationContext.CurrentSessionId));
 
         return ChatFileService.ShownFileResult(name, isImage);
     }
@@ -123,7 +123,7 @@ public sealed partial class ChatTools
             return $"写入文件失败：{ex.Message}";
         }
 
-        RecordEdit(diff);
+        ToolInvocationContext.RecordDiff(diff);
         return EditResult(verb, fullPath, diff);
     }
 
@@ -132,16 +132,6 @@ public sealed partial class ChatTools
         diff.Truncated && diff.Hunks.Count == 0
             ? $"{verb} {fullPath}（文件过大，未生成 diff）。"
             : $"{verb} {fullPath}（+{diff.Added} −{diff.Removed}）。";
-
-    /// <summary>把本次编辑的差异交给界面；没有界面订阅者时静默丢弃。</summary>
-    private void RecordEdit(ChatFileDiffState diff)
-    {
-        var callId = ToolInvocationContext.CurrentCallId;
-        if (callId.Length == 0) return;
-        // 文件过大时也把 truncated 状态送出去，界面显示「未生成 diff」而不是什么都不显示
-        if (diff.Hunks.Count == 0 && !diff.Truncated) return;
-        _files.RecordEdit(new ChatFileEdit(callId, [diff]));
-    }
 
     /// <summary>解析可写文件路径：去掉 @ 前缀，拒绝目录；文件可以不存在（新建）。</summary>
     private static bool TryResolveWritableFile(string path, out string fullPath, out string error)

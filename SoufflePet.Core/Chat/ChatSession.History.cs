@@ -25,20 +25,21 @@ public sealed partial class ChatSession
     {
         _pendingToolResults.Clear();
 
-        // 模型上下文：压缩窗口内的轮次（窗口未知时最多 2000 条记录）
-        var contextPage = _memory.ReadRecentTurns(
-            RestoreWindowTurns(), ChatMemory.MaxTurnsInMemory, includeTools: true);
+        // 模型上下文：从 context policy 的起点开始派生，不再依赖窗口哨兵值
+        var policy = _state.ContextPolicy;
+        var contextTurns = _transcript.ReadContextTurns(
+            policy.RawStartTurn, TranscriptStore.MaxTurnsInMemory, includeTools: true);
         // 界面：只还原最新一页气泡，更早的等用户滚动时再读
-        var uiPage = _memory.ReadRecentTurns(int.MaxValue, InitialVisibleMessages, includeTools: true);
+        var uiPage = _transcript.ReadRecentTurns(int.MaxValue, InitialVisibleMessages, includeTools: true);
 
-        BuildContextHistory(contextPage.Turns);
-        _messages.AddRange(BuildUiBubbles(uiPage.Turns));
+        BuildContextHistory(contextTurns);
+        _projection.Load(BuildUiBubbles(uiPage.Turns));
         _hasOlderMessages = uiPage.HasMore;
         AttachLoadedSummary();
     }
 
     /// <summary>按轮次记录重建请求历史（不含界面气泡）。</summary>
-    private void BuildContextHistory(IReadOnlyList<MemoryTurn> turns)
+    private void BuildContextHistory(IReadOnlyList<TranscriptEntry> turns)
     {
         string? pendingAssistantText = null;
         for (var i = 0; i < turns.Count; i++)
@@ -54,7 +55,7 @@ public sealed partial class ChatSession
                     turn.Time);
             }
 
-            if (string.Equals(turn.Role, ChatMemory.ToolRole, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(turn.Role, TranscriptRoles.Tool, StringComparison.OrdinalIgnoreCase))
             {
                 // 结果来自文件内容时内存里只有引用：请求历史先留空占位，
                 // 真正要发请求前再按引用重读完整正文（ResolveLazyToolResults），避免打开会话时同步读盘
@@ -66,11 +67,11 @@ public sealed partial class ChatSession
                 continue;
             }
 
-            var isUser = string.Equals(turn.Role, ChatMemory.UserRole, StringComparison.OrdinalIgnoreCase);
+            var isUser = string.Equals(turn.Role, TranscriptRoles.User, StringComparison.OrdinalIgnoreCase);
             var mergesIntoNextTool = !isUser
                 && string.IsNullOrEmpty(turn.Reasoning)
                 && i + 1 < turns.Count
-                && string.Equals(turns[i + 1].Role, ChatMemory.ToolRole, StringComparison.OrdinalIgnoreCase);
+                && string.Equals(turns[i + 1].Role, TranscriptRoles.Tool, StringComparison.OrdinalIgnoreCase);
             if (mergesIntoNextTool)
             {
                 pendingAssistantText = turn.Text;
@@ -89,12 +90,12 @@ public sealed partial class ChatSession
     }
 
     /// <summary>把轮次记录还原成界面气泡（思考 / 工具 / 附件 / 平台提醒各按原样补回）。</summary>
-    private List<MessageState> BuildUiBubbles(IReadOnlyList<MemoryTurn> turns)
+    private List<MessageState> BuildUiBubbles(IReadOnlyList<TranscriptEntry> turns)
     {
         var bubbles = new List<MessageState>(turns.Count);
         foreach (var turn in turns)
         {
-            var isUser = string.Equals(turn.Role, ChatMemory.UserRole, StringComparison.OrdinalIgnoreCase);
+            var isUser = string.Equals(turn.Role, TranscriptRoles.User, StringComparison.OrdinalIgnoreCase);
 
             // 思考气泡属于界面，工具轮与带思考的助手消息都要补回
             if (!isUser && !string.IsNullOrEmpty(turn.Reasoning))
@@ -103,7 +104,7 @@ public sealed partial class ChatSession
                     expanded: false, reasoningDone: true, time: turn.Time));
             }
 
-            if (string.Equals(turn.Role, ChatMemory.ToolRole, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(turn.Role, TranscriptRoles.Tool, StringComparison.OrdinalIgnoreCase))
             {
                 var toolBubble = NewMessage(
                     ChatMessageKinds.Tool,
@@ -170,24 +171,24 @@ public sealed partial class ChatSession
         lock (_gate)
         {
             var target = string.IsNullOrEmpty(beforeMessageId)
-                ? _messages.FirstOrDefault()
-                : _messages.FirstOrDefault(message => message.Id == beforeMessageId);
+                ? _projection.First
+                : _projection.FindById(beforeMessageId);
             if (target is null) return new ChatHistoryPage([], false);
             cursor = target.Time;
         }
 
         // 读盘放到线程池，避免长文件扫描卡住消息流与 UI 线程
         var page = await Task.Run(
-            () => _memory.ReadTurnsBefore(cursor, limit, includeTools: true, cancellationToken),
+            () => _transcript.ReadTurnsBefore(cursor, limit, includeTools: true, cancellationToken),
             cancellationToken).ConfigureAwait(false);
 
         lock (_gate)
         {
             if (!string.IsNullOrEmpty(beforeMessageId)
-                && !_messages.Any(message => message.Id == beforeMessageId))
+                && _projection.FindById(beforeMessageId) is null)
                 return new ChatHistoryPage([], false);
 
-            var boundary = _messages.FirstOrDefault()?.Time;
+            var boundary = _projection.First?.Time;
             var turns = boundary is { } firstTime
                 ? page.Turns.Where(turn => turn.Time < firstTime).ToList()
                 : page.Turns.ToList();
@@ -199,7 +200,7 @@ public sealed partial class ChatSession
             }
 
             var bubbles = BuildUiBubbles(turns);
-            _messages.InsertRange(0, bubbles);
+            _projection.Prepend(bubbles);
             _hasOlderMessages = page.HasMore;
             return new ChatHistoryPage([.. bubbles.Select(bubble => bubble.ToState())], page.HasMore);
         }
@@ -208,9 +209,9 @@ public sealed partial class ChatSession
     /// <summary>重启后把落盘的压缩摘要挂回请求历史的开头，保证摘要不随窗口重建而丢失。</summary>
     private void AttachLoadedSummary()
     {
-        if (string.IsNullOrWhiteSpace(_memory.Summary)) return;
+        if (string.IsNullOrWhiteSpace(_state.Summary)) return;
 
-        var rebuilt = ContextCompaction.AttachSummary(_history, _memory.Summary);
+        var rebuilt = ContextCompaction.AttachSummary(_history, _state.Summary);
         _history.Clear();
         _history.AddRange(rebuilt);
         // 这里不动上下文水位缓存：压缩时已经清过，之后写入的实际用量对应的就是「摘要 + 保留原文」这段历史
@@ -228,14 +229,11 @@ public sealed partial class ChatSession
         var context = new StringBuilder()
             .Append("当前时间 ")
             .Append(now.ToString("yyyy-MM-dd HH:mm:ss dddd", CultureInfo.GetCultureInfo("zh-CN")))
-            .Append(" UTC").Append(now.ToString("zzz"))
+            .Append(" UTC").Append(now.ToString("zzz", CultureInfo.CurrentCulture))
             .Append(' ').Append(TimeZoneInfo.Local.Id);
 
         return $"{messageText}\n\n{SystemInfoOpen}\n{context}\n{SystemInfoClose}";
     }
-
-    private int CountHistoryUserTurns() =>
-        _history.Count(message => message.Role == ChatRole.User);
 
     /// <summary>
     /// 按用户轮数丢弃较早的历史，只保留最近 <paramref name="keepTurns" /> 个提问。
@@ -257,7 +255,7 @@ public sealed partial class ChatSession
         if (keepFrom <= 0) return 0;
 
         var dropped = _history.Take(keepFrom).Count(message => message.Role == ChatRole.User);
-        var summary = _memory.Summary;
+        var summary = _state.Summary;
         _history.RemoveRange(0, keepFrom);
         // 兜底裁剪可能把承载摘要的首条用户消息一起删掉：按落盘的摘要重新挂回新开头，
         // 否则摘要只存在于磁盘、当前请求里反而丢了。
@@ -269,54 +267,10 @@ public sealed partial class ChatSession
         }
 
         ClearContextUsage();
-        _memory.SaveWindowTurns(keepTurns);
+        var policy = _state.ContextPolicy;
+        _state.SaveContextPolicy(new ContextPolicy(
+            policy.RawStartTurn + dropped, policy.SummaryCoversThroughTurn));
         return dropped;
-    }
-
-    /// <summary>
-    /// 重启后恢复的历史窗口：有记录就按上次请求用的轮数恢复，第一次请求才能接上前缀缓存；
-    /// 没有记录（会话还没完整跑过一轮）时全量恢复——现在不再按轮数裁剪，超了由 token 压缩兜住。
-    /// </summary>
-    private int RestoreWindowTurns()
-    {
-        var saved = _memory.WindowTurns;
-        return saved > 0 ? saved : int.MaxValue;
-    }
-
-    /// <summary>
-    /// 工具循环的上下文守卫：每轮工具调用之后、下一次请求之前问一次窗口水位。超了就压缩，
-    /// 并把重建后的历史交回给 <c>LlmChatService</c> 替换本次请求的消息列表。
-    /// 压缩失败时**不**在这里按轮数丢弃：本轮工具循环还在跑，丢掉历史会让已经执行过的工具结果
-    /// 与调用消息对不上；兜底交给下一轮对话按正常路径处理。
-    /// </summary>
-    async Task<IReadOnlyList<ChatMessage>?> IChatSession.CompactIfNeededAsync(
-        CancellationToken cancellationToken)
-    {
-        ChatModelConfig? model;
-        ChatContextUsageState? usage;
-        lock (_gate)
-        {
-            if (_disposed || !_generating) return null;
-            model = SelectedModelLocked();
-            usage = ContextUsageLocked();
-        }
-
-        if (model is null || usage is not { Tokens: { } tokens }) return null;
-
-        // 触发线由 ContextUsageLocked 统一按可配置水位算好（实测 / 估算口径已包含在内），这里直接比水位
-        if (tokens < usage.TriggerTokens) return null;
-        var outcome = await CompactCoreAsync(model, announceResult: true, inTurn: true, cancellationToken).ConfigureAwait(false);
-        if (!outcome.Compacted)
-        {
-            Logger.Warning("mid-turn compaction skipped reason={Reason}", outcome.Message);
-            return null;
-        }
-
-        lock (_gate)
-        {
-            // 压缩替换了历史，等下一次响应再更新水位
-            return [.. _history];
-        }
     }
 
     /// <summary>按模型配置解析实际上下文窗口：模型未单独设置时用全局默认值。</summary>
@@ -351,7 +305,7 @@ public sealed partial class ChatSession
 
         // 实测值、估算基线与同源分项合并成一次读改写：用量事件每轮都会到达，分开写会让落盘次数翻倍。
         // 分项一并落盘，重启后「上下文构成」不必等下一次请求重新组装才有内容。
-        _memory.SaveContextUsage(counted, estimate > 0 ? estimate : null, parts);
+        _state.SaveContextUsage(counted, estimate > 0 ? estimate : null, parts);
 
         if (state is not null) Emit(new ChatOpContextUsage(state));
     }
@@ -372,9 +326,42 @@ public sealed partial class ChatSession
             state = ContextUsageLocked();
         }
 
-        _memory.SaveContextUsage(null, null);
+        _state.SaveContextUsage(null, null);
 
         // 水位变成未知也要推送：否则界面会一直停在历史被替换前的那份旧值
+        Emit(new ChatOpContextUsage(state));
+    }
+
+    /// <summary>
+    /// 清空当前会话的模型上下文与压缩摘要，用于 <c>/clear</c>：聊天记录、会话、标题、工作区与文件
+    /// 全部保持不变，只有模型从此「什么都不记得」；回滚检查点也一并清空（清空后它们已无意义）。
+    /// 通过 <see cref="ContextPolicy.Clear" /> 记录清空边界，重启后从该边界之后派生上下文；
+    /// 界面消息（<c>MessageProjection</c>）和累计用量（<c>_usage</c>）不动，所以只推上下文水位复位，不发 <c>session:reset</c>。
+    /// 忙碌（生成 / 压缩 / 回滚 / 排队）时抛 <see cref="ChatSessionException" />，交给命令层转成失败结果。
+    /// </summary>
+    public void ClearContext()
+    {
+        ChatContextUsageState? state;
+        lock (_gate)
+        {
+            EnsureIdleForHistoryEditLocked("正在生成回复或压缩上下文，先停止当前任务再清空上下文。");
+
+            _history.Clear();
+            _pendingToolResults.Clear();
+            _reply = null;
+            _contextTokensFromUsage = null;
+            _contextEstimateAtCount = null;
+            _contextPartsEstimate = [];
+            _contextPartsCounted = null;
+
+            // 从当前用户轮数之后重新开始，摘要与水位一并清掉；对话记录保持完整。
+            _state.ClearContext(_transcript.CountUserTurns());
+            // 清空上下文后旧检查点的回滚已无意义：一并删掉，避免 /rollback 列出「该轮提问已不可用」
+            SessionCheckpoints.Clear(SessionDirectory);
+
+            state = ContextUsageLocked();
+        }
+
         Emit(new ChatOpContextUsage(state));
     }
 
@@ -408,12 +395,16 @@ public sealed partial class ChatSession
         lock (_gate)
         {
             if (_disposed) return new CompactionOutcome(CompactionStatus.Failed, "会话已关闭。");
-            if (_compacting) return new CompactionOutcome(CompactionStatus.Failed, "正在压缩上下文，请稍候。");
-            if (_generating) return new CompactionOutcome(CompactionStatus.Failed, "正在生成回复，稍后再压缩上下文。");
+            if (_phase != SessionPhase.Idle)
+                return new CompactionOutcome(CompactionStatus.Failed,
+                    BusyText(_phase,
+                        turn: "正在生成回复，稍后再压缩上下文。",
+                        compacting: "正在压缩上下文，请稍候。",
+                        rollback: "正在回滚会话，请稍候。"));
             if (SelectedModelLocked() is not { } selected)
                 return new CompactionOutcome(CompactionStatus.Failed, "请先选择模型。");
 
-            _compacting = true;
+            _phase = SessionPhase.Compacting;
             model = selected;
             // 压缩期间没有活动 turn（_cts 为空），所以单独建一个取消源挂给 /stop
             cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -433,7 +424,7 @@ public sealed partial class ChatSession
         {
             lock (_gate)
             {
-                _compacting = false;
+                EndPhaseLocked(SessionPhase.Compacting);
                 if (ReferenceEquals(_compactCts, cts)) _compactCts = null;
             }
 
@@ -461,23 +452,21 @@ public sealed partial class ChatSession
         List<ChatMessage> all;
         List<ChatMessage> tail;
         int discardedUserTurns;
-        int? previousCoverage;
-        bool hadSummary;
+        ContextPolicy oldPolicy;
         lock (_gate)
         {
             // 摘要输入是完整历史（含要保留的部分），这样摘要能看到全貌；tail 只用于替换后的历史
             all = [.. _history];
+            oldPolicy = _state.ContextPolicy;
             var keepTokens = ContextCompaction.KeepTokens(ResolveContextWindow(model));
             // 切分点：优先按用户轮；只剩当前这一轮且它自身超预算时，保留本轮提问 + 最近一段工具往返
             var retained = ContextCompaction.SplitForCompaction(all, keepTokens);
             if (retained is null)
                 return new CompactionOutcome(CompactionStatus.NothingToCompact, "当前上下文都落在保留预算内，无需压缩。");
             tail = retained;
-            // 被摘要吞掉的用户消息数：旧摘要挂在首条用户消息上，它本身就代表之前已覆盖的前缀
+            // 被摘要吞掉的用户消息数（上下文里从 RawStartTurn 之后的连续前缀）
             discardedUserTurns = all.Count(message => message.Role == ChatRole.User)
                 - tail.Count(message => message.Role == ChatRole.User);
-            previousCoverage = _memory.SummaryCoveredTurns;
-            hadSummary = _memory.Summary is not null;
         }
 
         // 失败也要留下一条可见的结果气泡（否则「正在压缩…」会一直挂在界面上），
@@ -549,13 +538,11 @@ public sealed partial class ChatSession
             _history.AddRange(ContextCompaction.AttachSummary(tail, block));
         }
 
-        // 落盘只存正文（summary.md 是纯 Markdown，给人看的），标记由 ChatMemory 读写时补
-        _memory.SaveSummary(summary);
-        // 记录摘要覆盖的轮次：旧摘要没有覆盖信息时保持未知，回滚会保守清除
-        _memory.SaveSummaryCoverage(previousCoverage is null && hadSummary
-            ? null
-            : (previousCoverage ?? 0) + discardedUserTurns);
-        _memory.SaveWindowTurns(keptTurns);
+        // 落盘只存正文（summary.md 是纯 Markdown，给人看的），标记由 ConversationStateStore 读写时补
+        _state.SaveSummary(summary);
+        // 摘要覆盖到「原上下文起点 + 被折叠的用户轮数」，后续请求与重启都按同一 policy 派生
+        _state.SaveContextPolicy(
+            new ContextPolicy(oldPolicy.StartTurn, oldPolicy.RawStartTurn + discardedUserTurns));
         RaiseSummary();
 
         // 压缩后旧的实际用量不再对应现有上下文：清空水位，下一次组装请求时立即恢复估算值
@@ -603,14 +590,14 @@ public sealed partial class ChatSession
     /// 恢复一条工具记录的完整结果：有文件引用时按引用重读（长度与内容哈希一致才采用）；
     /// 文件已变化或无法读取时回一条明确的「无法还原」提示，绝不把那时的旧正文当成读取结果。
     /// </summary>
-    private static string RestoreToolResult(MemoryTurn turn)
+    private static string RestoreToolResult(TranscriptEntry turn)
     {
         if (turn.Ref is not { } reference) return turn.Result ?? string.Empty;
         return ToolFileReference.Read(reference) ?? ToolFileReference.UnresolvedNotice;
     }
 
     /// <summary>一条待重读的工具结果：恢复历史时先放预览，等真正要发请求前再按引用刷新为完整正文。</summary>
-    private readonly record struct PendingToolResult(ChatMessage Message, string CallId, MemoryTurn Turn);
+    private readonly record struct PendingToolResult(ChatMessage Message, string CallId, TranscriptEntry Turn);
 
     /// <summary>
     /// 把恢复历史时留下的预览占位替换成按引用重读的完整正文（在真正发请求前调用）。
@@ -691,15 +678,15 @@ public sealed partial class ChatSession
 
     // ===== 快照 =====
 
-    /// <summary>是否正在生成回复（侧栏据此显示加载图标）。字段为 volatile，读取无需再加锁。</summary>
-    public bool IsGenerating => _generating;
+    /// <summary>是否正在生成回复（侧栏据此显示加载图标）。phase 为 volatile 字段，读取无需再加锁。</summary>
+    public bool IsGenerating => _phase == SessionPhase.Turn;
 
     private ChatSessionSnapshot BuildSnapshotLocked() => new(
         Id,
-        _messages.Select(message => message.ToState()).ToList(),
+        _projection.Messages.Select(message => message.ToState()).ToList(),
         _draft,
         SnapshotAttachmentsLocked(),
-        _generating,
+        _phase == SessionPhase.Turn,
         SnapshotModelsLocked(),
         _selectedModelKey,
         ToWorkspace(_workspacePath),
@@ -785,13 +772,13 @@ public sealed partial class ChatSession
         ChatSessionSummary summary;
         lock (_gate)
         {
-            var lastUser = _messages.LastOrDefault(message => message.Kind == ChatMessageKinds.User);
+            var stats = _transcript.GetSummary();
             summary = new ChatSessionSummary(
                 _title,
                 _workspacePath,
                 DateTimeOffset.Now,
-                _messages.Count,
-                lastUser?.Text,
+                stats.MessageCount,
+                stats.LastUserText,
                 _selectedModelKey);
         }
 
@@ -807,7 +794,7 @@ public sealed partial class ChatSession
 
     // ===== 工具方法 =====
 
-    private void Emit(ChatOp op) => Emit(new[] { op });
+    private void Emit(ChatOp op) => Emit([op]);
 
     private void Emit(IReadOnlyList<ChatOp> ops) => Emit(new ChatOpBatch(Id, ops));
 
@@ -837,7 +824,7 @@ public sealed partial class ChatSession
         {
             lock (_gate)
             {
-                return _generating || _processingPending || _rollingBack || _pendingTurns.Count > 0
+                return _phase != SessionPhase.Idle || _drainingPending || _pendingTurns.Count > 0
                     || _turnTask is { IsCompleted: false } || _pendingTask is { IsCompleted: false };
             }
         }
@@ -853,12 +840,6 @@ public sealed partial class ChatSession
     }
 
     private void EmitLocked(ChatOp op) => Emit(op);
-
-    private void PatchMessage(MessageState message, ChatMessagePatch patch)
-    {
-        lock (_gate) message.Apply(patch);
-        Emit(new ChatOpMessagePatchOp(message.Id, patch));
-    }
 
     private List<AttachmentEntry> SelectAttachmentsLocked(IReadOnlyList<string>? ids)
     {
@@ -1056,7 +1037,6 @@ public sealed partial class ChatSession
         _pluginUi.UiResolved -= OnPluginUiResolved;
         _questions.QuestionAsked -= OnQuestionAsked;
         _files.FileShown -= OnFileShown;
-        _files.FileEdited -= OnFileEdited;
 
         if (_turnTask is { } task)
         {

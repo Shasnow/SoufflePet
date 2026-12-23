@@ -48,11 +48,13 @@
 | --- | --- | --- |
 | `Abstractions/` | `SoufflePet.Core.Abstractions` | 宿主能力抽象：`IPetController`、`IUiDispatcher` |
 | `Models/` | `SoufflePet.Core.Models` | 纯数据模型：设置、LLM 配置、会话记录、附件、MCP 配置、定时任务 |
-| `Chat/` | `SoufflePet.Core.Chat` | 会话状态机、会话管理器、索引/存储、触发路由、上下文压缩与水位计量、命令解析、diff |
-| `Services/Llm/` | `SoufflePet.Core.Services.Llm` | 流式对话、系统提示词、工具循环、模型目录、token 估算、Web 搜索 |
-| `Services/Tools/` | `SoufflePet.Core.Services.Tools` | 主程序内置工具（文件、命令、搜索、会话、调度、统计、表情等） |
+| `Conversation/` | `SoufflePet.Core.Conversation` | 对话与上下文领域模型：`TranscriptStore`（conversation.jsonl/diffs）、`ConversationStateStore`（策略/摘要/水位与 state.json）、`ContextPolicy` |
+| `Agent/` | `SoufflePet.Core.Agent` | 回合运行时：`AgentTurn`（回合/工具循环与追踪）、`SystemPromptBuilder`、`ToolRunner`、`ToolsetBuilder` |
+| `Chat/` | `SoufflePet.Core.Chat` | 会话状态机（`SessionPhase`）、`MessageProjection`、上下文预算守卫、会话管理器、索引/存储、触发路由、命令解析、压缩纯算法与水位计量、diff |
+| `Services/Llm/` | `SoufflePet.Core.Services.Llm` | LLM 传输门面 `LlmChatService` 与流事件、模型目录、token 估算、Web 搜索 |
+| `Services/Tools/` | `SoufflePet.Core.Services.Tools` | 主程序内置工具实现（文件、命令、搜索、会话、调度、统计、表情等）、工具名、检查点 |
 | `Services/Subagents/` | `SoufflePet.Core.Services.Subagents` | 子代理创建与等待 |
-| `Services/Memory/` | `SoufflePet.Core.Services.Memory` | 长期记忆：档案、轮次与窗口水位 |
+| `Services/Memory/` | `SoufflePet.Core.Services.Memory` | 长期记忆：`MemoryProfile` 档案（memory.json） |
 | `Services/Skills/` | `SoufflePet.Core.Services.Skills` | 技能发现、读取与安装 |
 | `Services/Scheduling/` | `SoufflePet.Core.Services.Scheduling` | 定时任务与执行日志 |
 | `Services/Platforms/` | `SoufflePet.Core.Services.Platforms` | 消息平台注册、发送与命令权限 |
@@ -104,18 +106,20 @@
 ### 3.1 用户对话
 
 1. React `chat.send` → `WebBridgeServer` → `ChatRpc` → `ChatSessionManager`。
-2. `ChatSession` 串行生成一轮：拼装系统提示词（人设、技能、平台、记忆、`AGENTS.md` / `SOUFFLE.md`）→ `LlmChatService`。
-3. `LlmChatService` 流式请求 LLM，合并本地工具、插件工具与 MCP 工具并执行工具循环。
-4. 正文经插件 `ResponsePipeline` 后处理，写入 `conversation.jsonl` 与 `state.json`。
+2. `ChatSession` 串行生成一轮：用 `ContextPolicy` 从 `TranscriptStore` 派生上下文 → `AgentTurn` 流式请求 LLM；每轮请求前由 `SystemPromptBuilder` 拼装系统提示词（人设、技能、平台、记忆、`AGENTS.md` / `SOUFFLE.md`），`ToolsetBuilder` 聚合本地 / 插件 / MCP 工具，`ToolRunner` 执行工具调用。
+3. `AgentTurn` 产出文本/思考/工具事件与累计用量；`TurnProjector` 把事件投影到 `MessageProjection`（界面气泡 + `ChatOp`）并把完成的段落与工具记录写入 `TranscriptStore`（`conversation.jsonl`）。
+4. 上下文策略、摘要与水位由 `ConversationStateStore` 写入 `state.json` / `summary.md`。
 5. 通过 `ChatOp` 事件 → `ChatRpc` → 页面更新气泡；大载荷走 `LocalFileServer` 的 `/state` token。
 
 ### 3.1.1 会话回滚
 
-每一轮开始都会在会话目录 `checkpoints/` 生成一个统一检查点，记录该轮用户消息的精确时间与当时的窗口轮数、上下文水位，编辑工具改动文件前再把旧字节懒记进去。用户消息气泡的「回滚到此处」或 `/rollback`（别名 `rewind` / `checkpoint`）→ `ChatSession.RollbackToCheckpointAsync`：按检查点还原文件、按用户消息时间精确截断对话，并把窗口轮数/水位恢复成检查点时的值（界面水位与提示词前缀都回到该轮开始前）；摘要只在目标轮落入其覆盖范围时才清空，回滚到摘要之后的目标会保留摘要；重建后的整段状态通过 `session:reset` 一次性下发。回滚无法撤销，检查点也不再作为模型工具暴露。
+每一轮开始都会在会话目录 `checkpoints/` 生成一个统一检查点，记录该轮用户消息的精确时间与当时的 `ContextPolicy` 快照（起始轮、摘要覆盖）与上下文水位，编辑工具改动文件前再把旧字节懒记进去。用户消息气泡的「回滚到此处」或 `/rollback`（别名 `rewind` / `checkpoint`）→ `ChatSession.RollbackToCheckpointAsync`：按检查点还原文件、按用户消息时间精确截断 `conversation.jsonl`，并恢复检查点的策略快照（限制在剩余轮次内；摘要覆盖到已删除轮次时失效并清除）；重建后的整段状态通过 `session:reset` 一次性下发。回滚无法撤销，检查点也不再作为模型工具暴露。
 
-### 3.1.2 上下文水位与分项
+### 3.1.2 上下文模型与水位
 
-`LlmChatService` 每次组装请求时把系统块（人设 / 记忆 / 技能 / 工作区说明文件）、工具定义与历史一起交给 `PromptComposition`，按来源拆成 `system / tools / chat / files / results` 的分项估算（系统提示词整体算一项，系统块只作为它的明细），并通过 `IChatSession.OnPromptComposed` 回给会话。会话先用这份估算显示水位（界面加 `≈`）；服务端返回 `usage.input_tokens` 后，`ContextMeter` 把分项等比缩放到实测值，实测远大于估算时把差额单列 `upstream`。请求在途、新实测值还没回来时，水位用「上次实测 + 估算增量」锚定（`_contextEstimateAtCount` 与实测值一起落盘在 `state.json`）。自动压缩优先用实测值判断；只有估算可用时触发线收紧到九成，避免估算虚高误压。
+对话记录（`conversation.jsonl`）是唯一事实源，模型上下文是派生视图：`ContextPolicy { StartTurn, SummaryCoversThroughTurn }` 决定跳过多少最早用户轮、摘要覆盖到第几轮；上下文派生读取 `RawStartTurn` 之后的记录（必要时挂上 `summary.md`）并重建 `ChatMessage` 历史。`/clear` 只把 `StartTurn` 推进到当前用户轮数并清摘要/检查点（记录保留）；`/compact` 只更新摘要与覆盖轮次；重启与回滚都只按同一策略重新派生，不再使用窗口轮数哨兵。
+
+`AgentTurn` 每次组装请求时把系统块、工具定义与历史交给 `PromptComposition`，按来源拆成 `system / tools / chat / files / results` 分项估算，并通过 `IChatSession.OnPromptComposed` 回给会话。服务端返回 `usage.input_tokens` 后，`ContextMeter` 把分项等比缩放到实测值，实测远大于估算时单列 `upstream`；请求在途时用「上次实测 + 估算增量」锚定（随 `state.json` 持久化）。自动压缩优先用实测值判断；只有估算可用时触发线收紧到九成。预算守卫统一在 `ChatSession.GuardContextBudgetAsync`。
 
 ### 3.2 平台消息
 

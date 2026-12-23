@@ -14,7 +14,7 @@ namespace SoufflePet.Core.Services.Tools;
 public sealed partial class ChatTools
 {
     /// <summary>定时任务工具名：工具声明与结果提示共用同一个字符串，避免两处手写脱钩。</summary>
-    private const string ScheduledTaskToolName = "scheduled_task";
+    private const string ScheduledTaskToolName = ToolNames.ScheduledTask;
 
     /// <summary>
     /// 定时任务工具的唯一入口：<paramref name="action" /> 选择行为（get / create / update / delete），

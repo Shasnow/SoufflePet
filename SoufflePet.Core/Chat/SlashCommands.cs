@@ -49,9 +49,7 @@ public sealed record SlashCommandDefinition(
     SlashCommandArgumentKind Argument = SlashCommandArgumentKind.None,
     string? ArgumentLabel = null,
     IReadOnlyList<string>? Aliases = null,
-    /// <summary>
-    /// 是否允许从消息平台执行；涉及敏感操作的命令只能在桌面端主窗口运行。
-    /// </summary>
+    // 是否允许从消息平台执行；涉及敏感操作的命令只能在桌面端主窗口运行。
     bool AllowFromPlatform = true)
 {
     /// <summary>别名（含命令本名之外的写法），没有别名时为空列表。</summary>
@@ -99,6 +97,11 @@ public static class SlashCommandCatalog
             SlashCommandArgumentKind.None,
             null,
             ["compress"]),
+        new(
+            "clear",
+            "清空当前会话的上下文",
+            "清空当前会话的模型上下文、压缩摘要与回滚检查点，让后续对话从空白开始；" +
+            "聊天记录、会话、工作区与文件都保留，重启或重开会话后也仍是已清空的状态。"),
         new(
             "rollback",
             "回滚对话与文件到某一轮之前",
@@ -316,6 +319,8 @@ public static class SlashCommands
                 result = await StopAsync(session).ConfigureAwait(false);
             else if (command.Name == "compact")
                 result = await CompactAsync(session).ConfigureAwait(false);
+            else if (command.Name == "clear")
+                result = ClearAsync(session);
             else if (command.Name == "rollback")
                 result = await RollbackAsync(session, input.Argument).ConfigureAwait(false);
             else if (command.Name == "help")
@@ -404,12 +409,26 @@ public static class SlashCommands
     }
 
     /// <summary>
+    /// 清空当前会话的模型上下文、压缩摘要与回滚检查点，聊天记录、会话与文件保持不变。
+    /// 清空后落盘标记为「已清空」，重启或重开会话也不会再把旧对话装回上下文。
+    /// 忙碌（生成 / 压缩 / 回滚 / 排队）时 <see cref="ChatSession.ClearContext" /> 抛
+    /// <see cref="ChatSessionException" />，由 <see cref="ExecuteAsync" /> 统一转成失败结果。
+    /// </summary>
+    private static SlashCommandResult ClearAsync(ChatSession session)
+    {
+        session.ClearContext();
+        return new SlashCommandResult(true, "clear",
+            "已清空当前会话上下文：模型不再记得此前对话；回滚检查点已一并清空，" +
+            "这些轮次将无法再回滚，聊天记录与文件保持不变。");
+    }
+
+    /// <summary>
     /// 统一回滚：无参数时列出带编号的检查点；参数是序号（1 = 最新）或检查点 id。
     /// 每次回滚都会同时还原对话与文件。
     /// </summary>
     private static async Task<SlashCommandResult> RollbackAsync(ChatSession session, string argument)
     {
-        var query = (argument ?? string.Empty).Trim();
+        var query = argument.Trim();
 
         var directory = session.SessionDirectory;
         var checkpoints = SessionCheckpoints.LoadRollbackable(directory);

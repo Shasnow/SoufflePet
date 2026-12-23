@@ -4,6 +4,7 @@
 // 宿主显式消费 Core 分层：统一在此声明，避免各文件散落重复 using。
 global using SoufflePet.Core.Abstractions;
 global using SoufflePet.Core.Chat;
+global using SoufflePet.Core.Conversation;
 global using SoufflePet.Core.Infrastructure;
 global using SoufflePet.Core.Models;
 global using SoufflePet.Core.Services;

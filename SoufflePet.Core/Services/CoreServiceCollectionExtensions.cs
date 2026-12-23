@@ -15,7 +15,7 @@ public static class CoreServiceCollectionExtensions
     public static IServiceCollection AddSouffleCore(this IServiceCollection services)
     {
         // 记忆/工具/平台
-        services.AddSingleton<ChatMemory>();
+        services.AddSingleton<MemoryProfile>();
         services.AddSingleton<UserQuestionService>();
         services.AddSingleton<ChatFileService>();
         services.AddSingleton<IStatisticsService, StatisticsService>();
@@ -36,6 +36,9 @@ public static class CoreServiceCollectionExtensions
 
         // LLM / 工具 / 调度 / Live2D 文件操作
         services.AddSingleton<ChatTools>();
+        services.AddSingleton<SystemPromptBuilder>();
+        services.AddSingleton<ToolsetBuilder>();
+        services.AddSingleton<AgentTurn>();
         services.AddSingleton<ILlmChatService, LlmChatService>();
         services.AddSingleton<ILlmModelCatalog, LlmModelCatalog>();
         services.AddSingleton<IScheduledTaskService, ScheduledTaskService>();

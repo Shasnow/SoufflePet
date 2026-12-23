@@ -23,7 +23,7 @@ public sealed class WorkspacePromptTests : IDisposable
     {
         using var scope = WorkspaceContext.Enter(_root);
         var builder = new StringBuilder();
-        LlmChatService.BuildWorkspaceBlock(builder);
+        SystemPromptBuilder.BuildWorkspaceBlock(builder);
         return builder.ToString();
     }
 
@@ -53,7 +53,7 @@ public sealed class WorkspacePromptTests : IDisposable
         Write("SOUFFLE.md", "项目记忆：发布用 pnpm 打包");
 
         using var scope = WorkspaceContext.Enter(_root);
-        var blocks = LlmChatService.BuildWorkspaceBlocks();
+        var blocks = SystemPromptBuilder.BuildWorkspaceBlocks();
 
         // 分块只是取来源边界：拼起来必须与单串输出逐字节一致（前缀缓存依赖它）
         Assert.Equal(Build(), string.Concat(blocks.Select(block => block.Text)));

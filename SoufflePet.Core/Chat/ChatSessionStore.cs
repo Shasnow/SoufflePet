@@ -107,8 +107,7 @@ public sealed class ChatSessionStore
         Directory.CreateDirectory(Root);
 
         var index = ReadIndex(IndexPath);
-        var records = index?.Sessions?
-            .Where(record => record is not null && IsSafeId(record.Id))
+        var records = index?.Sessions.Where(record => IsSafeId(record.Id))
             .GroupBy(record => record.Id, StringComparer.Ordinal)
             .Select(group => group.First())
             .ToList() ?? [];
@@ -205,7 +204,7 @@ public sealed class ChatSessionStore
         }
     }
 
-    /// <summary>确保工作区分组目录与标记存在（会话内容由 ChatMemory 按需写入）。</summary>
+    /// <summary>确保工作区分组目录与标记存在（会话内容由 TranscriptStore 按需写入）。</summary>
     public void EnsureGroup(string? workspacePath) => WriteGroupMarker(workspacePath);
 
     private static string? ReadGroupMarker(string group)
@@ -450,7 +449,7 @@ public sealed class ChatSessionStore
     }
 
     private static bool IsUser(string? role) =>
-        string.Equals(role, ChatMemory.UserRole, StringComparison.OrdinalIgnoreCase);
+        string.Equals(role, TranscriptRoles.User, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>标题取首条用户消息的第一行，最多 30 字；空内容返回 null 由调用方兜底。</summary>
     private static string? MakeTitle(string? text)

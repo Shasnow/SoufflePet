@@ -71,7 +71,7 @@ public static class PromptComposition
     private const int MaxItemsPerPart = 4;
 
     /// <summary>结果正文来自文件的工具：它们的结果算作 <see cref="ContextPartKinds.Files" />。</summary>
-    private const string ReadFileTool = "read_file";
+    private const string ReadFileTool = ToolNames.ReadFile;
 
     /// <summary>分项的固定输出顺序：先系统侧、再对话与工具，界面按这个顺序展开。</summary>
     private static readonly string[] KindOrder =

@@ -69,17 +69,13 @@ public sealed partial class ChatTools
         if (record is null)
             return $"没有找到会话「{id}」；可以先用 list_sessions 查看会话列表。";
 
-        var memory = new ChatMemory(
-            _settings,
-            store.SessionDirectory(record.Id, record.WorkspacePath),
-            "conversation.jsonl",
-            store.ProfilePath);
+        var transcript = new TranscriptStore(store.SessionDirectory(record.Id, record.WorkspacePath));
 
-        IReadOnlyList<MemoryTurn> turns;
+        IReadOnlyList<TranscriptEntry> turns;
         string? scope;
         if (rangeStart is not null || rangeEnd is not null)
         {
-            turns = memory.TurnsBetween(
+            turns = transcript.TurnsBetween(
                 rangeStart ?? DateTimeOffset.MinValue,
                 rangeEnd ?? DateTimeOffset.MaxValue,
                 includeTools: false);
@@ -88,7 +84,7 @@ public sealed partial class ChatTools
         else
         {
             maxTurns = Math.Clamp(maxTurns, 1, SessionHistoryMaxTurns);
-            turns = memory.RecentTurns(maxTurns, includeTools: false);
+            turns = transcript.RecentTurns(maxTurns, includeTools: false);
             scope = null;
         }
 
@@ -105,7 +101,7 @@ public sealed partial class ChatTools
             + $"更新于 {FormatSessionTime(record.UpdatedAt)}）{rangeText}：");
         foreach (var turn in turns)
         {
-            var role = string.Equals(turn.Role, ChatMemory.UserRole, StringComparison.OrdinalIgnoreCase)
+            var role = string.Equals(turn.Role, TranscriptRoles.User, StringComparison.OrdinalIgnoreCase)
                 ? "用户"
                 : "你";
             builder.Append('\n')

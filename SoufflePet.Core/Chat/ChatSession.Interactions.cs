@@ -26,7 +26,7 @@ public sealed partial class ChatSession
     private bool TargetsThisSession(string? sessionId) =>
         sessionId is { Length: > 0 }
             ? string.Equals(sessionId, Id, StringComparison.Ordinal)
-            : ReferenceEquals(CurrentTurn.Value, this);
+            : string.Equals(ToolInvocationContext.CurrentSessionId, Id, StringComparison.Ordinal);
 
     private void OnPluginUiRequested(PluginUiRequest request)
     {
@@ -41,7 +41,7 @@ public sealed partial class ChatSession
 
         lock (_gate)
         {
-            if (!_generating)
+            if (_phase != SessionPhase.Turn)
             {
                 request.Cancel();
                 return;
@@ -51,12 +51,10 @@ public sealed partial class ChatSession
                 ChatMessageKinds.PluginUi,
                 string.Empty,
                 pluginUi: new ChatPluginUiState(request.UiId, request.PluginId, request.View));
-            var index = _reply is { } reply ? _messages.IndexOf(reply) : -1;
-            if (index < 0) index = _messages.Count;
-            var beforeId = index < _messages.Count ? _messages[index].Id : null;
-            _messages.Insert(index, message);
+            var index = _reply is { } reply ? _projection.IndexOf(reply) : -1;
+            if (index < 0) index = _projection.Count;
+            _projection.Insert(index, message);
             _pluginUiMessages[request.UiId] = message.Id;
-            EmitLocked(new ChatOpMessageInsert(index, message.ToState(), beforeId));
         }
 
         request.Resolved += () => OnPluginUiResolved(request);
@@ -68,9 +66,7 @@ public sealed partial class ChatSession
         lock (_gate)
         {
             if (!_pluginUiMessages.Remove(request.UiId, out var messageId)) return;
-            var index = _messages.FindIndex(message => string.Equals(message.Id, messageId, StringComparison.Ordinal));
-            if (index >= 0) _messages.RemoveAt(index);
-            EmitLocked(new ChatOpMessageRemove(messageId));
+            _projection.RemoveById(messageId);
         }
     }
 
@@ -84,10 +80,9 @@ public sealed partial class ChatSession
             return;
         }
 
-        ChatAskState ask;
         lock (_gate)
         {
-            if (!_generating)
+            if (_phase != SessionPhase.Turn)
             {
                 request.Cancel();
                 return;
@@ -105,7 +100,7 @@ public sealed partial class ChatSession
 
             _askRequest = request;
             _ask = new ChatAskState(NewMessageId("ask"), questions);
-            ask = _ask;
+            var ask = _ask;
             EmitLocked(new ChatOpAsk(ask));
         }
 
@@ -126,11 +121,13 @@ public sealed partial class ChatSession
 
     private void OnFileShown(ChatFileDisplay display)
     {
-        if (!ReferenceEquals(CurrentTurn.Value, this) || _disposed) return;
+        var sessionId = string.IsNullOrEmpty(display.SessionId)
+            ? ToolInvocationContext.CurrentSessionId
+            : display.SessionId;
+        if (!string.Equals(sessionId, Id, StringComparison.Ordinal) || _disposed) return;
 
         try
         {
-            int index;
             long? size = null;
             if (File.Exists(display.FilePath)) size = new FileInfo(display.FilePath).Length;
 
@@ -142,32 +139,14 @@ public sealed partial class ChatSession
 
             lock (_gate)
             {
-                index = _reply is { } reply ? _messages.IndexOf(reply) : -1;
-                if (index < 0) index = _messages.Count;
-                var beforeId = index < _messages.Count ? _messages[index].Id : null;
-                _messages.Insert(index, message);
-                EmitLocked(new ChatOpMessageInsert(index, message.ToState(), beforeId));
+                var index = _reply is { } reply ? _projection.IndexOf(reply) : -1;
+                if (index < 0) index = _projection.Count;
+                _projection.Insert(index, message);
             }
         }
         catch (Exception ex)
         {
             Logger.Warning(ex, "show local file {Path} failed", display.FilePath);
-        }
-    }
-
-    private void OnFileEdited(ChatFileEdit edit)
-    {
-        if (!ReferenceEquals(CurrentTurn.Value, this) || _disposed) return;
-
-        // 工具在返回前记录差异；这里按 callId 缓存，等 LlmToolCallEvent 到达时并入工具气泡
-        lock (_gate) _pendingDiffs[edit.CallId] = edit.Diffs;
-    }
-
-    private IReadOnlyList<ChatFileDiffState>? TakePendingDiffs(string callId)
-    {
-        lock (_gate)
-        {
-            return _pendingDiffs.Remove(callId, out var diffs) && diffs.Count > 0 ? diffs : null;
         }
     }
 

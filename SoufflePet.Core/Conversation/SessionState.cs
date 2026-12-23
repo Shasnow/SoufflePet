@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Serilog;
 
-namespace SoufflePet.Core.Chat;
+namespace SoufflePet.Core.Conversation;
 
 /// <summary>
-/// 会话目录下 <c>state.json</c> 的落盘结构：父会话、历史窗口轮数、当前上下文占用。
+/// 会话目录下 <c>state.json</c> 的落盘结构：父会话、上下文策略、当前上下文占用。
 /// 字段只增不改，缺失字段按默认值处理。
 /// </summary>
 public sealed class SessionState
@@ -17,8 +15,14 @@ public sealed class SessionState
     /// <summary>子会话的父会话 id；普通会话为 null。</summary>
     public string? ParentSessionId { get; set; }
 
-    /// <summary>上次对话保存的窗口轮数；0 / null 表示没有记录。</summary>
-    public int? WindowTurns { get; set; }
+    /// <summary>
+    /// 上下文跳过的最早用户轮数：0 = 从第一轮开始（正常会话）；N = 从第 N 轮之后开始（/clear 或裁剪推进）。
+    /// null 表示没有记录（等同 0）。
+    /// </summary>
+    public int? ContextStartTurn { get; set; }
+
+    /// <summary>摘要覆盖到的用户轮序号（从会话开头数起）；null / 0 表示没有摘要。</summary>
+    public int? SummaryCoversThroughTurn { get; set; }
 
     /// <summary>服务端实测的上下文占用 token 数；null 表示没有可用数据（本地估算不入库）。</summary>
     public int? ContextInputTokens { get; set; }
@@ -36,23 +40,17 @@ public sealed class SessionState
     /// </summary>
     public List<PromptPart>? ContextParts { get; set; }
 
-    /// <summary>
-    /// 当前摘要覆盖了多少个用户轮次（从会话开头数起）；null 表示未知（旧版本摘要），
-    /// 回滚时按未知处理、清除摘要。用于判断回滚后摘要前缀是否仍然完整。
-    /// </summary>
-    public int? SummaryCoveredTurns { get; set; }
-
     public bool IsEmpty => ParentSessionId is null
-                           && WindowTurns is null
+                           && ContextStartTurn is null
+                           && SummaryCoversThroughTurn is null
                            && ContextInputTokens is null
                            && ContextEstimateAtCount is null
-                           && ContextParts is null
-                           && SummaryCoveredTurns is null;
+                           && ContextParts is null;
 }
 
 /// <summary>
 /// 读写会话目录里的 <c>state.json</c>。<see cref="ChatSessionStore" />（父会话）与
-/// <see cref="SoufflePet.Services.ChatMemory" />（窗口轮数 / 上下文水位）共用同一个文件，
+/// <see cref="ConversationStateStore" />（上下文策略 / 水位）共用同一个文件，
 /// 所以写入统一走「读最新 → 改字段 → 原子替换」，避免两边互相覆盖；字段清空后删除文件。
 /// </summary>
 public static class SessionStateFile

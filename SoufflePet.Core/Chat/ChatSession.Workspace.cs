@@ -166,7 +166,7 @@ public sealed partial class ChatSession
         ChatWorkspaceState? workspace;
         lock (_gate)
         {
-            if (_messages.Count > 0)
+            if (_transcript.GetSummary().MessageCount > 0)
                 throw new ChatSessionException("forbidden", "只有还没有消息的草稿会话可以切换工作区");
 
             _workspacePath = full;
@@ -181,7 +181,12 @@ public sealed partial class ChatSession
         }
 
         // 草稿还没有落盘内容：只把之后的写入指向新分组的会话目录
-        if (_directoryResolver is not null) _memory.Repoint(_directoryResolver(full));
+        if (_directoryResolver is not null)
+        {
+            var directory = _directoryResolver(full);
+            _transcript.Repoint(directory);
+            _state.Repoint(directory);
+        }
         RaiseSummary();
         return Task.FromResult(workspace);
     }
@@ -191,7 +196,6 @@ public sealed partial class ChatSession
     {
         var full = NormalizeDirectory(path);
         IReadOnlyList<ChatWorkspaceState> workspaces;
-        bool cleared;
         lock (_gate)
         {
             var key = full ?? path;
@@ -210,7 +214,7 @@ public sealed partial class ChatSession
                 _settings.WorkspaceNames = names;
             }
 
-            cleared = full is null
+            var cleared = full is null
                 ? string.Equals(_workspacePath, path, StringComparison.OrdinalIgnoreCase)
                 : string.Equals(_workspacePath, full, StringComparison.OrdinalIgnoreCase);
             if (cleared)
@@ -233,11 +237,10 @@ public sealed partial class ChatSession
     /// <summary>重命名工作区：只改展示名称，磁盘目录与会话分组不变。</summary>
     public Task<IReadOnlyList<ChatWorkspaceState>> RenameWorkspaceAsync(string path, string? name)
     {
-        string? full = NormalizeDirectory(path);
+        var full = NormalizeDirectory(path);
         if (full is null) throw new ChatSessionException("invalid_argument", "工作区目录不存在");
 
         IReadOnlyList<ChatWorkspaceState> workspaces;
-        ChatWorkspaceState? active;
         lock (_gate)
         {
             var known = _settings.WorkspacePaths.Any(item =>
@@ -260,7 +263,7 @@ public sealed partial class ChatSession
             _settings.Save();
 
             workspaces = SnapshotWorkspacesLocked();
-            active = ToWorkspace(_workspacePath);
+            var active = ToWorkspace(_workspacePath);
             EmitLocked(new ChatOpWorkspace(active, workspaces));
         }
 
@@ -302,7 +305,7 @@ public sealed partial class ChatSession
         {
             if (!_pluginUiMessages.ContainsKey(uiId))
                 throw new ChatSessionException("not_found", "这个插件界面已经结束");
-            pluginId = _messages.FirstOrDefault(message =>
+            pluginId = _projection.Messages.FirstOrDefault(message =>
                 message.PluginUi is { } state && string.Equals(state.UiId, uiId, StringComparison.Ordinal))
                 ?.PluginUi?.PluginId;
         }
@@ -322,7 +325,7 @@ public sealed partial class ChatSession
         {
             if (!_pluginUiMessages.ContainsKey(uiId))
                 throw new ChatSessionException("not_found", "这个插件界面已经结束");
-            pluginId = _messages.FirstOrDefault(message =>
+            pluginId = _projection.Messages.FirstOrDefault(message =>
                 message.PluginUi is { } state && string.Equals(state.UiId, uiId, StringComparison.Ordinal))
                 ?.PluginUi?.PluginId;
         }
@@ -334,10 +337,13 @@ public sealed partial class ChatSession
 
     public Task ExpandMessageAsync(string messageId, bool expanded)
     {
-        MessageState? message;
-        lock (_gate) message = _messages.FirstOrDefault(m => m.Id == messageId);
-        if (message is null) throw new ChatSessionException("not_found", "消息不存在");
-        PatchMessage(message, new ChatMessagePatch(Expanded: expanded));
+        lock (_gate)
+        {
+            var message = _projection.FindById(messageId);
+            if (message is null) throw new ChatSessionException("not_found", "消息不存在");
+            _projection.Patch(message, new ChatMessagePatch(Expanded: expanded));
+        }
+
         return Task.CompletedTask;
     }
 
@@ -365,9 +371,6 @@ public sealed partial class ChatSession
         }
     }
 
-    /// <summary>当前正在执行工具的会话 id；工具在子会话里运行，据此把子代理挂到正确的父会话下。</summary>
-    public static string? CurrentSessionId => CurrentTurn.Value?.Id;
-
     /// <summary>最近一条有正文的助手消息，供子代理等待结束后回传结论。</summary>
     public string? LastAssistantText
     {
@@ -375,7 +378,7 @@ public sealed partial class ChatSession
         {
             lock (_gate)
             {
-                return _messages
+                return _projection.Messages
                     .LastOrDefault(message => message.Kind == ChatMessageKinds.Assistant
                                               && !string.IsNullOrWhiteSpace(message.Text))
                     ?.Text;
@@ -393,10 +396,17 @@ public sealed partial class ChatSession
         {
             lock (_gate)
             {
-                var lastUserIndex = _messages.FindLastIndex(message => message.Kind == ChatMessageKinds.User);
-                for (var index = _messages.Count - 1; index > lastUserIndex; index--)
+                var lastUserIndex = -1;
+                for (var index = _projection.Count - 1; index >= 0; index--)
                 {
-                    var message = _messages[index];
+                    if (_projection.Messages[index].Kind != ChatMessageKinds.User) continue;
+                    lastUserIndex = index;
+                    break;
+                }
+
+                for (var index = _projection.Count - 1; index > lastUserIndex; index--)
+                {
+                    var message = _projection.Messages[index];
                     if (message.Kind == ChatMessageKinds.Assistant && !string.IsNullOrWhiteSpace(message.Text))
                         return message.Text;
                 }

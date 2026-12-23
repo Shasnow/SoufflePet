@@ -123,6 +123,7 @@ dotnet test SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj            
 | `/stop` | 停止当前正在生成的回复 |
 | `/rollback [序号 / 检查点ID]` | 把对话与工作区文件一起回滚到某一轮提问之前，并把提问回填输入框；仅桌面端可用 |
 | `/compact` | 手动压缩上下文 |
+| `/clear` | 清空当前会话的模型上下文、压缩摘要与回滚检查点（聊天记录、工作区与文件保留） |
 | `/help` | 列出全部命令 |
 
 已知命令由宿主执行、结果写进会话通知气泡，不进入模型上下文；未知的 `/xxx` 仍按普通文本发给模型。命令定义在 [SlashCommands.cs](SoufflePet.Core/Chat/SlashCommands.cs)。
@@ -156,7 +157,7 @@ dotnet test SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj            
 - 水位只认服务端返回的 `usage`；接口不回传用量时界面保持 `—`，也不会自动压缩。
 - 压缩失败（请求出错或模型没返回摘要）时退回按轮数丢弃，只保留最近 `HistoryKeepTurns` 轮（默认 30，至少 1），保证这次请求不因超窗失败，原因写进通知气泡。
 
-平时只按 token 预算压缩，历史随对话增长直到触发压缩；启动时按 `state.json` 记录的窗口轮数恢复，让重启后的第一次请求仍能命中服务端前缀缓存。
+上下文由 `ContextPolicy`（起始轮、摘要覆盖）从 `conversation.jsonl` 派生：`/clear` 只推进起始轮并清摘要/检查点、不改对话记录；`/compact` 只更新摘要与覆盖轮次。所有入口（重启、回滚、回合开始、工具循环中途）都按同一策略重建上下文，因此重启后的第一次请求仍能命中服务端前缀缓存。
 
 ### MCP 服务器
 
@@ -196,7 +197,7 @@ dotnet test SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj            
 | `qqbot` | 通过 QQ 官方机器人 API v2 接入 QQ：群聊 @ 与单聊消息提醒桌宠；被动回复窗口用尽时可回退主动消息 |
 | `loopback` | 本机调试用的回环消息平台，监听 `127.0.0.1:18765`，用于验证消息链路 |
 
-启用消息平台后，平台提醒固定投递到「平台消息」专用会话，不会切换你正在看的对话；回复仍由模型调用 `send_platform_message` 发回原平台会话。定时任务提醒同样进「定时任务」专用会话。平台命令（`/model`、`/stop`、`/help`）默认不执行，需在插件设置里指定「命令管理员」，结果回执到原会话。
+启用消息平台后，平台提醒固定投递到「平台消息」专用会话，不会切换你正在看的对话；回复仍由模型调用 `send_platform_message` 发回原平台会话。定时任务提醒按配置投递到目标任务会话；未指定时进入该任务在同工作区下的同名独立会话（目标会话已删除时也回退到该独立会话）。平台命令（`/model`、`/stop`、`/help`）默认不执行，需在插件设置里指定「命令管理员」，结果回执到原会话。
 
 清单字段、生命周期钩子、配置表单、消息平台接入与打包规则见[插件开发指南](docs/plugin-development.md)。
 
@@ -206,14 +207,14 @@ dotnet test SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj            
 
 ### 会话与长期记忆
 
-`ChatMemoryEnabled` 打开时，对话按工作区分组落盘到 `~/.souffle/sessions`：
+对话按工作区分组落盘到 `~/.souffle/sessions`（`ChatMemoryEnabled` 控制长期记忆档案的注入与 `remember`/`forget`，不影响对话记录落盘）：
 
 - `index.json` 保存会话索引（标题、更新时间、工作区、当前会话），侧栏历史列表据此恢复；
 - `<workspace-group>/<id>/conversation.jsonl` 记录每轮问答与工具调用，启动时据此重建请求上下文；
 - `diffs/` 存编辑工具的完整行级差异，按需加载，避免会话文件膨胀；
 - `checkpoints/` 每个用户轮次生成一个检查点（记录该轮时间与改动前的文件快照），保留最近 50 个，供消息菜单与 `/rollback` 使用；
 - `tool-results/` 存 `grep` / `glob` 超限时的完整结果；
-- `state.json` 存历史窗口轮数、上次实际输入 token、子会话的父会话 id，重启后据此恢复；
+- `state.json` 存上下文策略（起始轮、摘要覆盖轮次）、上次实际输入 token 与分项、子会话的父会话 id，重启后据此恢复；
 - `summary.md` 存上下文摘要正文；
 - `~/.souffle/memory.json` 存模型通过 `remember` 写入的事实，所有会话共享。
 

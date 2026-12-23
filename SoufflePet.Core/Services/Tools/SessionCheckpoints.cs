@@ -91,6 +91,23 @@ internal static class SessionCheckpoints
     }
 
     /// <summary>
+    /// 删除会话的全部检查点（<c>/clear</c> 时与上下文一起清空）：清空上下文后这些轮次的回滚已无意义，
+    /// 留着只会在命令面板里变成「该轮提问已不可用」。目录不存在时静默返回。
+    /// </summary>
+    public static void Clear(string sessionDirectory)
+    {
+        var root = Path.Combine(sessionDirectory, RootDirectoryName);
+        try
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Logger.Warning(ex, "clear checkpoints failed directory={Directory}", root);
+        }
+    }
+
+    /// <summary>
     /// 回滚到 <paramref name="checkpointId" /> 那一轮开始之前（撤销该轮及之后的所有文件改动）；
     /// id 为空时取最近一个检查点。<paramref name="fullPath" /> 非空时只回滚该文件。
     /// </summary>

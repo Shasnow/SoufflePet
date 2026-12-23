@@ -61,21 +61,13 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
     /// <summary>拖拽 / 粘贴落盘的附件保留天数；每次新增附件时顺手清理过期文件。</summary>
     private static readonly TimeSpan AttachmentRetention = TimeSpan.FromDays(7);
 
-    /// <summary>
-    /// 当前正在跑一轮对话的会话。工具线程发起插件 UI/提问/展示文件时，按它路由到正确的会话，
-    /// 多会话并行时不会串到别的窗口。
-    /// </summary>
-    private static readonly AsyncLocal<ChatSession?> CurrentTurn = new();
-
     private readonly Lock _gate = new();
-    private readonly List<MessageState> _messages = [];
+    private readonly MessageProjection _projection;
     private readonly List<AttachmentEntry> _attachments = [];
     private readonly List<ChatMessage> _history = [];
     /// <summary>恢复历史时暂存的预览工具结果：等真正要发请求前再按引用重读完整正文。</summary>
     private readonly List<PendingToolResult> _pendingToolResults = [];
     private readonly Queue<PendingTurn> _pendingTurns = new();
-    /// <summary>工具执行期间产生的文件差异：先按 callId 缓冲，等工具结束事件到达时并入气泡。</summary>
-    private readonly Dictionary<string, IReadOnlyList<ChatFileDiffState>> _pendingDiffs = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _sendGate = new(1, 1);
 
     private readonly SouffleSettings _settings;
@@ -84,20 +76,15 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
     private readonly UserQuestionService _questions;
     private readonly ChatFileService _files;
     private readonly IStatisticsService _statistics;
-    private readonly ChatMemory _memory;
+    private readonly TranscriptStore _transcript;
+    private readonly ConversationStateStore _state;
 
     private string _title;
     private string? _workspacePath;
     private string? _selectedModelKey;
     private string _draft = string.Empty;
-    private volatile bool _generating;
     /// <summary>最近一次活动时间（Environment.TickCount64），供管理器判断闲置会话是否可卸载。</summary>
     private long _lastActivityMilliseconds = Environment.TickCount64;
-    private bool _processingPending;
-    /// <summary>正在压缩上下文：期间的发送/排队轮次一律延后，避免与历史替换交错。</summary>
-    private bool _compacting;
-    /// <summary>正在回滚：期间禁止发送与启动排队轮次，避免与历史截断/重建交错。</summary>
-    private bool _rollingBack;
     /// <summary>手动压缩的取消源：压缩期间没有活动 turn，`/stop` 要靠它才能中断摘要生成。</summary>
     private CancellationTokenSource? _compactCts;
     private bool _disposed;
@@ -127,7 +114,6 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
     internal ChatSession(
         string id,
         string directory,
-        string profilePath,
         string title,
         string? workspacePath,
         string? modelKey,
@@ -151,13 +137,9 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
         _files = files;
         _statistics = statistics;
 
-        _memory = new ChatMemory(settings, directory, "conversation.jsonl", profilePath);
-
-        _pluginUi.UiRequested += OnPluginUiRequested;
-        _pluginUi.UiResolved += OnPluginUiResolved;
-        _questions.QuestionAsked += OnQuestionAsked;
-        _files.FileShown += OnFileShown;
-        _files.FileEdited += OnFileEdited;
+        _transcript = new TranscriptStore(directory);
+        _state = new ConversationStateStore(directory);
+        _projection = new MessageProjection(Emit);
 
         LoadRecentHistory();
 
@@ -165,30 +147,36 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
         // 压缩 / 按轮数丢弃时已经清过落盘缓存，这里直接读回可用值。
         // 估算基线与分项一并恢复：重启后分项还没重建，但实测值仍是权威总量，
         // 恢复同源分项才能继续展示「上下文构成」，而不是等下一次请求重新组装。
-        _contextTokensFromUsage = _memory.ContextInputTokens;
-        _contextEstimateAtCount = _memory.ContextEstimateAtCount;
-        _contextPartsCounted = _memory.ContextParts;
+        _contextTokensFromUsage = _state.ContextInputTokens;
+        _contextEstimateAtCount = _state.ContextEstimateAtCount;
+        _contextPartsCounted = _state.ContextParts;
     }
 
     public string Id { get; }
 
     /// <summary>
+    /// 注册到会话管理器后再订阅共享事件：并发打开同一 id 时未被采用的实例不会挂上处理器，
+    /// 避免它在构造期取消真正会话的插件 UI / 提问请求。
+    /// </summary>
+    internal void Attach()
+    {
+        _pluginUi.UiRequested += OnPluginUiRequested;
+        _pluginUi.UiResolved += OnPluginUiResolved;
+        _questions.QuestionAsked += OnQuestionAsked;
+        _files.FileShown += OnFileShown;
+    }
+
+    /// <summary>
     /// 会话落盘目录：检查点、tool-results 等会话级数据都写在这里，
     /// 与轮次内 <c>ToolInvocationContext.SessionDirectory</c> 指向的目录一致。
     /// </summary>
-    internal string SessionDirectory => _memory.SessionDirectory;
+    internal string SessionDirectory => _transcript.SessionDirectory;
 
     /// <summary>系统提示词快照跟着会话目录走：每个会话各自一份，随会话删除一起清理。</summary>
-    string? IChatSession.PromptSnapshotDirectory => SessionDirectory;
+    string IChatSession.PromptSnapshotDirectory => SessionDirectory;
 
     /// <summary>系统提示词快照已落盘的内容哈希；同一会话同一时刻只有一轮生成，无需加锁。</summary>
-    private string? _promptSnapshotHash;
-
-    string? IChatSession.PromptSnapshotHash
-    {
-        get => _promptSnapshotHash;
-        set => _promptSnapshotHash = value;
-    }
+    string? IChatSession.PromptSnapshotHash { get; set; }
 
     public string Title
     {
@@ -242,9 +230,7 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                if (_generating) throw new ChatSessionException("conflict", "正在生成回复，请先停止当前回复");
-                if (_compacting) throw new ChatSessionException("conflict", "正在压缩上下文，请稍候再发送");
-                if (_rollingBack) throw new ChatSessionException("conflict", "正在回滚会话，请稍候再发送");
+                EnsureIdleForSendLocked();
                 if (SelectedModelLocked() is not { } found)
                     throw new ChatSessionException("invalid_argument", "请先选择模型");
                 if (!IsUsable(found))
@@ -256,7 +242,8 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
                 model = found;
             }
 
-            selected = await Task.Run(() => PersistPendingImages(selected), cancellationToken).ConfigureAwait(false);
+            var s = selected;
+            selected = await Task.Run(() => PersistPendingImages(s), cancellationToken).ConfigureAwait(false);
 
             string requestText;
             string displayText;
@@ -264,9 +251,7 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                if (_generating) throw new ChatSessionException("conflict", "正在生成回复，请先停止当前回复");
-                if (_compacting) throw new ChatSessionException("conflict", "正在压缩上下文，请稍候再发送");
-                if (_rollingBack) throw new ChatSessionException("conflict", "正在回滚会话，请稍候再发送");
+                EnsureIdleForSendLocked();
 
                 // 附件气泡列出文件名；发给模型的正文统一附加 @绝对路径
                 var attachmentLines = string.Join("\n", selected.Select(a => $"[附件] {a.Name}"));
@@ -278,7 +263,6 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
 
                 turnTime = DateTimeOffset.Now;
                 var userMessage = NewMessage(ChatMessageKinds.User, displayText, time: turnTime);
-                _messages.Add(userMessage);
 
                 // 选中的附件随消息消费；未选中的（理论上页面上没有）继续留在草稿区
                 var ids = selected.Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
@@ -290,7 +274,7 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
                 requestText = string.Join("\n", new[] { text }.Concat(pathReferences).Where(line => line.Length > 0));
 
                 BeginTurnLocked();
-                EmitLocked(new ChatOpMessageAdd(userMessage.ToState()));
+                _projection.Add(userMessage);
                 EmitLocked(new ChatOpAttachments(SnapshotAttachmentsLocked()));
             }
 
@@ -335,13 +319,7 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
         $"{SystemInfoOpen}用户摸了摸你的头。{SystemInfoClose}", "🖐 摸摸头", isPlatformNotice: true);
 
     /// <summary>是否正在压缩上下文（压缩期间没有活动 turn，`/stop` 与界面据此区分状态）。</summary>
-    public bool Compacting
-    {
-        get
-        {
-            lock (_gate) return _compacting;
-        }
-    }
+    public bool Compacting => _phase == SessionPhase.Compacting;
 
     /// <summary>停止当前生成，或中断正在进行的上下文压缩。</summary>
     public Task StopAsync()
@@ -394,17 +372,14 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
             // 否则回复会写到它们上面的气泡里，压缩气泡看起来就「钉」在列表底部。
             if (_reply is { } reply
                 && reply.Text.Length == 0
-                && _messages.Count > 0
-                && ReferenceEquals(_messages[^1], reply))
+                && _projection.Last is { } last
+                && ReferenceEquals(last, reply))
             {
-                var index = _messages.Count - 1;
-                _messages.Insert(index, message);
-                EmitLocked(new ChatOpMessageInsert(index, message.ToState(), reply.Id));
+                _projection.Insert(_projection.Count - 1, message);
             }
             else
             {
-                _messages.Add(message);
-                EmitLocked(new ChatOpMessageAdd(message.ToState()));
+                _projection.Add(message);
             }
         }
 
@@ -424,59 +399,5 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
         long? Size)
     {
         public ChatAttachmentState ToState() => new(Id, Name, Path, IsImage, null, Size);
-    }
-
-    private sealed class MessageState
-    {
-        public required string Id { get; init; }
-
-        public required string Kind { get; set; }
-
-        public required string Text { get; set; }
-
-        public DateTimeOffset Time { get; init; }
-
-        public bool? Expanded { get; set; }
-
-        public bool? Pending { get; set; }
-
-        public bool? ReasoningDone { get; set; }
-
-        public ChatToolState? Tool { get; set; }
-
-        public ChatUsageState? Usage { get; set; }
-
-        public ChatAttachmentState? Attachment { get; set; }
-
-        public ChatPluginUiState? PluginUi { get; set; }
-
-        /// <summary>展示文本背后的原始内容；界面据此提供「查看原文」。</summary>
-        public string? RawText { get; set; }
-
-        public void Apply(ChatMessagePatch patch)
-        {
-            if (patch.Kind is not null) Kind = patch.Kind;
-            if (patch.Text is not null) Text = patch.Text;
-            if (patch.Expanded is { } expanded) Expanded = expanded;
-            if (patch.Pending is { } pending) Pending = pending;
-            if (patch.ReasoningDone is { } reasoningDone) ReasoningDone = reasoningDone;
-            if (patch.Tool is not null) Tool = patch.Tool;
-            if (patch.Usage is not null) Usage = patch.Usage;
-            if (patch.Attachment is not null) Attachment = patch.Attachment;
-        }
-
-        public ChatMessageState ToState() => new(
-            Id,
-            Kind,
-            Text,
-            Time,
-            Expanded,
-            Pending,
-            ReasoningDone,
-            Tool,
-            Usage,
-            Attachment,
-            PluginUi,
-            RawText);
     }
 }

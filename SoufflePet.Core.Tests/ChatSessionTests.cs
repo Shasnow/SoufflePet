@@ -120,6 +120,55 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ClearContextKeepsTranscriptButForgetsOnRestart()
+    {
+        IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>? next = null;
+        var llm = new FakeLlm((_, history, _) =>
+        {
+            next = history;
+            return Streams(new LlmTextDelta("好"));
+        });
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+
+        await session.SendAsync("记得这个问题", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        var result = await SlashCommands.ExecuteAsync(session, "/clear");
+        Assert.True(result.Success);
+
+        // 屏幕上的聊天记录保留，末尾是清空提示
+        Assert.Contains(session.Snapshot.Messages,
+            message => message.Kind == ChatMessageKinds.User && message.Text == "记得这个问题");
+        Assert.Contains(session.Snapshot.Messages, message => message.Kind == ChatMessageKinds.Assistant);
+        Assert.Equal(ChatMessageKinds.Notice, session.Snapshot.Messages.Last().Kind);
+
+        var id = session.Id;
+        await manager.DisposeAsync();
+        _manager = null!;
+
+        // 重启：屏幕记录照常恢复，但下一轮请求历史不含清空前的对话（windowTurns 已置 0）
+        var reopenedManager = new ChatSessionManager(_settings, _factory, _store);
+        try
+        {
+            var reopened = await reopenedManager.OpenAsync(id, CancellationToken.None);
+            Assert.Contains(reopened.Snapshot.Messages,
+                message => message.Kind == ChatMessageKinds.User && message.Text == "记得这个问题");
+
+            await reopened.SendAsync("新的问题", null, CancellationToken.None);
+            await reopened.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.NotNull(next);
+            Assert.DoesNotContain(next!, message => message.Text.Contains("记得这个问题"));
+            Assert.Contains(next!, message => message.Text.Contains("新的问题"));
+        }
+        finally
+        {
+            await reopenedManager.DisposeAsync();
+        }
+    }
+
+    [Fact]
     public async Task LoadsOlderMessagesFromDiskAfterRestart()
     {
         var llm = new FakeLlm((_, _, _) => Streams(new LlmTextDelta("好")));
@@ -1038,6 +1087,47 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task UnregisteredSessionDoesNotCancelSharedQuestion()
+    {
+        var llm = new FakeLlm((_, _, ct) => AskStreamAsync(ct));
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+
+        // 模拟并发打开同一 id 时在管理器锁外构造、但最终未被采用的实例
+        var duplicate = _factory.Create(
+            new SessionRecord(session.Id, session.Title, null, DateTimeOffset.Now, DateTimeOffset.Now,
+                0, null, _settings.ChatModelKey),
+            _store);
+        var resolvedWhenUiSeesIt = true;
+        _questions.QuestionAsked += request =>
+        {
+            resolvedWhenUiSeesIt = request.IsResolved;
+            request.Submit([new UserAnswer(request.Questions[0].Text, "A")]);
+        };
+
+        async IAsyncEnumerable<LlmStreamEvent> AskStreamAsync([EnumeratorCancellation] CancellationToken ct)
+        {
+            var answers = await _questions.AskAsync(
+                [new UserQuestion("选哪个", [new UserOption("A"), new UserOption("B")])], ct);
+            await Task.Yield();
+            yield return new LlmTextDelta(answers is { Count: > 0 } ? answers[0].Answer : "未回答");
+        }
+
+        try
+        {
+            await session.SendAsync("问个问题", null, CancellationToken.None);
+            await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.False(resolvedWhenUiSeesIt);
+            Assert.Equal("A", session.Snapshot.Messages.Last().Text);
+        }
+        finally
+        {
+            await duplicate.DisposeAsync();
+        }
+    }
+
+    [Fact]
     public async Task StopCancelsTurnAndKeepsPartialText()
     {
         var llm = new FakeLlm((_, _, ct) => SlowStreamAsync(ct));
@@ -1135,8 +1225,8 @@ public sealed class ChatSessionTests : IAsyncLifetime
         {
             yield return new LlmToolCallStartedEvent("call-1", "edit_file", "{\"path\":\"a.txt\"}");
             sessionDirectory = ToolInvocationContext.SessionDirectory;
-            _files.RecordEdit(new ChatFileEdit("call-1", [diff]));
-            yield return new LlmToolCallEvent("call-1", "edit_file", "{\"path\":\"a.txt\"}", "已编辑");
+            yield return new LlmToolCallEvent("call-1", "edit_file", "{\"path\":\"a.txt\"}", "已编辑",
+                Diffs: [diff]);
             yield return new LlmTextDelta("完成");
         }
 
@@ -1651,14 +1741,14 @@ public sealed class ChatSessionTests : IAsyncLifetime
     [Fact]
     public async Task ProfileIsSharedAcrossSessionMemories()
     {
-        var profile = Path.Combine(_root, "memory.json");
-        var a = new ChatMemory(_settings, Path.Combine(_root, "a"), "conversation.jsonl", profile);
-        var b = new ChatMemory(_settings, Path.Combine(_root, "b"), "conversation.jsonl", profile);
+        var profilePath = Path.Combine(_root, "memory.json");
+        var a = new MemoryProfile(_settings, profilePath);
+        var b = new MemoryProfile(_settings, profilePath);
 
         a.Remember("城市", "杭州");
         b.Remember("宠物", "猫");
 
-        var c = new ChatMemory(_settings, Path.Combine(_root, "c"), "conversation.jsonl", profile);
+        var c = new MemoryProfile(_settings, profilePath);
         var builder = new StringBuilder();
         c.BuildMemoryBlock(builder);
         Assert.Contains("城市", builder.ToString());
@@ -1670,11 +1760,10 @@ public sealed class ChatSessionTests : IAsyncLifetime
     public void SummaryIsStoredAsPlainMarkdown()
     {
         var root = Path.Combine(_root, "summary-md");
-        var profile = Path.Combine(_root, "memory.json");
-        var memory = new ChatMemory(_settings, root, "conversation.jsonl", profile);
+        var state = new ConversationStateStore(root);
         const string body = "## 要点\n\n- 用户在做上下文压缩\n- 已确认 128K 窗口";
 
-        memory.SaveSummary(body);
+        state.SaveSummary(body);
 
         // 落盘的就是模型写出的 Markdown 原文：没有 JSON 包装，换行原样保留
         var file = Path.Combine(root, "summary.md");
@@ -1682,11 +1771,11 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.Equal(body, File.ReadAllText(file));
         Assert.False(File.Exists(Path.Combine(root, "summary.json")));
         // 内存里仍然是可直接挂进请求历史的摘要块
-        Assert.Equal($"<conversation_summary>\n{body}\n</conversation_summary>", memory.Summary);
+        Assert.Equal($"<conversation_summary>\n{body}\n</conversation_summary>", state.Summary);
 
         // 重启后按同一份 Markdown 重建摘要块
-        var reopened = new ChatMemory(_settings, root, "conversation.jsonl", profile);
-        Assert.Equal(memory.Summary, reopened.Summary);
+        var reopened = new ConversationStateStore(root);
+        Assert.Equal(state.Summary, reopened.Summary);
 
         // 清除时文件一起删掉
         reopened.ClearSummary();
@@ -1766,7 +1855,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
     [Fact]
     public async Task CleanupRemovesAttachmentsOlderThanSevenDays()
     {
-        var directory = Path.Combine(ChatMemory.SouffleHome, "attachments", "old-session");
+        var directory = Path.Combine(SoufflePaths.Root, "attachments", "old-session");
         Directory.CreateDirectory(directory);
         var expired = Path.Combine(directory, "expired.txt");
         var fresh = Path.Combine(directory, "fresh.txt");
@@ -1858,17 +1947,17 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
         var id = session.Id;
         var directory = _store.SessionDirectory(id);
-        // 模拟“旧摘要覆盖 8 轮、检查点却只捕获了 2 轮尾部窗口”的历史状态
+        // 模拟“旧摘要覆盖 8 轮、检查点却只捕获了窄窗口”的历史状态
         var checkpoint = new TurnCheckpoint(directory, turnTimes[6],
-            windowTurns: 2, contextInputTokens: 42);
+            contextPolicy: new ContextPolicy(StartTurn: 0, SummaryCoversThroughTurn: 8), contextInputTokens: 42);
 
         await manager.DisposeAsync();
         _manager = null!;
         File.WriteAllText(Path.Combine(directory, "summary.md"), "旧摘要");
         SessionStateFile.Update(directory, state =>
         {
-            state.SummaryCoveredTurns = 8;
-            state.WindowTurns = 2;
+            state.SummaryCoversThroughTurn = 8;
+            state.ContextStartTurn = 0;
             state.ContextInputTokens = 999;
         });
 
@@ -1892,6 +1981,135 @@ public sealed class ChatSessionTests : IAsyncLifetime
             Assert.False(usage.Counted);
             Assert.True(usage.Tokens > 42, $"水位应按 6 轮历史估算，实际 {usage.Tokens}");
             Assert.False(File.Exists(Path.Combine(directory, "summary.md")));
+        }
+        finally
+        {
+            await reopenedManager.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task RollbackUsesCurrentSummaryCoverageAfterLaterCompaction()
+    {
+        _settings.DefaultContextWindowTokens = 64 * 1024;
+        IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>? nextHistory = null;
+        var llm = new FakeLlm((_, history, _) =>
+        {
+            nextHistory = history;
+            return Streams(new LlmTextDelta("回复"));
+        });
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+
+        var turnTimes = new List<DateTimeOffset>();
+        for (var i = 1; i <= 6; i++)
+        {
+            await session.SendAsync($"问题{i}", null, CancellationToken.None);
+            await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            turnTimes.Add(session.Snapshot.Messages
+                .Last(message => message.Kind == ChatMessageKinds.User).Time);
+        }
+
+        var id = session.Id;
+        var directory = _store.SessionDirectory(id);
+        // 检查点记录的是压缩前的旧摘要（覆盖到第 3 轮）
+        var checkpoint = new TurnCheckpoint(directory, turnTimes[4],
+            contextPolicy: new ContextPolicy(StartTurn: 0, SummaryCoversThroughTurn: 3));
+
+        await manager.DisposeAsync();
+        _manager = null!;
+        // 检查点之后又压缩过：当前摘要已经覆盖到第 5 轮（包含即将被回滚删除的第 5 轮）
+        File.WriteAllText(Path.Combine(directory, "summary.md"), "检查点之后的新摘要");
+        SessionStateFile.Update(directory, state =>
+        {
+            state.ContextStartTurn = 0;
+            state.SummaryCoversThroughTurn = 5;
+            state.ContextInputTokens = null;
+        });
+
+        var reopenedManager = new ChatSessionManager(_settings, _factory, _store);
+        try
+        {
+            var reopened = await reopenedManager.OpenAsync(id, CancellationToken.None);
+            var result = await reopened.RollbackToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
+
+            Assert.True(result.Success);
+            Assert.Equal("问题5", result.Draft);
+            // 当前摘要覆盖到已删除的第 5 轮：必须失效并清除，不能沿用检查点里的 covers=3
+            Assert.False(File.Exists(Path.Combine(directory, "summary.md")));
+            Assert.Equal(new ContextPolicy(0, 0), new ConversationStateStore(directory).ContextPolicy);
+
+            await reopened.SendAsync("回滚后的新问题", null, CancellationToken.None);
+            await reopened.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.NotNull(nextHistory);
+            Assert.DoesNotContain(nextHistory!, message => message.Text.Contains("检查点之后的新摘要"));
+            Assert.DoesNotContain(nextHistory!, message => message.Text.Contains("问题5"));
+            Assert.Contains(nextHistory!, message => message.Text.Contains("问题1"));
+            Assert.Contains(nextHistory!, message => message.Text.Contains("回滚后的新问题"));
+        }
+        finally
+        {
+            await reopenedManager.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task RollbackKeepsCurrentSummaryWhenSnapshotPredatesIt()
+    {
+        IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>? nextHistory = null;
+        var llm = new FakeLlm((_, history, _) =>
+        {
+            nextHistory = history;
+            return Streams(new LlmTextDelta("回复"));
+        });
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+
+        var turnTimes = new List<DateTimeOffset>();
+        for (var i = 1; i <= 6; i++)
+        {
+            await session.SendAsync($"问题{i}", null, CancellationToken.None);
+            await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            turnTimes.Add(session.Snapshot.Messages
+                .Last(message => message.Kind == ChatMessageKinds.User).Time);
+        }
+
+        var id = session.Id;
+        var directory = _store.SessionDirectory(id);
+        // 检查点创建时还没有摘要
+        var checkpoint = new TurnCheckpoint(directory, turnTimes[4],
+            contextPolicy: new ContextPolicy(StartTurn: 0, SummaryCoversThroughTurn: 0));
+
+        await manager.DisposeAsync();
+        _manager = null!;
+        // 检查点之后才压缩出摘要，覆盖前 2 轮，仍落在回滚后剩余的 4 轮范围内
+        File.WriteAllText(Path.Combine(directory, "summary.md"), "覆盖前两轮的摘要");
+        SessionStateFile.Update(directory, state =>
+        {
+            state.ContextStartTurn = 0;
+            state.SummaryCoversThroughTurn = 2;
+            state.ContextInputTokens = null;
+        });
+
+        var reopenedManager = new ChatSessionManager(_settings, _factory, _store);
+        try
+        {
+            var reopened = await reopenedManager.OpenAsync(id, CancellationToken.None);
+            var result = await reopened.RollbackToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
+
+            Assert.True(result.Success);
+            // 快照里 covers=0，但当前持久化的摘要仍然有效：保留摘要，并把覆盖数写回策略
+            Assert.True(File.Exists(Path.Combine(directory, "summary.md")));
+            Assert.Equal(new ContextPolicy(0, 2), new ConversationStateStore(directory).ContextPolicy);
+
+            await reopened.SendAsync("回滚后的新问题", null, CancellationToken.None);
+            await reopened.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.NotNull(nextHistory);
+            Assert.Contains(nextHistory!, message => message.Text.Contains("覆盖前两轮的摘要"));
+            Assert.DoesNotContain(nextHistory!, message => message.Text.Contains("问题1"));
+            Assert.DoesNotContain(nextHistory!, message => message.Text.Contains("问题2"));
+            Assert.Contains(nextHistory!, message => message.Text.Contains("问题3"));
+            Assert.Contains(nextHistory!, message => message.Text.Contains("问题4"));
         }
         finally
         {
@@ -2004,6 +2222,50 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
         Assert.Contains(published, state => state is null);
         Assert.Null(session.Snapshot.ContextUsage);
+    }
+
+    [Fact]
+    public async Task OperationGuardsFollowSingleSessionPhase()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var llm = new FakeLlm((_, _, _) => SlowTurn());
+        async IAsyncEnumerable<LlmStreamEvent> SlowTurn()
+        {
+            started.TrySetResult();
+            await gate.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.Yield();
+            yield return new LlmTextDelta("回复");
+        }
+
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+
+        await session.SendAsync("进行中的一轮", null, CancellationToken.None);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // 生成中：发送、压缩、清空、回滚都由同一个 phase 拦截
+        var sendConflict = await Assert.ThrowsAsync<ChatSessionException>(
+            () => session.SendAsync("并发发送", null, CancellationToken.None));
+        Assert.Equal("conflict", sendConflict.Code);
+
+        var compact = await session.CompactAsync();
+        Assert.Equal(CompactionStatus.Failed, compact.Status);
+        Assert.Contains("正在生成回复", compact.Message);
+
+        var clear = await SlashCommands.ExecuteAsync(session, "/clear");
+        Assert.False(clear.Success);
+        Assert.Contains("正在生成回复", clear.Message);
+
+        var rollback = await session.RollbackToCheckpointAsync("missing", null, CancellationToken.None);
+        Assert.Equal(SessionRollbackStatus.Conflict, rollback.Status);
+
+        gate.SetResult();
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        // 回合结束后 phase 回到 Idle，操作恢复可用
+        var cleared = await SlashCommands.ExecuteAsync(session, "/clear");
+        Assert.True(cleared.Success);
     }
 
     [Fact]

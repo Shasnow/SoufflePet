@@ -20,6 +20,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
 
     private SouffleSettings _settings = null!;
     private ChatSessionManager _manager = null!;
+    private FakeLlm _llm = null!;
 
     public Task InitializeAsync()
     {
@@ -39,9 +40,10 @@ public sealed class SlashCommandTests : IAsyncLifetime
         _settings.ChatModelKey = _settings.ChatModels[0].Key;
 
         var store = new ChatSessionStore(Path.Combine(_root, "sessions"), Path.Combine(_root, "memory.json"));
+        _llm = new FakeLlm();
         var factory = new ChatSessionFactory(
             _settings,
-            new FakeLlm(),
+            _llm,
             new PluginUiService(),
             new UserQuestionService(),
             new ChatFileService(),
@@ -98,6 +100,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
         Assert.Equal("model", SlashCommandCatalog.Find("MODELS")!.Name);
         Assert.Equal("help", SlashCommandCatalog.Find("?")!.Name);
         Assert.Equal("compact", SlashCommandCatalog.Find("compress")!.Name);
+        Assert.Equal("clear", SlashCommandCatalog.Find("clear")!.Name);
         Assert.Null(SlashCommandCatalog.Find("nope"));
         Assert.Equal("model", SlashCommandCatalog.All[0].Name);
         Assert.Equal("rollback", SlashCommandCatalog.Find("rollback")!.Name);
@@ -105,6 +108,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
         Assert.Equal("rollback", SlashCommandCatalog.Find("checkpoint")!.Name);
         Assert.Contains("/model [模型名称/模型ID]", SlashCommandCatalog.HelpText());
         Assert.Contains("/compact", SlashCommandCatalog.HelpText());
+        Assert.Contains("/clear", SlashCommandCatalog.HelpText());
         Assert.Contains("/rollback [序号/检查点ID]", SlashCommandCatalog.HelpText());
     }
 
@@ -218,6 +222,54 @@ public sealed class SlashCommandTests : IAsyncLifetime
         var approval = await SlashCommands.ExecuteAsync(session, "/approval full");
         Assert.False(approval.Success);
         Assert.Contains("/help", approval.Message);
+    }
+
+    [Fact]
+    public async Task ExecuteClearKeepsTranscriptButDropsContext()
+    {
+        var session = _manager.ActiveSession!;
+        await SendTurn(session, "清空前的问题");
+        Assert.NotEmpty(session.ListRollbackCheckpoints());
+
+        var result = await SlashCommands.ExecuteAsync(session, "/clear");
+
+        Assert.True(result.Success);
+        Assert.Equal("clear", result.CommandName);
+        // 聊天记录保留（旧提问与回复都还在），末尾是清空提示
+        Assert.Contains(session.Snapshot.Messages,
+            message => message.Kind == ChatMessageKinds.User && message.Text == "清空前的问题");
+        Assert.Contains(session.Snapshot.Messages, message => message.Kind == ChatMessageKinds.Assistant);
+        var notice = session.Snapshot.Messages.Last();
+        Assert.Equal(ChatMessageKinds.Notice, notice.Kind);
+        Assert.Contains("已清空", notice.Text);
+        // 回滚检查点一并清空：/rollback 不再列出已无意义的轮次
+        Assert.Empty(session.ListRollbackCheckpoints());
+
+        // 再发一轮：请求历史里不再包含清空前的对话
+        await SendTurn(session, "清空后的问题");
+        var history = _llm.LastHistory!;
+        Assert.DoesNotContain(history, message => message.Text.Contains("清空前的问题"));
+        Assert.Contains(history, message => message.Text.Contains("清空后的问题"));
+    }
+
+    [Fact]
+    public async Task ClearThenRollbackKeepsContextEmpty()
+    {
+        var session = _manager.ActiveSession!;
+        await SendTurn(session, "清空前的旧对话");
+        await SlashCommands.ExecuteAsync(session, "/clear");
+        await SendTurn(session, "清空后的一轮");
+
+        // 回滚掉清空后的一轮：检查点里的 policy 快照本身就带清空边界，上下文应回到空白，
+        // 而不是把 conversation.jsonl 里清空前的旧对话重新装回
+        var rollback = await SlashCommands.ExecuteAsync(session, "/rollback 1");
+        Assert.True(rollback.Success);
+
+        await SendTurn(session, "回滚后的新问题");
+        var history = _llm.LastHistory!;
+        Assert.DoesNotContain(history, message => message.Text.Contains("清空前的旧对话"));
+        Assert.DoesNotContain(history, message => message.Text.Contains("清空后的一轮"));
+        Assert.Contains(history, message => message.Text.Contains("回滚后的新问题"));
     }
 
     [Fact]
@@ -460,12 +512,16 @@ public sealed class SlashCommandTests : IAsyncLifetime
 
     private sealed class FakeLlm : ILlmChatService
     {
+        /// <summary>最近一次发给模型的请求历史（用于断言上下文是否已清空）。</summary>
+        public IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>? LastHistory { get; private set; }
+
         public async IAsyncEnumerable<LlmStreamEvent> StreamAsync(
             ChatModelConfig model,
             IReadOnlyList<Microsoft.Extensions.AI.ChatMessage> history,
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken,
             IChatSession? session = null)
         {
+            LastHistory = history;
             await Task.Yield();
             yield return new LlmTextDelta("ok");
         }
