@@ -87,18 +87,6 @@ public sealed partial class ChatTools
     /// <summary>每个问题的预设选项上限，超出的忽略。</summary>
     private const int AskUserMaxOptions = 6;
 
-    /// <summary>联网搜索接口（百度千帆 AI 搜索）：POST + Bearer API Key。</summary>
-    private const string WebSearchEndpoint = "https://qianfan.baidubce.com/v2/ai_search/web_search";
-
-    /// <summary>联网搜索使用的命名 HttpClient（在组合根注册，超时 20 秒）。</summary>
-    public const string WebSearchClientName = "web-search";
-
-    /// <summary>单条搜索摘要回传给模型的最大长度，超出截断。</summary>
-    private const int SearchSnippetMaxLength = 400;
-
-    /// <summary>搜索结果整体回传给模型的最大长度，超出截断。</summary>
-    private const int SearchOutputMaxLength = 6000;
-
     /// <summary>定时任务内容在列表与详情里的预览长度，超出截断。</summary>
     private const int TaskContentPreviewLength = 80;
 
@@ -112,7 +100,6 @@ public sealed partial class ChatTools
     private const int MaxTaskIntervalMinutes = 10080;
 
     private readonly SouffleSettings _settings;
-    private readonly IHttpClientFactory _httpClientFactory;
     private readonly IPetController _expressions;
     private readonly MemoryProfile _profile;
     private readonly ISkillService _skills;
@@ -126,7 +113,6 @@ public sealed partial class ChatTools
 
     public ChatTools(
         SouffleSettings settings,
-        IHttpClientFactory httpClientFactory,
         IPetController expressions,
         MemoryProfile memory,
         ISkillService skills,
@@ -139,7 +125,6 @@ public sealed partial class ChatTools
         ISubagentService subagents)
     {
         _settings = settings;
-        _httpClientFactory = httpClientFactory;
         _expressions = expressions;
         _profile = memory;
         _skills = skills;
@@ -152,10 +137,6 @@ public sealed partial class ChatTools
         _subagents = subagents;
         LocalTools =
         [
-            AIFunctionFactory.Create(
-                WebSearch,
-                ToolNames.WebSearch,
-                "Search the web for current information"),
             AIFunctionFactory.Create(
                 GetExpressions,
                 ToolNames.GetExpressions,

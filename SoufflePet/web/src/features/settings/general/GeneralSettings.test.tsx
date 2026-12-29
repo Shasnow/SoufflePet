@@ -10,12 +10,12 @@ const payload: GeneralSettingsPayload = {
   fields: [
     { key: 'TimeAwarenessEnabled', label: '时间感知', kind: 'boolean', value: true },
     { key: 'DefaultContextWindowTokens', label: '默认上下文窗口 (token)', kind: 'number', value: 131072 },
-    { key: 'WebSearchApiKey', label: '联网搜索 API Key', kind: 'password', value: 'sk-test' },
+    { key: 'SamplePassword', label: '示例密钥', kind: 'password', value: 'sk-test' },
   ],
   groups: [
     {
       title: '对话与 AI',
-      keys: ['TimeAwarenessEnabled', 'DefaultContextWindowTokens', 'WebSearchApiKey'],
+      keys: ['TimeAwarenessEnabled', 'DefaultContextWindowTokens', 'SamplePassword'],
     },
   ],
 }
@@ -68,7 +68,7 @@ describe('GeneralSettings', () => {
 
   it('保存后密码框恢复隐藏', async () => {
     render(<GeneralSettings />)
-    const keyInput = (await screen.findByLabelText('联网搜索 API Key')) as HTMLInputElement
+    const keyInput = (await screen.findByLabelText('示例密钥')) as HTMLInputElement
     expect(keyInput.type).toBe('password')
 
     fireEvent.click(screen.getByRole('button', { name: '显示内容' }))
@@ -77,7 +77,7 @@ describe('GeneralSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存通用设置' }))
 
     await waitFor(() => {
-      expect((screen.getByLabelText('联网搜索 API Key') as HTMLInputElement).type).toBe('password')
+      expect((screen.getByLabelText('示例密钥') as HTMLInputElement).type).toBe('password')
     })
   })
 

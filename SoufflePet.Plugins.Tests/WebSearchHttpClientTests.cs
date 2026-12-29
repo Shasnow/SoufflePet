@@ -5,12 +5,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
+using SoufflePet.Plugins.WebSearch;
 using Xunit;
 
-namespace SoufflePet.Core.Tests;
+namespace SoufflePet.Plugins.Tests;
 
 /// <summary>
 /// 双栈竞速连接：模拟「IPv6 黑洞排第一、IPv4 秒连」，验证首次搜索不再被拖到超时。

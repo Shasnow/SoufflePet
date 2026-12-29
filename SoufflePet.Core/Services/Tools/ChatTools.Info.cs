@@ -3,12 +3,11 @@
 
 using System.ComponentModel;
 using System.Text;
-using System.Text.Json;
 
 namespace SoufflePet.Core.Services.Tools;
 
 /// <summary>
-/// 联网搜索、统计、表情/记忆/技能、插件管理与消息平台等查询与转发型工具。
+/// 统计、表情/记忆/技能、插件管理与消息平台等查询与转发型工具。
 /// </summary>
 public sealed partial class ChatTools
 {
@@ -26,89 +25,6 @@ public sealed partial class ChatTools
             ? $"没有名为「{item}」的统计项，可查询：{string.Join("、", items.Select(x => x.Label))}。"
             : $"{hit.Label}：{hit.Value}";
     }
-
-    /// <summary>
-    /// 联网搜索：把关键词交给百度千帆 AI 搜索，汇总返回网页的标题、链接与摘要。
-    /// 摘要与总量都做截断，避免一次调用把上下文撑爆。
-    /// </summary>
-    private async Task<string> WebSearch(
-        [Description("Search keywords; Baidu only uses the first 72 characters")]
-        string query,
-        [Description("Time range: week, month, semiyear, year; omitted means no limit")]
-        string? recency = null,
-        CancellationToken cancellationToken = default)
-    {
-        var apiKey = _settings.WebSearchApiKey;
-        if (string.IsNullOrWhiteSpace(apiKey))
-            return "联网搜索未配置：请在 SoufflePet.json 中填写 WebSearchApiKey（百度千帆 API Key）后重启应用。";
-
-        query = query.Trim();
-        if (query.Length == 0) return "搜索关键词不能为空。";
-
-        var payload = new Dictionary<string, object?>
-        {
-            ["messages"] = new[] { new { role = "user", content = query } },
-            ["search_source"] = "baidu_search_v2",
-            ["edition"] = "standard",
-            ["resource_type_filter"] = new[] { new { type = "web", top_k = 10 } },
-        };
-        if (!string.IsNullOrWhiteSpace(recency)) payload["search_recency_filter"] = recency.Trim();
-
-        using var request = new HttpRequestMessage(HttpMethod.Post, WebSearchEndpoint);
-        request.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-        request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {apiKey}");
-
-        using var response = await _httpClientFactory.CreateClient(WebSearchClientName)
-            .SendAsync(request, cancellationToken).ConfigureAwait(false);
-        var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-            return $"联网搜索失败（HTTP {(int)response.StatusCode}）：{Truncate(body, 300)}";
-
-        using var document = JsonDocument.Parse(body);
-        var root = document.RootElement;
-        if (root.TryGetProperty("code", out var code) && code.ValueKind != JsonValueKind.Null)
-            return $"联网搜索失败（{code.GetRawText()}）：{ReadString(root, "message")}".Trim();
-
-        if (!root.TryGetProperty("references", out var references) || references.ValueKind != JsonValueKind.Array)
-            return "联网搜索没有返回结果。";
-
-        var builder = new StringBuilder("联网搜索结果：");
-        var count = 0;
-        foreach (var item in references.EnumerateArray())
-        {
-            if (item.ValueKind != JsonValueKind.Object) continue;
-            // 本次只请求网页，视频/图片等结果直接跳过
-            if (ReadString(item, "type") is { } type &&
-                !string.Equals(type, "web", StringComparison.OrdinalIgnoreCase)) continue;
-
-            var url = ReadString(item, "url");
-            if (string.IsNullOrWhiteSpace(url)) continue;
-
-            var title = ReadString(item, "title") ?? ReadString(item, "web_anchor") ?? "(无标题)";
-            var snippet = ReadString(item, "snippet") ?? ReadString(item, "content") ?? string.Empty;
-            var date = ReadString(item, "date");
-            var site = ReadString(item, "website");
-
-            builder.Append("\n\n").Append(++count).Append(". ").Append(title);
-            if (!string.IsNullOrEmpty(date)) builder.Append("（").Append(date).Append("）");
-            builder.Append('\n').Append(url);
-            if (!string.IsNullOrWhiteSpace(site)) builder.Append("\n来源：").Append(site);
-            if (snippet.Length > 0) builder.Append('\n').Append(Truncate(snippet.Trim(), SearchSnippetMaxLength));
-
-            if (builder.Length >= SearchOutputMaxLength)
-            {
-                builder.Append("\n…（结果过多，已截断）");
-                break;
-            }
-        }
-
-        return count == 0 ? "联网搜索没有返回网页结果。" : builder.ToString();
-    }
-
-    private static string? ReadString(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
 
     private static string Truncate(string text, int max) =>
         text.Length <= max ? text : text[..max] + "…";

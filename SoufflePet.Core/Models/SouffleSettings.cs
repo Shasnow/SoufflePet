@@ -137,12 +137,6 @@ public partial class SouffleSettings : ObservableValidator
     public ObservableCollection<ChatModelConfig> ChatModels { get; } = [];
 
     [ObservableProperty]
-    [Display(Name = "联网搜索 API Key", GroupName = "对话与 AI", Order = 70)]
-    [DataType(DataType.Password)]
-    [Description("联网搜索用的百度千帆 API Key（web_search 工具）；留空时该工具会提示未配置")]
-    public partial string WebSearchApiKey { get; set; } = string.Empty;
-
-    [ObservableProperty]
     [Description("当前选择的对话模型：提供商/模型标识，为空表示未选择")]
     public partial string ChatModelKey { get; set; } = string.Empty;
 

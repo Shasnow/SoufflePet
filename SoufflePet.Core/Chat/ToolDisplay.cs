@@ -51,7 +51,6 @@ public static class ToolDisplay
 
         return name switch
         {
-            ToolNames.WebSearch => Compose("搜索", ReadString(root, "query")),
             "web_fetch" => Compose("抓取网页", ReadString(root, "url")),
             ToolNames.GetExpressions => "查看表情",
             ToolNames.SetExpression => ReadString(root, "name") is { Length: > 0 } expression

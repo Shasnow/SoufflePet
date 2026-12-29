@@ -9,7 +9,6 @@ namespace SoufflePet.Core.Services.Tools;
 /// </summary>
 internal static class ToolNames
 {
-    public const string WebSearch = "web_search";
     public const string GetExpressions = "get_expressions";
     public const string SetExpression = "set_expression";
     public const string ReadFile = "read_file";

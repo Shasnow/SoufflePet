@@ -382,13 +382,12 @@ const GENERAL_FIELDS: GeneralFieldSpec[] = [
   { key: 'MaxToolRounds', label: '最大工具调用轮数', description: '单轮对话里模型最多连续调用工具的轮数。', kind: 'number' },
   { key: 'MaxSubagentDepth', label: '子代理最大嵌套深度', description: '超过此深度将拒绝创建子代理。', kind: 'number' },
   { key: 'HistoryKeepTurns', label: '历史保留轮数', description: '压缩失败时最多保留的最近轮数。', kind: 'number' },
-  { key: 'WebSearchApiKey', label: '联网搜索 API Key', description: '百度千帆 Key；留空则 web_search 提示未配置。', kind: 'password' },
 ]
 
 const GENERAL_GROUPS: { title: string; keys: string[] }[] = [
   {
     title: '对话与 AI',
-    keys: ['TimeAwarenessEnabled', 'MaxToolRounds', 'DefaultContextWindowTokens', 'ContextCompactionTriggerPercent', 'MaxSubagentDepth', 'HistoryKeepTurns', 'WebSearchApiKey'],
+    keys: ['TimeAwarenessEnabled', 'MaxToolRounds', 'DefaultContextWindowTokens', 'ContextCompactionTriggerPercent', 'MaxSubagentDepth', 'HistoryKeepTurns'],
   },
 ]
 
@@ -439,7 +438,6 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
     ContextCompactionTriggerPercent: 80,
     MaxSubagentDepth: 2,
     HistoryKeepTurns: 30,
-    WebSearchApiKey: '',
   }
 
   let mockSlotMode: MockSlotMode = 'fast'

@@ -5,6 +5,7 @@
 .verifybuild
 .vscode
 .commandcode
+.claude
 obj
 bin
 tools

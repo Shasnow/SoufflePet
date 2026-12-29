@@ -52,7 +52,7 @@
 | `Agent/` | `SoufflePet.Core.Agent` | 回合运行时：`AgentTurn`（回合/工具循环与追踪）、`SystemPromptBuilder`、`ToolRunner`、`ToolsetBuilder` |
 | `Chat/` | `SoufflePet.Core.Chat` | 会话状态机（`SessionPhase`）、`MessageProjection`、上下文预算守卫、会话管理器、索引/存储、触发路由、命令解析、压缩纯算法与水位计量、diff |
 | `Services/Llm/` | `SoufflePet.Core.Services.Llm` | LLM 传输门面 `LlmChatService` 与流事件、模型目录、token 估算、Web 搜索 |
-| `Services/Tools/` | `SoufflePet.Core.Services.Tools` | 主程序内置工具实现（文件、命令、搜索、会话、调度、统计、表情等）、工具名、检查点 |
+| `Services/Tools/` | `SoufflePet.Core.Services.Tools` | 主程序内置工具实现（文件、命令、会话、调度、统计、表情等）、工具名、检查点 |
 | `Services/Subagents/` | `SoufflePet.Core.Services.Subagents` | 子代理创建与等待 |
 | `Services/Memory/` | `SoufflePet.Core.Services.Memory` | 长期记忆：`MemoryProfile` 档案（memory.json） |
 | `Services/Skills/` | `SoufflePet.Core.Services.Skills` | 技能发现、读取与安装 |

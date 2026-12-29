@@ -139,9 +139,11 @@ dotnet test SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj            
 - **协作**：`ask_user` 向用户提问（分页面板 + 预设选项 + 自由输入）；`remember` / `forget` 读写长期记忆；`read_skill` 读取技能正文；`list_plugins` / `reload_plugins` / `set_plugin_enabled` 管理插件。
 - **平台**：`list_platform_conversations`、`get_platform_messages`、`send_platform_message` 在不同消息平台会话间收发。
 
-窗口列表、截屏与键鼠操作由 `computer-use` 插件提供，浏览器操作由 `browser-use` 插件提供。每轮最多 `MaxToolRounds` 次调用（默认 10）。工具调用前可由插件拦截器介入：内置 `approval` 插件通过插件 UI 展示自己绘制的确认卡片，并在输入框左下角操作区注册插件自绘的审批模式切换菜单（`manual` 每次确认 / `full` 直接放行，也可在「插件与扩展 → 审批系统」中配置 `mode` 与需要确认的 `tools` 列表）；停用该插件后工具直接执行。插件是进程内受信任代码，拦截器只是提醒，不是沙箱。工具调用与思考过程以折叠面板展示，标题会按工具生成摘要。
+窗口列表、截屏与键鼠操作由 `computer-use` 插件提供，浏览器操作由 `browser-use` 插件提供，联网搜索由 `web-search` 插件提供（需在插件配置中填写百度千帆 API Key）。每轮最多 `MaxToolRounds` 次调用（默认 10）。工具调用前可由插件拦截器介入：内置 `approval` 插件通过插件 UI 展示自己绘制的确认卡片，并在输入框左下角操作区注册插件自绘的审批模式切换菜单（`manual` 每次确认 / `full` 直接放行，也可在「插件与扩展 → 审批系统」中配置 `mode` 与需要确认的 `tools` 列表）；停用该插件后工具直接执行。插件是进程内受信任代码，拦截器只是提醒，不是沙箱。工具调用与思考过程以折叠面板展示，标题会按工具生成摘要。
 
 > 升级说明：旧版 `SoufflePet.json` 中的 `ToolApproval` 设置已随审批系统插件化移除，不再读取；审批模式由 `approval` 插件配置（或输入框左下角菜单）控制，首次默认 `manual`。
+>
+> 升级说明：旧版 `SoufflePet.json` 中的 `WebSearchApiKey` 设置已随联网搜索插件化移除，不再读取；请在「插件」页配置 `web-search` 的 `apiKey`。
 
 ### 上下文窗口
 
@@ -192,6 +194,7 @@ dotnet test SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj            
 | `approval` | 工具调用拦截器 + 插件自绘确认卡片，并在输入框左下角注册审批模式菜单；可在插件配置中设置 `mode`（manual/full）与需要确认的 `tools` 列表 |
 | `computer-use` | 窗口列表、屏幕 / 窗口截图、鼠标与键盘输入；输入类工具默认由 `approval` 插件确认 |
 | `browser-use` | 自带浏览器窗口（与主窗口共用 WebView2 用户数据目录）：打开网页、读取、点击、输入、滚动、后退、截图 |
+| `web-search` | 通过百度千帆 AI 搜索查询网页信息，返回网页标题、链接与摘要；在插件配置中填写 `apiKey` |
 | `dsml-cleaner` | 清理模型正文中泄漏的 DSML 工具调用标记 |
 | `napcat` | 通过 NapCat 的 OneBot 11 正向 WebSocket 接入 QQ，被 @ 时提醒并按会话回复 |
 | `qqbot` | 通过 QQ 官方机器人 API v2 接入 QQ：群聊 @ 与单聊消息提醒桌宠；被动回复窗口用尽时可回退主动消息 |
@@ -239,7 +242,7 @@ SoufflePet.sln
 ├─ SoufflePet.Core.Tests/        # xUnit（会话状态机、记忆、调度、token 格式）
 ├─ SoufflePet.Plugins.Tests/     # xUnit（插件消息解析）
 ├─ SoufflePet.Plugin.Sdk/        # 插件契约（清单、基类、配置表单、消息平台接口）
-├─ Plugins/                      # 内置插件：ComputerUse / BrowserUse / DsmlCleaner / NapCat / QqBot
+├─ Plugins/                      # 内置插件：WebSearch / ComputerUse / BrowserUse / DsmlCleaner / NapCat / QqBot
 ├─ Live2DCSharpSDK.Framework/    # Cubism 框架层
 ├─ Live2DCSharpSDK.App/          # 应用封装
 ├─ Live2DCSharpSDK.OpenGL/       # OpenGL ES2 渲染后端

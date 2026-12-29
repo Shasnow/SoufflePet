@@ -1,0 +1,21 @@
+{
+  "id": "web-search",
+  "name": "联网搜索",
+  "version": "1.0.0",
+  "author": "SoufflePet",
+  "description": "通过百度千帆 AI 搜索查询网页信息，返回网页标题、链接与摘要",
+  "assembly": "SoufflePet.Plugin.WebSearch.dll",
+  "entryType": "SoufflePet.Plugins.WebSearch.WebSearchPlugin",
+  "timeoutSeconds": 30,
+  "config": {
+    "apiKey": ""
+  },
+  "configSchema": [
+    {
+      "key": "apiKey",
+      "label": "百度千帆 API Key",
+      "type": "password",
+      "description": "在百度智能云千帆控制台创建的 API Key；留空时 web_search 会提示未配置。"
+    }
+  ]
+}

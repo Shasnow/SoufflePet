@@ -17,7 +17,6 @@ public sealed class ToolDisplayTests
     [InlineData("pwsh", "{\"command\":\"Get-ChildItem\"}", "运行命令 · Get-ChildItem")]
     [InlineData("read_file", "{\"path\":\"C:\\\\tmp\\\\a.txt\"}", "读取 · a.txt")]
     [InlineData("read_file", "{\"path\":\"@D:/work/b.cs\"}", "读取 · b.cs")]
-    [InlineData("web_search", "{\"query\":\"Avalonia 12\"}", "搜索 · Avalonia 12")]
     [InlineData("web_fetch", "{\"url\":\"https://example.com/page\"}", "抓取网页 · https://example.com/page")]
     [InlineData("set_expression", "{\"name\":\"开心\"}", "切换表情 · 开心")]
     [InlineData("set_expression", "{\"name\":\"\"}", "恢复默认表情")]
@@ -111,7 +110,7 @@ public sealed class ToolDisplayTests
     {
         // 只读取工具声明，构造过程不会调用任何服务，因此依赖全部传 null
         var tools = new ChatTools(
-            null!, null!, null!, null!, null!, null!, null!,
+            null!, null!, null!, null!, null!, null!,
             null!, null!, null!, null!, null!);
 
         // 防止列表本身是空的导致断言变成空转

@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
+using System.Threading;
+using System.Threading.Tasks;
 
-namespace SoufflePet.Core.Services.Llm;
+namespace SoufflePet.Plugins.WebSearch;
 
 /// <summary>
 /// 联网搜索客户端的主 HTTP handler。
@@ -12,12 +19,12 @@ namespace SoufflePet.Core.Services.Llm;
 /// 但该主机的 IPv6 是黑洞（SYN 无响应），默认连接会串行死等约 21 秒才回退 IPv4，超过 20 秒
 /// 请求超时；超时后 IPv4 连接其实已悄悄建好进了连接池，于是第二次调用反而秒回。
 /// 这里改用自定义 ConnectCallback 对所有解析出的地址并发发起连接、取最先成功者，
-/// 黑洞地址不再拖住整次请求。修复必须放在 handler 层：IHttpClientFactory 每 2 分钟轮换一次
-/// handler、连接池随之失效，只在启动时「预热一次」覆盖不了后续的每一次冷连接。
+/// 黑洞地址不再拖住整次请求。插件在整个生命周期内复用同一个 HttpClient，
+/// 修复放在 handler 层，保证每次冷连接都走竞速逻辑。
 /// </summary>
 public static class WebSearchHttpClient
 {
-    /// <summary>创建带双栈竞速连接的主 handler，供命名 HttpClient 使用。</summary>
+    /// <summary>创建带双栈竞速连接的主 handler，供联网搜索 HttpClient 使用。</summary>
     public static HttpMessageHandler CreatePrimaryHandler() => new SocketsHttpHandler
     {
         ConnectCallback = ConnectAsync,
