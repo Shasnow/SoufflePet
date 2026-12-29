@@ -21,7 +21,7 @@ public readonly record struct SkillOperationResult(bool Success, string Message,
 /// <summary>扫描并读取技能文档。技能本身无需注册，扫描目录即可发现。</summary>
 public interface ISkillService
 {
-    /// <summary>扫描根目录：当前工作目录下的 <c>.agents/skills</c>、<c>.souffle/skills</c>，以及家目录下的 <c>.agents/skills</c>、<c>.souffle/skills</c>；跟着进程工作目录走，切换工作区后立即生效。</summary>
+    /// <summary>扫描根目录：当前工作区下的 <c>.agents/skills</c>、<c>.souffle/skills</c>（默认兜底工作区除外），以及家目录下的 <c>.agents/skills</c>、<c>.souffle/skills</c>；跟着当前会话工作区走，切换工作区后立即生效。</summary>
     IReadOnlyList<string> SearchDirectories { get; }
 
     /// <summary>技能安装目录：固定为用户家目录下的 <c>.souffle/skills</c>，不随工作区变化。</summary>
@@ -75,16 +75,30 @@ public sealed class SkillService(SouffleSettings settings) : ISkillService
             var current = WorkspaceContext.Current;
             var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
-            List<string> directories =
-            [
-                Path.Combine(current, ".agents", "skills"),
-                Path.Combine(current, ".souffle", "skills"),
-                Path.Combine(home, ".agents", "skills"),
-                InstallDirectory
-            ];
+            List<string> directories = [];
+
+            // 默认工作区只是无会话时的兜底目录，不是用户的项目，不扫描它的技能目录；
+            // 否则设置页会固定列出两条无意义（甚至不存在）的路径。
+            if (!IsFallbackWorkspace(current))
+            {
+                directories.Add(Path.Combine(current, ".agents", "skills"));
+                directories.Add(Path.Combine(current, ".souffle", "skills"));
+            }
+
+            directories.Add(Path.Combine(home, ".agents", "skills"));
+            directories.Add(InstallDirectory);
 
             return [.. directories.Distinct(StringComparer.OrdinalIgnoreCase)];
         }
+    }
+
+    /// <summary>path 是否为默认兜底工作区（忽略大小写与末尾分隔符差异）。</summary>
+    private static bool IsFallbackWorkspace(string path)
+    {
+        static string Normalize(string value) =>
+            Path.TrimEndingDirectorySeparator(value.Replace('\\', '/')).TrimEnd('/');
+
+        return string.Equals(Normalize(path), Normalize(WorkspaceContext.Fallback), StringComparison.OrdinalIgnoreCase);
     }
 
     public string InstallDirectory { get; } = SoufflePaths.Skills;
