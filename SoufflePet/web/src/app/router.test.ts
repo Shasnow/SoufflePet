@@ -24,6 +24,16 @@ describe('hash router', () => {
     expect(parseHash('#/tasks/nope')).toEqual({ kind: 'unknown', hash: '#/tasks/nope' })
   })
 
+  it('parses plugin page routes', () => {
+    expect(parseHash('#/plugin/demo/overview')).toEqual({
+      kind: 'pluginPage',
+      pluginId: 'demo',
+      pageId: 'overview',
+    })
+    expect(parseHash('#/plugin/demo/')).toEqual({ kind: 'unknown', hash: '#/plugin/demo/' })
+    expect(parseHash('#/plugin/demo')).toEqual({ kind: 'unknown', hash: '#/plugin/demo' })
+  })
+
   it('round-trips route hashes', () => {
     expect(routeHash({ kind: 'chat', sessionId: 'a b' })).toBe('#/chat/a%20b')
     expect(routeHash({ kind: 'chat' })).toBe('#/chat')
@@ -31,5 +41,8 @@ describe('hash router', () => {
     expect(routeHash({ kind: 'extensions', tab: 'mcp' })).toBe('#/extensions/mcp')
     expect(routeHash({ kind: 'tasks', tab: 'tasks' })).toBe('#/tasks')
     expect(routeHash({ kind: 'tasks', tab: 'history' })).toBe('#/tasks/history')
+    expect(routeHash({ kind: 'pluginPage', pluginId: 'demo', pageId: 'a b' })).toBe(
+      '#/plugin/demo/a%20b',
+    )
   })
 })

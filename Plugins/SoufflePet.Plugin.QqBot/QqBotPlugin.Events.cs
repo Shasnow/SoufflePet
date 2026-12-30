@@ -28,6 +28,8 @@ public sealed partial class QqBotPlugin
         if (_stopped) return;
         _stopped = true;
 
+        var qrTask = CancelQrConnectCore();
+
         try
         {
             _cts.Cancel();
@@ -37,10 +39,26 @@ public sealed partial class QqBotPlugin
             // 已释放过，忽略
         }
 
-        if (_gateway is not null)
-            await _gateway.CloseAsync().ConfigureAwait(false);
+        QqApiClient? api;
+        QqGateway? gateway;
+        CancellationTokenSource? gatewayCts;
+        Task? pump;
+        lock (_sync)
+        {
+            api = _api;
+            gateway = _gateway;
+            gatewayCts = _gatewayCts;
+            pump = _pump;
+            _api = null;
+            _gateway = null;
+            _gatewayCts = null;
+            _pump = null;
+        }
 
-        if (_pump is { } pump)
+        if (gateway is not null)
+            await gateway.CloseAsync().ConfigureAwait(false);
+
+        if (pump is not null)
         {
             try
             {
@@ -59,6 +77,29 @@ public sealed partial class QqBotPlugin
                 Context.Logger.LogDebug(ex, "等待 QQ 网关退出时出错");
             }
         }
+
+        if (qrTask is not null)
+        {
+            try
+            {
+                await qrTask.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                Context.Logger.LogDebug("等待 QQ 扫码任务退出超时");
+            }
+            catch (OperationCanceledException)
+            {
+                // 宿主正在退出，不阻塞
+            }
+            catch (Exception ex)
+            {
+                Context.Logger.LogDebug(ex, "等待 QQ 扫码任务退出时出错");
+            }
+        }
+
+        gatewayCts?.Dispose();
+        api?.Dispose();
 
         _cacheSaveTimer?.Dispose();
         _cacheSaveTimer = null;

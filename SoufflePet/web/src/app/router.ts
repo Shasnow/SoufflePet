@@ -37,6 +37,7 @@ export type Route =
   | { kind: 'settings'; panel: SettingsPanel }
   | { kind: 'extensions'; tab: ExtensionTab }
   | { kind: 'tasks'; tab: TasksTab }
+  | { kind: 'pluginPage'; pluginId: string; pageId: string }
   | { kind: 'unknown'; hash: string }
 
 const listeners = new Set<() => void>()
@@ -87,6 +88,13 @@ export function parseHash(hash: string): Route {
   if (parts[0] === 'settings' && parts[1] && isSettingsPanel(parts[1])) {
     return { kind: 'settings', panel: parts[1] }
   }
+  if (parts[0] === 'plugin' && parts[1] && parts[2]) {
+    return {
+      kind: 'pluginPage',
+      pluginId: decodeURIComponent(parts[1]),
+      pageId: decodeURIComponent(parts[2]),
+    }
+  }
   return { kind: 'unknown', hash }
 }
 
@@ -97,6 +105,9 @@ export function routeHash(route: Route): string {
   if (route.kind === 'settings') return `#/settings/${route.panel}`
   if (route.kind === 'extensions') return `#/extensions/${route.tab}`
   if (route.kind === 'tasks') return route.tab === 'tasks' ? '#/tasks' : `#/tasks/${route.tab}`
+  if (route.kind === 'pluginPage') {
+    return `#/plugin/${encodeURIComponent(route.pluginId)}/${encodeURIComponent(route.pageId)}`
+  }
   return route.hash
 }
 
@@ -135,4 +146,8 @@ export function tasksRoute(tab: TasksTab = 'tasks'): Route {
 
 export function chatRoute(sessionId?: string): Route {
   return { kind: 'chat', sessionId }
+}
+
+export function pluginPageRoute(pluginId: string, pageId: string): Route {
+  return { kind: 'pluginPage', pluginId, pageId }
 }

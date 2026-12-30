@@ -3,7 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import type { PluginUiSlotDto, PluginUiStateDto } from '@/bridge/contracts'
+import type { PluginUiNode, PluginUiSlotDto, PluginUiStateDto } from '@/bridge/contracts'
 import { PluginUi, PluginUiSlot } from './PluginUi'
 
 vi.mock('@/bridge/client', () => ({
@@ -123,6 +123,106 @@ describe('PluginUi', () => {
         entryId: 'demo:composer.leading:mode',
         actionId: 'full',
         values: {},
+      })
+    })
+  })
+
+  it('renders an inline image node and keeps the popover open when keepOpen is set', async () => {
+    const entry: PluginUiSlotDto = {
+      entryId: 'qqbot:composer.leading:connect',
+      pluginId: 'qqbot',
+      slot: 'composer.leading',
+      view: {
+        title: null,
+        dismissible: false,
+        content: {
+          type: 'popover',
+          text: 'QQ 机器人',
+          children: [
+            {
+              type: 'image',
+              text: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=',
+              description: '扫码连接二维码',
+            },
+            { type: 'button', actionId: 'qr-connect', text: '扫码连接', keepOpen: true },
+          ],
+        },
+      },
+    }
+    render(<PluginUiSlot entry={entry} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'QQ 机器人' }))
+    const image = await screen.findByRole('img', { name: '扫码连接二维码' })
+    expect(image.getAttribute('src')).toMatch(/^data:image\/svg\+xml;base64,/)
+
+    fireEvent.click(screen.getByRole('button', { name: '扫码连接' }))
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith('plugin.ui.action', {
+        entryId: 'qqbot:composer.leading:connect',
+        actionId: 'qr-connect',
+        values: {},
+      })
+    })
+    expect(screen.getByRole('button', { name: '扫码连接' })).toBeTruthy()
+  })
+
+  it('renders image data URLs with an uppercase scheme prefix', () => {
+    const entry: PluginUiSlotDto = {
+      entryId: 'demo:sidebar.page:image',
+      pluginId: 'demo',
+      slot: 'sidebar.page',
+      id: 'image',
+      view: {
+        title: '图片',
+        dismissible: false,
+        content: {
+          type: 'image',
+          text: 'DATA:IMAGE/SVG+XML;BASE64,PHN2Zy8+',
+          description: '大写前缀图片',
+        },
+      },
+    }
+    render(<PluginUiSlot entry={entry} variant="page" />)
+
+    const image = screen.getByRole('img', { name: '大写前缀图片' })
+    expect(image.getAttribute('src')).toBe('DATA:IMAGE/SVG+XML;BASE64,PHN2Zy8+')
+  })
+
+  it('syncs form values when the slot view is updated', async () => {
+    const makeEntry = (value: string, withCheckbox: boolean): PluginUiSlotDto => {
+      const children: PluginUiNode[] = [
+        { type: 'input', field: 'name', value },
+        ...(withCheckbox
+          ? [{ type: 'checkbox' as const, field: 'enabled', text: '启用', checked: true }]
+          : []),
+        { type: 'button', actionId: 'save', text: '保存' },
+      ]
+      return {
+        entryId: 'demo:sidebar.page:form',
+        pluginId: 'demo',
+        slot: 'sidebar.page',
+        id: 'form',
+        view: {
+          title: '表单',
+          dismissible: false,
+          content: { type: 'stack', children },
+        },
+      }
+    }
+
+    const { rerender } = render(<PluginUiSlot entry={makeEntry('旧值', false)} variant="page" />)
+    expect((screen.getByLabelText('name') as HTMLInputElement).value).toBe('旧值')
+
+    rerender(<PluginUiSlot entry={makeEntry('新值', true)} variant="page" />)
+    expect((screen.getByLabelText('name') as HTMLInputElement).value).toBe('新值')
+    expect((screen.getByLabelText('启用') as HTMLInputElement).checked).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith('plugin.ui.action', {
+        entryId: 'demo:sidebar.page:form',
+        actionId: 'save',
+        values: { name: '新值', enabled: 'true' },
       })
     })
   })

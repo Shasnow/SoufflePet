@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -13,7 +12,7 @@ namespace SoufflePet.Plugin.Sdk;
 /// 插件 UI 的声明式组件树节点：宿主按 <see cref="Type" /> 白名单渲染组件，只负责样式与把用户操作回传给插件。
 /// 使用 <see cref="PluginUi" /> 提供的工厂方法构造，不需要手写 <see cref="Type" />。
 /// </summary>
-/// <param name="Type">组件类型：stack / row / text / code / divider / input / textarea / select / checkbox / button。</param>
+/// <param name="Type">组件类型：stack / row / text / code / image / divider / input / textarea / select / checkbox / button。</param>
 /// <param name="Text">文本内容（text 正文、code 内容、checkbox 标签、button 文案）。</param>
 /// <param name="Tone">语义色调：text 与 button 支持 default / muted / warning / danger / primary 中的适用值。</param>
 /// <param name="Weight">文本字重：normal / semibold / bold。</param>
@@ -29,6 +28,7 @@ namespace SoufflePet.Plugin.Sdk;
 /// <param name="Description">button 的补充说明；设置后按菜单项样式渲染。</param>
 /// <param name="Selected">button 是否处于选中态（选中时右侧显示勾选标记）。</param>
 /// <param name="Icon">可选的图标名（如 shield-check / shield-alert / settings / sliders / lock / zap / check）；未知图标名忽略。</param>
+/// <param name="KeepOpen">button 被点击提交后是否保持所属弹层打开（默认 false）。</param>
 public sealed record PluginUiNode(
     string Type,
     string? Text = null,
@@ -45,10 +45,11 @@ public sealed record PluginUiNode(
     IReadOnlyList<PluginUiNode>? Children = null,
     string? Description = null,
     bool? Selected = null,
-    string? Icon = null);
+    string? Icon = null,
+    bool? KeepOpen = null);
 
 /// <summary>插件提交给宿主渲染的界面：标题、可选说明与组件树。</summary>
-/// <param name="Title">卡片标题；null 时不显示标题栏文字。</param>
+/// <param name="Title">卡片标题；null 时不显示标题栏文字。注册到 <see cref="PluginUiSlots.SidebarPage" /> 时作为左侧导航文案。</param>
 /// <param name="Description">标题下的补充说明；null 时不显示。</param>
 /// <param name="Content">主体组件树。</param>
 /// <param name="Dismissible">是否允许用户关闭卡片（关闭或取消时 <see cref="IPluginUi.ShowAsync" /> 返回 null）。</param>
@@ -56,7 +57,11 @@ public sealed record PluginUiView(
     string? Title,
     string? Description,
     PluginUiNode Content,
-    bool Dismissible = true);
+    bool Dismissible = true)
+{
+    /// <summary>可选图标名（如 shield-check / shield-alert / settings / sliders / lock / zap / check / blocks）；目前用于左侧导航栏页面插槽。</summary>
+    public string? Icon { get; init; }
+}
 
 /// <summary>用户在插件 UI 上提交的操作结果：被点击按钮的动作 id 与当前表单字段值。</summary>
 /// <param name="ActionId">被点击按钮的 <see cref="PluginUiNode.ActionId" />。</param>
@@ -105,6 +110,9 @@ public static class PluginUiSlots
 {
     /// <summary>对话输入框左下角操作区（附件按钮右侧）。</summary>
     public const string ComposerLeading = "composer.leading";
+
+    /// <summary>左侧导航栏页面插槽：插槽项的 Title 作为导航文案、Icon 作为导航图标、Content 作为页面主体。</summary>
+    public const string SidebarPage = "sidebar.page";
 }
 
 /// <summary>构造 <see cref="PluginUiNode" /> 的便捷工厂，避免手写组件类型字符串。</summary>
@@ -127,10 +135,28 @@ public static class PluginUi
 
     public static PluginUiNode Code(string text) => new("code", Text: text);
 
+    /// <summary>图片节点：<paramref name="dataUrl" /> 为 data:image/...;base64,... 形式的内联图片（SVG/PNG/JPEG/WebP/GIF），<paramref name="alt" /> 作为替代文本。</summary>
+    public static PluginUiNode Image(string dataUrl, string? alt = null) =>
+        new("image", Text: dataUrl, Description: alt);
+
     public static PluginUiNode Divider() => new("divider");
 
     public static PluginUiNode Button(string actionId, string label, string? tone = null, bool disabled = false) =>
         new("button", Text: label, ActionId: actionId, Tone: tone, Disabled: disabled ? true : null);
+
+    /// <summary>提交后保持所属弹层打开的按钮，适合需要原地刷新内容的多步操作。</summary>
+    public static PluginUiNode ButtonKeepOpen(
+        string actionId,
+        string label,
+        string? tone = null,
+        bool disabled = false) =>
+        new(
+            "button",
+            Text: label,
+            ActionId: actionId,
+            Tone: tone,
+            Disabled: disabled ? true : null,
+            KeepOpen: true);
 
     /// <summary>菜单项样式的按钮：左侧可选图标，中间标题与说明，选中时右侧显示勾选标记。</summary>
     public static PluginUiNode MenuItem(
@@ -162,7 +188,7 @@ public static class PluginUi
         new("textarea", Field: field, Placeholder: placeholder, Value: value);
 
     public static PluginUiNode Select(string field, IEnumerable<string> options, string? value = null) =>
-        new("select", Field: field, Options: options.ToArray(), Value: value);
+        new("select", Field: field, Options: [.. options], Value: value);
 
     public static PluginUiNode Checkbox(string field, string label, bool isChecked = false) =>
         new("checkbox", Field: field, Text: label, Checked: isChecked);
@@ -173,4 +199,12 @@ public static class PluginUi
         string? description = null,
         bool dismissible = true) =>
         new(title, description, content, dismissible);
+
+    /// <summary>页面视图：<paramref name="label" /> 作为左侧导航文案，<paramref name="icon" /> 作为导航图标，<paramref name="content" /> 作为页面主体。</summary>
+    public static PluginUiView Page(
+        string label,
+        PluginUiNode content,
+        string? icon = null,
+        string? description = null) =>
+        new(label, description, content, Dismissible: false) { Icon = icon };
 }

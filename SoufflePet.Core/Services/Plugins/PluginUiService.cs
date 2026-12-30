@@ -19,16 +19,28 @@ public sealed class PluginUiService
     private const int MaxDepth = 12;
     private const int MaxNodes = 200;
     private const int MaxTextLength = 8000;
+    private const int MaxImageLength = 200_000;
     private const int MaxOptions = 50;
+    private const int MaxSlotTitleLength = 80;
 
     private static readonly HashSet<string> NodeTypes = new(StringComparer.Ordinal)
     {
-        "stack", "row", "text", "code", "divider", "input", "textarea", "select", "checkbox", "button", "popover",
+        "stack", "row", "text", "code", "image", "divider", "input", "textarea", "select", "checkbox", "button", "popover",
     };
+
+    private static readonly string[] AllowedImagePrefixes =
+    [
+        "data:image/svg+xml;base64,",
+        "data:image/png;base64,",
+        "data:image/jpeg;base64,",
+        "data:image/webp;base64,",
+        "data:image/gif;base64,",
+    ];
 
     private static readonly HashSet<string> SlotNames = new(StringComparer.Ordinal)
     {
         PluginUiSlots.ComposerLeading,
+        PluginUiSlots.SidebarPage,
     };
 
     private readonly Lock _sync = new();
@@ -176,7 +188,7 @@ public sealed class PluginUiService
             return;
         }
 
-        if (!TryValidate(view, out var error))
+        if (!TryValidateSlotView(slot, view, out var error))
         {
             Logger.Warning("plugin slot UI rejected plugin={Plugin} slot={Slot}: {Error}", pluginId, slot, error);
             return;
@@ -198,7 +210,7 @@ public sealed class PluginUiService
     public bool UpdateSlot(string pluginId, string slot, string id, PluginUiView view)
     {
         if (!SlotNames.Contains(slot) || string.IsNullOrWhiteSpace(id)) return false;
-        if (!TryValidate(view, out var error))
+        if (!TryValidateSlotView(slot, view, out var error))
         {
             Logger.Warning("plugin slot UI update rejected plugin={Plugin} slot={Slot}: {Error}", pluginId, slot, error);
             return false;
@@ -297,6 +309,45 @@ public sealed class PluginUiService
         }
     }
 
+    private static bool IsValidImageDataUrl(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+
+        foreach (var prefix in AllowedImagePrefixes)
+        {
+            if (!text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+
+            var payload = text[prefix.Length..];
+            return payload.Length > 0
+                && Convert.TryFromBase64String(payload, new byte[payload.Length], out _);
+        }
+
+        return false;
+    }
+
+    private static bool TryValidateSlotView(string slot, PluginUiView view, out string error)
+    {
+        if (!TryValidate(view, out error)) return false;
+
+        if (slot == PluginUiSlots.SidebarPage)
+        {
+            if (string.IsNullOrWhiteSpace(view.Title))
+            {
+                error = "sidebar.page 插槽需要 title 作为导航文案";
+                return false;
+            }
+
+            if (view.Title.Length > MaxSlotTitleLength)
+            {
+                error = "导航文案过长";
+                return false;
+            }
+        }
+
+        error = string.Empty;
+        return true;
+    }
+
     private static bool TryValidate(PluginUiView view, out string error)
     {
         if (view.Content is null)
@@ -329,15 +380,22 @@ public sealed class PluginUiService
             return false;
         }
 
-        if ((node.Text?.Length ?? 0) > MaxTextLength)
+        var textLimit = node.Type == "image" ? MaxImageLength : MaxTextLength;
+        if ((node.Text?.Length ?? 0) > textLimit)
         {
-            error = "文本过长";
+            error = node.Type == "image" ? "图片过大" : "文本过长";
             return false;
         }
 
         if (node.Type == "button" && string.IsNullOrWhiteSpace(node.ActionId))
         {
             error = "button 缺少 actionId";
+            return false;
+        }
+
+        if (node.Type == "image" && !IsValidImageDataUrl(node.Text))
+        {
+            error = "image 需要 data:image/...;base64 内联图片";
             return false;
         }
 

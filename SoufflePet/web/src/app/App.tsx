@@ -7,6 +7,7 @@ import { useSessionStore } from '@/stores/sessionStore'
 import { navigate, useRoute } from './router'
 import { AppShell } from './AppShell'
 import { ChatPage } from '@/features/chat/ChatPage'
+import { PluginPage } from '@/features/plugins/PluginPage'
 import { ExtensionsPage } from '@/features/settings/ExtensionsPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
 import { TasksPage } from '@/features/settings/tasks/TasksPage'
@@ -51,12 +52,15 @@ function RouteView() {
           ? `extensions:${route.tab}`
           : route.kind === 'tasks'
             ? `tasks:${route.tab}`
-            : 'unknown'
+            : route.kind === 'pluginPage'
+              ? `pluginPage:${route.pluginId}/${route.pageId}`
+              : 'unknown'
 
   let page
   if (route.kind === 'settings') page = <SettingsPage panel={route.panel} />
   else if (route.kind === 'extensions') page = <ExtensionsPage tab={route.tab} />
   else if (route.kind === 'tasks') page = <TasksPage tab={route.tab} />
+  else if (route.kind === 'pluginPage') page = <PluginPage pluginId={route.pluginId} pageId={route.pageId} />
   else if (route.kind === 'chat') page = <ChatPage sessionId={route.sessionId} />
   else page = <ChatPage />
 

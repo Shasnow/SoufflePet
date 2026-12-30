@@ -125,6 +125,8 @@ export interface PluginUiNode {
   description?: string
   selected?: boolean
   icon?: string
+  /** button 提交后是否保持所属弹层打开（默认 false）。 */
+  keepOpen?: boolean
 }
 
 export interface PluginUiView {
@@ -132,6 +134,8 @@ export interface PluginUiView {
   description?: string | null
   content: PluginUiNode
   dismissible?: boolean
+  /** 可选图标名；目前用于左侧导航栏页面插槽。 */
+  icon?: string | null
 }
 
 export interface PluginUiStateDto {
@@ -146,6 +150,8 @@ export interface PluginUiSlotDto {
   pluginId: string
   slot: string
   view: PluginUiView
+  /** 插件内稳定的插槽项 id（sidebar.page 用它作为页面路由 id）。 */
+  id?: string
 }
 
 export interface ChatMessageDto {

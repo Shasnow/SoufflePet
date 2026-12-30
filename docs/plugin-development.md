@@ -200,10 +200,12 @@ if (result?.ActionId == "allow")
 
 - `ShowAsync` 在发起调用的会话里展示卡片并等待用户点击某个操作按钮；返回 `PluginUiResult`（`ActionId` 与表单 `Values`）。用户关闭、对话停止、不在会话上下文内或界面不可用时返回 `null`。
 - 可多次调用 `ShowAsync` 实现多步交互。
-- 节点白名单：`stack`、`row`、`text`、`code`、`divider`、`input`、`textarea`、`select`、`checkbox`、`button`、`popover`；宿主只按白名单渲染并套用现有主题样式，不执行任意 HTML/JS。节点数量、嵌套深度与文本长度有上限，超限时请求被拒绝并返回 `null`。
+- 节点白名单：`stack`、`row`、`text`、`code`、`image`、`divider`、`input`、`textarea`、`select`、`checkbox`、`button`、`popover`；宿主只按白名单渲染并套用现有主题样式，不执行任意 HTML/JS。节点数量、嵌套深度与文本长度有上限，超限时请求被拒绝并返回 `null`。
+- `image` 节点渲染内联图片（`PluginUi.Image(dataUrl, alt)`）：`text` 必须是 `data:image/...;base64,` 开头的 SVG / PNG / JPEG / WebP / GIF，拒绝外部 URL，长度上限 200000 字符，`description` 作为替代文本。二维码等图片内容由插件自行生成。
 - `button` 必须提供 `actionId`；`input` / `textarea` / `select` / `checkbox` 的 `field` 作为 `PluginUiResult.Values` 的键（checkbox 为 `"true"` / `"false"`）。
+- `PluginUi.ButtonKeepOpen(actionId, label, tone, disabled)` 生成提交后保持所属弹层打开的按钮，适合需要原地刷新内容的多步操作。
 - `PluginUi.MenuItem(actionId, label, description, selected, icon)` 生成菜单项样式的按钮（标题 + 说明 + 选中勾选），适合放在 `popover` 内容里。
-- `PluginUi.Popover(label, icon, children...)` 生成弹出层节点：`label` 为触发按钮文案，`icon` 为可选图标名（`shield-check` / `shield-alert` / `settings` / `sliders` / `lock` / `zap` / `check`，未知图标忽略），子节点在点击后弹出。
+- `PluginUi.Popover(label, icon, children...)` 生成弹出层节点：`label` 为触发按钮文案，`icon` 为可选图标名（`shield-check` / `shield-alert` / `settings` / `sliders` / `lock` / `zap` / `check` / `blocks`，未知图标忽略），子节点在点击后弹出。
 - `PluginUiView.Dismissible`（默认 `true`）控制卡片是否显示关闭按钮；关闭时 `ShowAsync` 返回 `null`。
 
 #### 常驻插槽 UI
@@ -213,6 +215,7 @@ if (result?.ActionId == "allow")
 | 插槽常量 | 位置 |
 | --- | --- |
 | `PluginUiSlots.ComposerLeading`（`"composer.leading"`） | 对话输入框左下角操作区（附件按钮右侧，与旧版审批模式选择器相同的位置） |
+| `PluginUiSlots.SidebarPage`（`"sidebar.page"`） | 左侧导航栏页面入口：`Title` 为导航文案（必填，≤ 80 字符）、`Icon` 为可选导航图标、`Description` 为页面说明、`Content` 为页面主体，点击进入 `#/plugin/<pluginId>/<pageId>` |
 
 ```csharp
 private const string SlotId = "mode-picker";
@@ -246,6 +249,24 @@ private async Task OnSlotActionAsync(PluginUiResult result)
 ```
 
 - `RegisterSlotAsync(slot, id, view, onAction)`：同一插件同一 `id` 覆盖原插槽项；宿主收到操作后调用 `onAction`，回调内用 `UpdateSlotAsync` 刷新界面。
+- 左侧导航栏页面示例（`PluginUi.Page` 会把 `Dismissible` 设为 `false`）：
+
+```csharp
+await Context.Ui.RegisterSlotAsync(
+    PluginUiSlots.SidebarPage,
+    "overview",
+    PluginUi.Page(
+        "状态面板",
+        PluginUi.Stack(8,
+            PluginUi.Text($"当前已处理 {count} 条消息", weight: "semibold"),
+            PluginUi.Button("refresh", "刷新", "primary")),
+        icon: "zap",
+        description: "查看插件运行状态"),
+    OnPageActionAsync,
+    cancellationToken);
+```
+
+  页面操作同样经 `plugin.ui.action` 回传，回调里可用 `UpdateSlotAsync(PluginUiSlots.SidebarPage, "overview", ...)` 原地刷新页面；插件停用或卸载后宿主自动移除导航项，停留在旧路由时界面显示不可用占位。
 - `UpdateSlotAsync(slot, id, view)`：只更新视图，保留原操作回调；`UnregisterSlotAsync(slot, id)` 注销插槽项。插件停用/卸载时宿主自动清理该插件的全部插槽项。
 - 插槽操作通过宿主通用 `plugin.ui.action` 回传，与 `ShowAsync` 的会话卡片互不干扰。
 - 插件在操作回调里需要把状态写回自己的配置时，可调用 `Context.SaveConfigurationAsync(config)`：宿主合并写入 `plugin-configs` 并更新清单配置，**不重载当前插件实例**；插件应同时更新自身内存状态。

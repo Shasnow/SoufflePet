@@ -23,7 +23,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           ? `extensions:${route.tab}`
           : route.kind === 'tasks'
             ? `tasks:${route.tab}`
-            : 'unknown'
+            : route.kind === 'pluginPage'
+              ? `pluginPage:${route.pluginId}/${route.pageId}`
+              : 'unknown'
 
   useEffect(() => {
     if (window.innerWidth >= 720) setDrawerOpen(false)

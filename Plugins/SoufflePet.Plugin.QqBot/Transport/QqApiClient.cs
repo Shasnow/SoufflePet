@@ -76,7 +76,7 @@ internal static class QqJson
 /// <summary>
 /// QQ 官方机器人 API 客户端：负责 OAuth access_token 的缓存与刷新，以及文本/富媒体消息的发送与文件上传。
 /// </summary>
-internal sealed class QqApiClient
+internal sealed class QqApiClient : IDisposable
 {
     /// <summary>token 提前刷新的秒数，避免请求边界上刚好过期。</summary>
     private const int TokenRefreshAheadSeconds = 60;
@@ -331,4 +331,10 @@ internal sealed class QqApiClient
 
     private static string Truncate(string text)
         => text.Length <= 300 ? text : text[..300] + "…";
+
+    public void Dispose()
+    {
+        _http.Dispose();
+        _tokenGate.Dispose();
+    }
 }

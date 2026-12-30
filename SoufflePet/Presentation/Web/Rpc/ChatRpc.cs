@@ -162,7 +162,7 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
     }
 
     private IReadOnlyList<PluginUiSlotDto> MapPluginUiSlots() =>
-        [.. _pluginUi.Slots.Select(entry => new PluginUiSlotDto(entry.EntryId, entry.PluginId, entry.Slot, entry.View))];
+        [.. _pluginUi.Slots.Select(entry => new PluginUiSlotDto(entry.EntryId, entry.PluginId, entry.Slot, entry.View, entry.Id))];
 
     private void OnPluginUiSlotsChanged()
     {

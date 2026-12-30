@@ -100,7 +100,7 @@ public sealed record ToolDetailDto(
 public sealed record PluginUiStateDto(string UiId, string PluginId, PluginUiView View);
 
 /// <summary>注册在宿主界面插槽里的常驻插件 UI 项。</summary>
-public sealed record PluginUiSlotDto(string EntryId, string PluginId, string Slot, PluginUiView View);
+public sealed record PluginUiSlotDto(string EntryId, string PluginId, string Slot, PluginUiView View, string? Id = null);
 
 public sealed record ChatMessageDto(
     string Id,

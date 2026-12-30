@@ -20,21 +20,32 @@ import {
 import { useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { invoke } from '@/bridge/client'
-import type { SessionSummaryDto, WorkspaceDto } from '@/bridge/contracts'
+import type { PluginUiSlotDto, SessionSummaryDto, WorkspaceDto } from '@/bridge/contracts'
 import { useAppStore } from '@/stores/appStore'
 import { useChatStore } from '@/stores/chatStore'
 import { filterSessions, groupSessions, useSessionStore, visibleSessions } from '@/stores/sessionStore'
 import { SIDEBAR_MAX_W, SIDEBAR_MIN_W, useUiStore } from '@/stores/uiStore'
 import { useToastStore } from '@/stores/toastStore'
 import { Dialog } from '@/ui/Dialog'
+import { PluginIcon } from '@/ui/PluginIcon'
 import { Popover } from '@/ui/Popover'
-import { chatRoute, extensionsRoute, navigate, SETTINGS_PANELS, settingsRoute, tasksRoute, useRoute } from '@/app/router'
+import {
+  chatRoute,
+  extensionsRoute,
+  navigate,
+  pluginPageRoute,
+  SETTINGS_PANELS,
+  settingsRoute,
+  tasksRoute,
+  useRoute,
+} from '@/app/router'
 import type { SettingsPanel } from '@/app/router'
 import { SessionItem } from '@/features/sessions/SessionItem'
 
 export function Sidebar() {
   const pet = useAppStore((state) => state.pet)
   const workspaces = useAppStore((state) => state.workspaces)
+  const pluginUiSlots = useAppStore((state) => state.pluginUiSlots)
   const sessions = useSessionStore((state) => state.sessions)
   const activeId = useSessionStore((state) => state.activeId)
   const query = useSessionStore((state) => state.query)
@@ -89,6 +100,10 @@ export function Sidebar() {
     () => groupSessions(filtered, query ? [] : workspaces),
     [filtered, workspaces, query],
   )
+  const pluginPages = useMemo(
+    () => pluginUiSlots.filter((slot) => slot.slot === 'sidebar.page'),
+    [pluginUiSlots],
+  )
 
   const currentPanel = route.kind === 'settings' ? route.panel : null
   const moreActive = currentPanel !== null
@@ -116,6 +131,12 @@ export function Sidebar() {
 
   const openTasks = () => {
     navigate(tasksRoute())
+    closeDrawer()
+  }
+
+  const openPluginPage = (slot: PluginUiSlotDto) => {
+    if (!slot.id) return
+    navigate(pluginPageRoute(slot.pluginId, slot.id))
     closeDrawer()
   }
 
@@ -337,6 +358,31 @@ export function Sidebar() {
             <Clock size={17} className="h-4.5 w-4.5 flex-none" />
             <span className="nav-label">自动化任务</span>
           </button>
+
+          {pluginPages.map((slot) => (
+            <button
+              key={slot.entryId}
+              type="button"
+              className="nav-item"
+              title={slot.view.title ?? undefined}
+              data-active={
+                route.kind === 'pluginPage' &&
+                route.pluginId === slot.pluginId &&
+                route.pageId === slot.id
+                  ? 'true'
+                  : 'false'
+              }
+              onClick={() => openPluginPage(slot)}
+            >
+              <PluginIcon
+                name={slot.view.icon}
+                size={17}
+                className="h-4.5 w-4.5 flex-none"
+                fallback={<Blocks size={17} className="h-4.5 w-4.5 flex-none" />}
+              />
+              <span className="nav-label">{slot.view.title ?? '插件页面'}</span>
+            </button>
+          ))}
 
           <Popover
             open={moreOpen}

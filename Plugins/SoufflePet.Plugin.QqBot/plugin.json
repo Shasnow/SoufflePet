@@ -3,7 +3,7 @@
   "name": "QQ 官方机器人消息平台",
   "version": "1.0.0",
   "author": "SoufflePet",
-  "description": "通过 QQ 官方机器人 API v2 接入 QQ：群聊里 @ 机器人、开启全量模式后的群消息或单聊时提醒桌宠，并可在最近一次会话里回复消息。需要机器人 AppID 与 Secret，且机器人已加入目标群。",
+  "description": "通过 QQ 官方机器人 API v2 接入 QQ：群聊里 @ 机器人、开启全量模式后的群消息或单聊时提醒桌宠，并可在最近一次会话里回复消息。需要机器人 AppID 与 Secret（可在左侧导航栏「QQ 机器人」页面里用手机 QQ 扫码获取），且机器人已加入目标群。",
   "assembly": "SoufflePet.Plugin.QqBot.dll",
   "entryType": "SoufflePet.Plugins.QqBot.QqBotPlugin",
   "timeoutSeconds": 30,

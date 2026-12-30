@@ -197,7 +197,7 @@ dotnet test SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj            
 | `web-search` | 通过百度千帆 AI 搜索查询网页信息，返回网页标题、链接与摘要；在插件配置中填写 `apiKey` |
 | `dsml-cleaner` | 清理模型正文中泄漏的 DSML 工具调用标记 |
 | `napcat` | 通过 NapCat 的 OneBot 11 正向 WebSocket 接入 QQ，被 @ 时提醒并按会话回复 |
-| `qqbot` | 通过 QQ 官方机器人 API v2 接入 QQ：群聊 @ 与单聊消息提醒桌宠；被动回复窗口用尽时可回退主动消息 |
+| `qqbot` | 通过 QQ 官方机器人 API v2 接入 QQ：群聊 @ 与单聊消息提醒桌宠；被动回复窗口用尽时可回退主动消息；支持在左侧导航栏「QQ 机器人」页面里用手机 QQ 扫码获取 AppID 与 Secret |
 | `loopback` | 本机调试用的回环消息平台，监听 `127.0.0.1:18765`，用于验证消息链路 |
 
 启用消息平台后，平台提醒固定投递到「平台消息」专用会话，不会切换你正在看的对话；回复仍由模型调用 `send_platform_message` 发回原平台会话。定时任务提醒按配置投递到目标任务会话；未指定时进入该任务在同工作区下的同名独立会话（目标会话已删除时也回退到该独立会话）。平台命令（`/model`、`/stop`、`/help`）默认不执行，需在插件设置里指定「命令管理员」，结果回执到原会话。

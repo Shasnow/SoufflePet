@@ -1,33 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-import {
-  Check,
-  ChevronDown,
-  Lock,
-  Settings,
-  ShieldAlert,
-  ShieldCheck,
-  SlidersHorizontal,
-  X,
-  Zap,
-} from 'lucide-react'
+import { Check, ChevronDown, X } from 'lucide-react'
 import { useState } from 'react'
 import { invoke } from '@/bridge/client'
 import type { PluginUiNode, PluginUiSlotDto, PluginUiStateDto } from '@/bridge/contracts'
+import { PluginIcon } from '@/ui/PluginIcon'
 import { Popover } from '@/ui/Popover'
 
 type FieldValue = string | boolean
-
-const ICONS: Record<string, typeof Check> = {
-  'shield-check': ShieldCheck,
-  'shield-alert': ShieldAlert,
-  settings: Settings,
-  sliders: SlidersHorizontal,
-  lock: Lock,
-  zap: Zap,
-  check: Check,
-}
 
 const textTone: Record<string, string> = {
   muted: 'text-text-3',
@@ -46,7 +27,7 @@ interface RenderContext {
   values: Record<string, FieldValue>
   setValue: (field: string, value: FieldValue) => void
   disabled: boolean
-  submit: (actionId: string) => Promise<boolean>
+  submit: (actionId: string, keepOpen?: boolean) => Promise<boolean>
 }
 
 function collectValues(node: PluginUiNode, out: Record<string, FieldValue>): void {
@@ -66,9 +47,23 @@ function serializeValues(values: Record<string, FieldValue>): Record<string, str
   )
 }
 
-function NodeIcon({ name, size = 15 }: { name?: string; size?: number }) {
-  const Icon = name ? ICONS[name] : undefined
-  return Icon ? <Icon size={size} className="flex-none" /> : null
+function collectInitialValues(node: PluginUiNode): Record<string, FieldValue> {
+  const values: Record<string, FieldValue> = {}
+  collectValues(node, values)
+  return values
+}
+
+/** 图片节点：只接受 data:image/ 内联图片，避免加载任意外部资源。 */
+function ImageNode({ src, alt }: { src: string; alt?: string | null }) {
+  if (!/^data:image\//i.test(src)) return null
+  return (
+    <img
+      src={src}
+      alt={alt ?? ''}
+      draggable={false}
+      className="block max-h-80 max-w-full rounded-sm"
+    />
+  )
 }
 
 function PopoverNode({ node, ctx }: { node: PluginUiNode; ctx: RenderContext }) {
@@ -77,13 +72,13 @@ function PopoverNode({ node, ctx }: { node: PluginUiNode; ctx: RenderContext }) 
   const trigger =
     ctx.variant === 'slot' ? (
       <button type="button" className="composer-tool composer-tool--compact" aria-label={label} title={label}>
-        <NodeIcon name={node.icon} size={14} />
+        <PluginIcon name={node.icon} size={14} />
         <span className="tool-text">{label}</span>
         <ChevronDown size={12} />
       </button>
     ) : (
       <button type="button" className="btn btn-sm" aria-label={label}>
-        <NodeIcon name={node.icon} size={14} />
+        <PluginIcon name={node.icon} size={14} />
         <span>{label}</span>
         <ChevronDown size={12} />
       </button>
@@ -92,9 +87,9 @@ function PopoverNode({ node, ctx }: { node: PluginUiNode; ctx: RenderContext }) 
   const childCtx: RenderContext = {
     ...ctx,
     variant: 'popover',
-    submit: async (actionId) => {
-      const ok = await ctx.submit(actionId)
-      if (ok) setOpen(false)
+    submit: async (actionId, keepOpen) => {
+      const ok = await ctx.submit(actionId, keepOpen)
+      if (ok && !keepOpen) setOpen(false)
       return ok
     },
   }
@@ -159,6 +154,8 @@ function NodeView({ node, ctx }: { node: PluginUiNode; ctx: RenderContext }) {
           {node.text ?? ''}
         </pre>
       )
+    case 'image':
+      return <ImageNode src={node.text ?? ''} alt={node.description} />
     case 'divider':
       return <div className="h-px bg-line" />
     case 'input':
@@ -223,9 +220,9 @@ function NodeView({ node, ctx }: { node: PluginUiNode; ctx: RenderContext }) {
             style={{ alignItems: 'flex-start' }}
             data-active={node.selected ? 'true' : 'false'}
             disabled={disabled}
-            onClick={() => node.actionId && void ctx.submit(node.actionId)}
+            onClick={() => node.actionId && void ctx.submit(node.actionId, node.keepOpen === true)}
           >
-            <NodeIcon name={node.icon} />
+            <PluginIcon name={node.icon} />
             <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-left">
               <span className="text-[13px] text-text-1">{node.text ?? ''}</span>
               {node.description ? <span className="text-[11.5px] text-text-3">{node.description}</span> : null}
@@ -245,9 +242,9 @@ function NodeView({ node, ctx }: { node: PluginUiNode; ctx: RenderContext }) {
           type="button"
           className={toneClass}
           disabled={disabled}
-          onClick={() => node.actionId && void ctx.submit(node.actionId)}
+          onClick={() => node.actionId && void ctx.submit(node.actionId, node.keepOpen === true)}
         >
-          <NodeIcon name={node.icon} size={14} />
+          <PluginIcon name={node.icon} size={14} />
           {node.text ?? ''}
         </button>
       )
@@ -335,13 +332,20 @@ export function PluginUi({ sessionId, state }: { sessionId: string; state: Plugi
   )
 }
 
-/** 注册在宿主界面插槽（如输入框左下角操作区）的常驻插件 UI。 */
-export function PluginUiSlot({ entry }: { entry: PluginUiSlotDto }) {
-  const [values, setValues] = useState<Record<string, FieldValue>>(() => {
-    const initial: Record<string, FieldValue> = {}
-    collectValues(entry.view.content, initial)
-    return initial
-  })
+/** 注册在宿主界面插槽（如输入框左下角操作区、左侧导航栏页面）的常驻插件 UI。 */
+export function PluginUiSlot({
+  entry,
+  variant = 'slot',
+}: {
+  entry: PluginUiSlotDto
+  variant?: 'slot' | 'page'
+}) {
+  const [values, setValues] = useState<Record<string, FieldValue>>(() => collectInitialValues(entry.view.content))
+  const [syncedContent, setSyncedContent] = useState(entry.view.content)
+  if (syncedContent !== entry.view.content) {
+    setSyncedContent(entry.view.content)
+    setValues(collectInitialValues(entry.view.content))
+  }
   const [submitting, setSubmitting] = useState(false)
 
   const submit = async (actionId: string): Promise<boolean> => {
@@ -363,7 +367,7 @@ export function PluginUiSlot({ entry }: { entry: PluginUiSlotDto }) {
   }
 
   const ctx: RenderContext = {
-    variant: 'slot',
+    variant: variant === 'page' ? 'card' : 'slot',
     values,
     setValue: (field, value) => setValues((current) => ({ ...current, [field]: value })),
     disabled: submitting,

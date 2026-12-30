@@ -79,6 +79,7 @@ public sealed partial class QqBotPlugin : PluginBase, IMessagePlatform
 
     private QqApiClient? _api;
     private QqGateway? _gateway;
+    private CancellationTokenSource? _gatewayCts;
     private Task? _pump;
     private bool _stopped;
 
@@ -117,7 +118,7 @@ public sealed partial class QqBotPlugin : PluginBase, IMessagePlatform
     /// <summary>收到需要桌宠处理的消息时触发，由宿主订阅后唤醒桌宠。</summary>
     public event EventHandler<PlatformIncomingMessage>? OnMentioned;
 
-    protected override Task OnInitializedAsync(CancellationToken cancellationToken)
+    protected override async Task OnInitializedAsync(CancellationToken cancellationToken)
     {
         ReadConfiguration();
         LoadConversationCache();
@@ -127,39 +128,8 @@ public sealed partial class QqBotPlugin : PluginBase, IMessagePlatform
             CacheSaveInterval,
             CacheSaveInterval);
 
-        if (_appId.Length == 0 || _clientSecret.Length == 0)
-        {
-            Context.Logger.LogWarning("QQ 机器人尚未配置 appId / clientSecret，插件保持注册但不会连接");
-            return Task.CompletedTask;
-        }
-
-        if (!Uri.TryCreate(_apiBaseUrl, UriKind.Absolute, out var apiBase)
-            || apiBase.Scheme is not ("http" or "https"))
-        {
-            Context.Logger.LogWarning("QQ 机器人 API 地址无效：{Url}，插件不会发起连接", _apiBaseUrl);
-            return Task.CompletedTask;
-        }
-
-        if (!Uri.TryCreate(_wsUrl, UriKind.Absolute, out var wsUri)
-            || wsUri.Scheme is not ("ws" or "wss"))
-        {
-            Context.Logger.LogWarning("QQ 机器人 WebSocket 地址无效：{Url}，插件不会发起连接", _wsUrl);
-            return Task.CompletedTask;
-        }
-
-        var api = new QqApiClient(_appId, _clientSecret, _apiBaseUrl, Context.Logger);
-        _api = api;
-
-        Context.Logger.LogInformation(
-            "QQ 机器人平台将连接 {Url}；单聊白名单 {Users} 个，群白名单 {Groups} 个",
-            _wsUrl,
-            _allowedUsers.Count,
-            _allowedGroups.Count);
-
-        var gateway = new QqGateway(wsUri, api.GetAccessTokenAsync, HandleDispatchAsync, Context.Logger);
-        _gateway = gateway;
-        _pump = Task.Run(() => gateway.RunAsync(_cts.Token), CancellationToken.None);
-        return Task.CompletedTask;
+        await RegisterConnectPageAsync(cancellationToken).ConfigureAwait(false);
+        StartGateway();
     }
 
     /// <summary>向指定会话发送消息；conversationId 形如 group:&lt;group_openid&gt; 或 private:&lt;user_openid&gt;。</summary>

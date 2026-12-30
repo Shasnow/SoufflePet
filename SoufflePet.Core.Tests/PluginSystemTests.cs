@@ -170,6 +170,30 @@ public sealed class PluginUiServiceTests
     }
 
     [Fact]
+    public async Task ImageNodeRequiresBase64DataUrl()
+    {
+        var service = new PluginUiService();
+        PluginUiRequest? captured = null;
+        service.UiRequested += request => captured = request;
+
+        using var session = ToolInvocationContext.EnterSession("s1");
+
+        Assert.Null(await service.ShowAsync(
+            "demo",
+            PluginUi.View("标题", PluginUi.Image("https://example.com/a.png")),
+            CancellationToken.None));
+        Assert.Null(captured);
+
+        var pending = service.ShowAsync(
+            "demo",
+            PluginUi.View("标题", PluginUi.Image("data:image/svg+xml;base64,PHN2Zy8+", "示例图")),
+            CancellationToken.None);
+        Assert.NotNull(captured);
+        Assert.True(service.Cancel(captured!.UiId, "demo"));
+        Assert.Null(await pending);
+    }
+
+    [Fact]
     public async Task SubmitAndCancelResolveOnlyMatchingPlugin()
     {
         var service = new PluginUiService();
@@ -246,6 +270,45 @@ public sealed class PluginUiServiceTests
 
         service.RegisterSlot("demo", PluginUiSlots.ComposerLeading, "x", View("script"), null);
         Assert.Empty(service.Slots);
+    }
+
+    [Fact]
+    public async Task SidebarPageSlotValidatesTitleAndDispatchesAction()
+    {
+        var service = new PluginUiService();
+        var actions = new List<PluginUiResult>();
+
+        service.RegisterSlot("demo", PluginUiSlots.SidebarPage, "missing-title", PluginUi.View(null, PluginUi.Text("x")), null);
+        Assert.Empty(service.Slots);
+
+        service.RegisterSlot(
+            "demo",
+            PluginUiSlots.SidebarPage,
+            "overview",
+            PluginUi.Page("概览", PluginUi.Text("页面内容"), icon: "zap", description: "说明"),
+            result =>
+            {
+                actions.Add(result);
+                return Task.CompletedTask;
+            });
+
+        var entry = Assert.Single(service.Slots);
+        Assert.Equal(PluginUiSlots.SidebarPage, entry.Slot);
+        Assert.Equal("概览", entry.View.Title);
+        Assert.Equal("zap", entry.View.Icon);
+        Assert.False(entry.View.Dismissible);
+
+        Assert.True(service.UpdateSlot(
+            "demo",
+            PluginUiSlots.SidebarPage,
+            "overview",
+            PluginUi.Page("新概览", PluginUi.Text("新内容"), icon: "settings")));
+        Assert.Equal("新概览", service.Slots[0].View.Title);
+        Assert.Equal("settings", service.Slots[0].View.Icon);
+
+        Assert.True(await service.InvokeSlotActionAsync(entry.EntryId, "refresh", null));
+        var action = Assert.Single(actions);
+        Assert.Equal("refresh", action.ActionId);
     }
 
     [Fact]

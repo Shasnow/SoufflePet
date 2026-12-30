@@ -365,6 +365,34 @@ function mockPluginSlot(mode: MockSlotMode): PluginUiSlotDto {
   }
 }
 
+function mockPageSlot(pings = 0): PluginUiSlotDto {
+  return {
+    entryId: 'demo:sidebar.page:overview',
+    pluginId: 'demo',
+    slot: 'sidebar.page',
+    id: 'overview',
+    view: {
+      title: '示例页面',
+      description: '插件通过 sidebar.page 插槽注册的页面，操作结果走通用 plugin.ui.action。',
+      icon: 'zap',
+      dismissible: false,
+      content: {
+        type: 'stack',
+        gap: 8,
+        children: [
+          {
+            type: 'text',
+            text: pings > 0 ? `已触发 ${pings} 次刷新` : '这是一个插件提供的示例页面。',
+            weight: 'semibold',
+          },
+          { type: 'text', text: '页面主体与对话卡片共用同一套声明式组件。', tone: 'muted' },
+          { type: 'button', actionId: 'refresh', text: '刷新内容', tone: 'primary' },
+        ],
+      },
+    },
+  }
+}
+
 export interface MockHostOptions {
   scenario?: string | null
   /** 初始外观；截图/调试时可通过 ?mode=light 打开浅色 */
@@ -441,7 +469,8 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
   }
 
   let mockSlotMode: MockSlotMode = 'fast'
-  let pluginUiSlots: PluginUiSlotDto[] = [mockPluginSlot(mockSlotMode)]
+  let mockPagePings = 0
+  let pluginUiSlots: PluginUiSlotDto[] = [mockPluginSlot(mockSlotMode), mockPageSlot()]
 
   function generalPayload(): GeneralSettingsPayload {
     return {
@@ -1718,9 +1747,20 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
               return
             }
             const actionId = String(payload.actionId ?? '')
+            if (entry.slot === 'sidebar.page') {
+              if (actionId === 'refresh') {
+                mockPagePings += 1
+                pluginUiSlots = pluginUiSlots.map((item) =>
+                  item.entryId === entry.entryId ? mockPageSlot(mockPagePings) : item,
+                )
+                emitEvent('plugin.ui', { slots: pluginUiSlots })
+              }
+              response(id, null)
+              return
+            }
             if (actionId === 'fast' || actionId === 'safe') {
               mockSlotMode = actionId
-              pluginUiSlots = [mockPluginSlot(mockSlotMode)]
+              pluginUiSlots = [mockPluginSlot(mockSlotMode), mockPageSlot(mockPagePings)]
               emitEvent('plugin.ui', { slots: pluginUiSlots })
             }
             response(id, null)
