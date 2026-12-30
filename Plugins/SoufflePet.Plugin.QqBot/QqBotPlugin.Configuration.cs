@@ -23,22 +23,6 @@ namespace SoufflePet.Plugins.QqBot;
 /// <summary>消息拆分与配置读取辅助。</summary>
 public sealed partial class QqBotPlugin
 {
-    /// <summary>按字数拆分超长回复，避免拆开代理对（emoji）。</summary>
-    private static IEnumerable<string> SplitMessage(string text, int maxChars)
-    {
-        text = text.Trim();
-        var index = 0;
-        while (index < text.Length)
-        {
-            var length = Math.Min(maxChars, text.Length - index);
-            if (index + length < text.Length && char.IsHighSurrogate(text[index + length - 1])) length--;
-            if (length <= 0) break;
-
-            yield return text.Substring(index, length);
-            index += length;
-        }
-    }
-
     private void ReadConfiguration()
     {
         var config = Context.Configuration;
@@ -52,9 +36,27 @@ public sealed partial class QqBotPlugin
         _openIdNames = ReadOpenIdNames(config);
         _wakeOnPrivateMessage = PluginConfigReader.GetBool(config, "wakeOnPrivateMessage", true);
         _wakeWords = PluginConfigReader.GetWords(config, "wakeWords");
+        _wakeContextMessages = Math.Clamp(PluginConfigReader.GetInt32(config, "wakeContextMessages", 50), 0, 200);
         _replyProbability = Math.Clamp(PluginConfigReader.GetDouble(config, "replyProbability", 0), 0, 1);
+        _proactiveReplyBlockedGroups = ReadConfigList(config, "proactiveReplyBlockedGroups");
         _allowActiveMessage = PluginConfigReader.GetBool(config, "allowActiveMessage", true);
+        _managedGroups = ReadConfigList(config, "managedGroups");
+        _autoApproveJoin = PluginConfigReader.GetBool(config, "autoApproveJoin", true);
+        _approveGroups = ReadConfigList(config, "approveGroups");
+        _approveKeywords = PluginConfigReader.GetWords(config, "approveKeywords");
+        _rejectKeywords = PluginConfigReader.GetWords(config, "rejectKeywords");
+        _rejectReason = PluginConfigReader.GetString(config, "rejectReason", "未通过群自动审核").Trim();
+        if (_rejectReason.Length == 0) _rejectReason = "未通过群自动审核";
         _maxReplyChars = Math.Clamp(PluginConfigReader.GetInt32(config, "maxReplyChars", 1500), 200, 4000);
+        _segmentRegex = PluginConfigReader.GetString(config, "segmentRegex", string.Empty).Trim();
+        _segmentFilterRegex = PluginConfigReader.GetString(config, "segmentFilterRegex", string.Empty).Trim();
+        _segmentMaxMessageChars = Math.Clamp(
+            PluginConfigReader.GetInt32(config, "segmentMaxMessageChars", 150), 1, 4000);
+        _segmentDelayMsPerChar = Math.Clamp(
+            PluginConfigReader.GetInt32(config, "segmentDelayMsPerChar", 0), 0, 500);
+        _segmentMaxDelayMs = Math.Clamp(
+            PluginConfigReader.GetInt32(config, "segmentMaxDelayMs", 3000), 0, 60000);
+        _outbound = new QqOutboundText(Context.Logger, _segmentRegex, _segmentFilterRegex);
         _downloadAttachments = PluginConfigReader.GetBool(config, "downloadAttachments", true);
         _rolePrompt = PluginConfigReader.GetString(config, "rolePrompt", string.Empty).Trim();
 

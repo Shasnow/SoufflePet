@@ -18,9 +18,22 @@
     "openIdNames": [],
     "wakeOnPrivateMessage": true,
     "wakeWords": [],
+    "wakeContextMessages": 50,
     "replyProbability": 0,
+    "proactiveReplyBlockedGroups": [],
+    "managedGroups": [],
+    "autoApproveJoin": true,
+    "approveGroups": [],
+    "approveKeywords": [],
+    "rejectKeywords": [],
+    "rejectReason": "未通过群自动审核",
     "allowActiveMessage": true,
     "maxReplyChars": 1500,
+    "segmentRegex": "",
+    "segmentFilterRegex": "",
+    "segmentMaxMessageChars": 150,
+    "segmentDelayMsPerChar": 0,
+    "segmentMaxDelayMs": 3000,
     "downloadAttachments": true,
     "attachmentCacheDir": "attachments",
     "rolePrompt": ""
@@ -87,10 +100,58 @@
       "description": "每行一个词；仅对群聊生效，消息正文含有任意一个（不区分大小写）就唤醒桌宠（无需 @）。留空表示不启用。"
     },
     {
+      "key": "wakeContextMessages",
+      "label": "唤醒上下文条数上限",
+      "type": "number",
+      "description": "唤醒桌宠时附带上一次回复之后的消息（超出此条数时保留最近的），让模型不必主动调用 get_platform_messages；0 表示不附带。"
+    },
+    {
       "key": "replyProbability",
       "label": "概率唤醒（0-1）",
       "type": "number",
       "description": "仅对群聊生效：未 @ 机器人、也未命中唤醒词的消息，按此概率（0-1）随机唤醒桌宠搭话；0 表示关闭。"
+    },
+    {
+      "key": "proactiveReplyBlockedGroups",
+      "label": "禁止主动回复的群 openid",
+      "type": "list",
+      "description": "每行一个 group_openid；这些群里不再按概率随机搭话，@、引用与唤醒词仍然生效。留空表示不限制。"
+    },
+    {
+      "key": "managedGroups",
+      "label": "允许管理的群 openid",
+      "type": "list",
+      "description": "每行一个 group_openid；只有这些群会注册禁言、踢人等群管理工具。留空表示不开放群管理工具（成员列表查询仍可用）。"
+    },
+    {
+      "key": "autoApproveJoin",
+      "label": "自动审批入群申请",
+      "type": "boolean",
+      "description": "机器人是群管理员并收到入群申请事件时，按下方规则自动同意或拒绝；关闭后不自动处理，留给管理员手动审批。"
+    },
+    {
+      "key": "approveGroups",
+      "label": "自动审批生效的群 openid",
+      "type": "list",
+      "description": "每行一个 group_openid；留空表示所有收到入群申请事件的群都按规则处理。"
+    },
+    {
+      "key": "approveKeywords",
+      "label": "同意关键词",
+      "type": "list",
+      "description": "验证消息命中任一关键词即同意入群；留空表示全部同意（未命中拒绝关键词时）。"
+    },
+    {
+      "key": "rejectKeywords",
+      "label": "拒绝关键词",
+      "type": "list",
+      "description": "验证消息命中任一关键词即拒绝入群，优先级高于同意关键词。"
+    },
+    {
+      "key": "rejectReason",
+      "label": "拒绝理由",
+      "type": "text",
+      "description": "拒绝入群申请时附带的原因，例如「未通过群自动审核」。"
     },
     {
       "key": "allowActiveMessage",
@@ -103,6 +164,36 @@
       "label": "单条消息字数上限",
       "type": "number",
       "description": "超长回复会拆成多条发送，范围 200-4000。"
+    },
+    {
+      "key": "segmentRegex",
+      "label": "分段正则",
+      "type": "text",
+      "description": "命中的内容作为分段点被移除，把回复切成多段发送。例如 [。！？\\n]+ 按句末标点分段；留空表示不分段。"
+    },
+    {
+      "key": "segmentFilterRegex",
+      "label": "内容过滤正则",
+      "type": "text",
+      "description": "命中的内容会从每段文本里移除。例如 <think>[\\s\\S]*?</think> 去掉思考标签；留空表示不过滤。"
+    },
+    {
+      "key": "segmentMaxMessageChars",
+      "label": "分段长度上限",
+      "type": "number",
+      "description": "消息字数超过此值时不分段、也不加分段延迟，只做内容过滤与字数上限拆分；默认 150。"
+    },
+    {
+      "key": "segmentDelayMsPerChar",
+      "label": "分段每字延迟（毫秒）",
+      "type": "number",
+      "description": "段与段之间的间隔 = 下一句字数 × 此值，模拟打字节奏；0 表示不延迟。"
+    },
+    {
+      "key": "segmentMaxDelayMs",
+      "label": "分段最大延迟（毫秒）",
+      "type": "number",
+      "description": "单段间隔的上限，避免长句等待过久；默认 3000。"
     },
     {
       "key": "downloadAttachments",

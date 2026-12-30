@@ -46,7 +46,8 @@ public sealed partial class QqBotPlugin
         string sender,
         string? senderId,
         string? messageId,
-        bool mentionsSelf = false)
+        bool mentionsSelf = false,
+        string? quote = null)
     {
         var handler = OnMentioned;
         if (handler is null) return;
@@ -58,14 +59,39 @@ public sealed partial class QqBotPlugin
                 body,
                 sender,
                 messageId,
-                null,
+                BuildWakeContext(conversationId, messageId),
                 string.IsNullOrWhiteSpace(senderId) ? null : senderId,
                 conversationId,
-                mentionsSelf));
+                mentionsSelf,
+                quote,
+                GetConversationName(conversationId)));
         }
         catch (Exception ex)
         {
             Context.Logger.LogWarning(ex, "唤醒桌宠失败");
+        }
+    }
+
+    /// <summary>
+    /// 把「桌宠上次回复之后、当前消息之前」的消息作为上下文交给宿主，模型不必再调
+    /// get_platform_messages；条数受配置上限约束，超出时保留最近的部分。
+    /// </summary>
+    private string? BuildWakeContext(string conversationId, string? messageId)
+    {
+        var count = _wakeContextMessages;
+        if (count <= 0) return null;
+
+        var messages = GetMessagesSinceLastReply(conversationId, count, messageId);
+        return messages.Count == 0
+            ? null
+            : string.Join('\n', messages.Select(message => message.FormatLine()));
+    }
+
+    private string? GetConversationName(string conversationId)
+    {
+        lock (_sync)
+        {
+            return _conversationNames.GetValueOrDefault(conversationId);
         }
     }
 

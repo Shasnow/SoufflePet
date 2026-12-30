@@ -77,6 +77,45 @@ public sealed partial class QqBotPlugin
     }
 
     /// <summary>
+    /// 命令文本判定：与宿主 <c>SlashCommandParser.TryParse</c> 的规则保持一致，
+    /// 命中后不写会话历史、不做附件 / 引用补全，只按唤醒条件交给宿主执行。
+    /// </summary>
+    private static bool IsCommand(string text)
+    {
+        if (text.Contains('\n') || text.Contains('\r')) return false;
+
+        var trimmed = text.TrimStart();
+        return trimmed.Length >= 2 && trimmed[0] == '/' && !char.IsWhiteSpace(trimmed[1]);
+    }
+
+    /// <summary>
+    /// 从事件里取出被引用消息的正文：message_type=103 时 msg_elements 第一项是引用内容。
+    /// 没有引用时返回 null。
+    /// </summary>
+    private static string? ExtractQuotedContent(JsonElement data)
+    {
+        if (QqJson.GetInt(data, "message_type") != 103) return null;
+        if (!data.TryGetProperty("msg_elements", out var elements)
+            || elements.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        foreach (var element in elements.EnumerateArray())
+        {
+            if (element.ValueKind != JsonValueKind.Object) continue;
+            var content = QqJson.GetString(element, "content");
+            if (!string.IsNullOrWhiteSpace(content)) return content.Trim();
+        }
+
+        return null;
+    }
+
+    /// <summary>把被引用正文压成一行短摘要，作为引用字段与历史展示使用。</summary>
+    private static string FormatQuote(string quotedContent)
+        => QqOutboundText.Summarize(quotedContent);
+
+    /// <summary>
     /// 拼出这条消息的正文：正文 + 已下载附件的本地路径。
     /// 只返回正文（不带「[会话 id] 发送者：」前缀），展示用的整行在读取历史时拼。
     /// </summary>

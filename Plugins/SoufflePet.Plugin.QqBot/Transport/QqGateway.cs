@@ -16,12 +16,17 @@ namespace SoufflePet.Plugins.QqBot.Transport;
 
 /// <summary>
 /// QQ 官方机器人 WebSocket 网关：负责建连、Hello/心跳、Identify/Resume、事件分发与断线重连。
-/// 只处理 GROUP_AND_C2C_EVENT（群内消息与单聊）对应的事件。
+/// 订阅 GROUP_AND_C2C_EVENT（群内消息与单聊）与 GROUP_MEMBER_EVENT（入群申请等群成员事件）。
 /// </summary>
 internal sealed class QqGateway
 {
     /// <summary>GROUP_AND_C2C_EVENT：群聊消息（@ 与全量模式）与单聊消息。</summary>
     private const int GroupAndC2cIntent = 1 << 25;
+
+    /// <summary>GROUP_MEMBER_EVENT：群成员事件，包含入群申请（GROUP_JOIN_REQUEST）。</summary>
+    private const int GroupMemberEventIntent = 1 << 24;
+
+    private const int Intents = GroupAndC2cIntent | GroupMemberEventIntent;
 
     /// <summary>单帧消息上限，防止异常数据无限占用内存。</summary>
     private const int MaxPayloadBytes = 8 * 1024 * 1024;
@@ -267,7 +272,7 @@ internal sealed class QqGateway
                 ["d"] = new Dictionary<string, object?>
                 {
                     ["token"] = token,
-                    ["intents"] = GroupAndC2cIntent,
+                    ["intents"] = Intents,
                     ["shard"] = new[] { 0, 1 },
                 },
             };
@@ -277,7 +282,7 @@ internal sealed class QqGateway
         if (canResume)
             _logger.LogInformation("QQ 网关已发送 Resume（seq {Seq}）", _lastSeq);
         else
-            _logger.LogInformation("QQ 网关已发送 Identify（intents {Intents}）", GroupAndC2cIntent);
+            _logger.LogInformation("QQ 网关已发送 Identify（intents {Intents}）", Intents);
     }
 
     private void HandleDispatch(JsonElement root, ConnectionState state)

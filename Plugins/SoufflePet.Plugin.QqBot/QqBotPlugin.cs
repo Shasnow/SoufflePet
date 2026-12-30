@@ -27,10 +27,17 @@ namespace SoufflePet.Plugins.QqBot;
 public sealed partial class QqBotPlugin : PluginBase, IMessagePlatform
 {
     /// <summary>每个会话最多保留的历史消息条数。</summary>
-    private const int MaxHistoryMessages = 50;
+    private const int MaxHistoryMessages = 200;
 
     /// <summary>历史记录里机器人自己发送的消息使用的发送者名称。</summary>
     private const string AssistantLabel = "你";
+
+    /// <summary>告诉模型如何主动引用消息与 @ 别人；插件会把标记转换成官方接口支持的写法。</summary>
+    private const string InteractionHint =
+        "需要引用某条消息时，在回复开头写 [quote:消息 id]，"
+        + "也可以写 [quote:被引用的原句片段] 让插件按内容反查。"
+        + "需要 @ 某人时写 [at:openid或昵称]，[at:all] 表示 @全体成员。"
+        + "插件会把这些标记转换成真实引用和 @；不需要时就不要写。";
 
     /// <summary>最多保留的会话数，超出时淘汰最久未活跃的会话。</summary>
     private const int MaxConversations = 200;
@@ -97,13 +104,43 @@ public sealed partial class QqBotPlugin : PluginBase, IMessagePlatform
     /// <summary>群聊唤醒词：消息正文命中任意一个即唤醒（无需 @）；为空表示不启用。</summary>
     private string[] _wakeWords = [];
 
+    /// <summary>唤醒时附带的上下文条数上限；0 表示不附带。</summary>
+    private int _wakeContextMessages = 50;
+
     /// <summary>群聊概率唤醒：未 @、未命中唤醒词时按此概率随机唤醒；0 表示关闭。</summary>
     private double _replyProbability;
+
+    /// <summary>禁止概率搭话的群 openid；@、引用与唤醒词仍然生效。</summary>
+    private HashSet<string> _proactiveReplyBlockedGroups = [];
     private bool _allowActiveMessage = true;
+
+    /// <summary>允许使用群管理工具的群 openid；留空时不注册禁言 / 踢人工具。</summary>
+    private HashSet<string> _managedGroups = [];
+
+    /// <summary>是否自动处理入群申请（GROUP_JOIN_REQUEST）。</summary>
+    private bool _autoApproveJoin = true;
+
+    /// <summary>启用自动审批的群 openid；留空表示所有群。</summary>
+    private HashSet<string> _approveGroups = [];
+    private string[] _approveKeywords = [];
+    private string[] _rejectKeywords = [];
+    private string _rejectReason = "未通过群自动审核";
+
     private bool _downloadAttachments = true;
     private int _maxReplyChars = 1500;
+    private string _segmentRegex = string.Empty;
+    private string _segmentFilterRegex = string.Empty;
+    private int _segmentMaxMessageChars = 150;
+    private int _segmentDelayMsPerChar;
+    private int _segmentMaxDelayMs = 3000;
+    private QqOutboundText? _outbound;
     private string _attachmentCacheDir = string.Empty;
     private string _rolePrompt = string.Empty;
+
+    /// <summary>附件下载去重缓存：下载地址 → 本地路径；超出上限时淘汰最早的记录。</summary>
+    private readonly Dictionary<string, string> _downloadedAttachments = new(StringComparer.Ordinal);
+    private readonly Queue<string> _downloadedAttachmentOrder = new();
+    private const int MaxCachedAttachments = 1000;
 
     /// <summary>平台 id，供工具的 platform 参数使用。</summary>
     public string Id => "qqbot";
@@ -112,8 +149,10 @@ public sealed partial class QqBotPlugin : PluginBase, IMessagePlatform
     public bool AllowsPlatformCommands(string? senderId)
         => senderId is { Length: > 0 } && _commandAdmins.Contains(senderId.Trim());
 
-    /// <summary>平台提示词，交给宿主注入系统提示词；未配置时返回 null（不注入）。</summary>
-    public string? PlatformPrompt => _rolePrompt.Length == 0 ? null : _rolePrompt;
+    /// <summary>平台提示词：角色说明（用户配置）加上引用与 @ 的写法，交给宿主注入系统提示词。</summary>
+    public string? PlatformPrompt => _rolePrompt.Length == 0
+        ? InteractionHint
+        : _rolePrompt + "\n" + InteractionHint;
 
     /// <summary>收到需要桌宠处理的消息时触发，由宿主订阅后唤醒桌宠。</summary>
     public event EventHandler<PlatformIncomingMessage>? OnMentioned;
@@ -122,6 +161,7 @@ public sealed partial class QqBotPlugin : PluginBase, IMessagePlatform
     {
         ReadConfiguration();
         LoadConversationCache();
+        _ = Task.Run(CleanupExpiredAttachments, CancellationToken.None);
         _cacheSaveTimer = new Timer(
             _ => SaveConversationCacheIfDirty(),
             null,
@@ -140,11 +180,33 @@ public sealed partial class QqBotPlugin : PluginBase, IMessagePlatform
         var api = _api ?? throw new InvalidOperationException(
             "QQ 机器人尚未配置 appId / clientSecret，无法发送消息。");
         var target = ParseTarget(conversationId);
+        var conversationKey = ConversationKey(target);
+        var outbound = _outbound ?? new QqOutboundText(Context.Logger, _segmentRegex, _segmentFilterRegex);
 
         await _sendGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            var chunks = SplitMessage(message.Trim(), _maxReplyChars).ToList();
+            var text = message.Trim();
+            if (text.Length == 0) return;
+
+            // 回复开头可以带 [quote:消息 id 或原句片段]，解析成真实引用；标记本身不发给对方
+            var replyTo = outbound.ExtractQuoteMarker(
+                ref text,
+                quote => ResolveQuoteTarget(conversationKey, quote));
+            if (text.Length == 0) return;
+
+            // [at:...] 先解析成占位符，避免分段时把标记切成两半
+            var isGroup = target.Kind == QqConversationKind.Group;
+            text = outbound.PrepareAtMarkers(
+                text,
+                isGroup,
+                name => ResolveAtTarget(conversationKey, name));
+
+            // 超过长度上限时不分段（也不加分段延迟），只做内容过滤后按单条上限拆分
+            var enableSegmentation = text.Length <= _segmentMaxMessageChars;
+            var chunks = new List<string>();
+            foreach (var raw in outbound.BuildChunks(text, enableSegmentation))
+                chunks.AddRange(QqOutboundText.SplitByLength(raw, _maxReplyChars));
             if (chunks.Count == 0) return;
 
             var slots = CountPassiveSlots(target);
@@ -154,8 +216,19 @@ public sealed partial class QqBotPlugin : PluginBase, IMessagePlatform
                     $"被动回复窗口仅剩 {slots} 条，待发送 {chunks.Count} 条，且未开启主动消息回退。");
             }
 
-            foreach (var chunk in chunks)
+            for (var index = 0; index < chunks.Count; index++)
             {
+                // 间隔按「下一句」长度计算：分段模式下，发第 2 条起先等待与本条长度相关的时间
+                if (index > 0 && enableSegmentation)
+                {
+                    var delay = QqOutboundText.ComputeDelay(
+                        chunks[index],
+                        _segmentDelayMsPerChar,
+                        _segmentMaxDelayMs);
+                    if (delay > 0)
+                        await Task.Delay(delay, _cts.Token).ConfigureAwait(false);
+                }
+
                 var passive = TryCreatePassiveReply(target);
                 if (passive is null && !_allowActiveMessage)
                 {
@@ -163,21 +236,64 @@ public sealed partial class QqBotPlugin : PluginBase, IMessagePlatform
                         "被动回复窗口已过期或条数用尽，且未开启主动消息回退。");
                 }
 
+                var (content, markdown) = QqOutboundText.BuildContent(chunks[index]);
                 var sentId = await api
-                    .SendTextAsync(target, chunk, passive, _cts.Token)
+                    .SendTextAsync(
+                        target,
+                        content,
+                        passive,
+                        _cts.Token,
+                        index == 0 ? replyTo : null,
+                        markdown)
                     .ConfigureAwait(false);
 
                 if (passive is not null) MarkPassiveSent(target, passive);
 
                 // 出站消息不会作为网关事件回传，主动写入历史，否则读取历史时只能看到用户消息
-                RecordMessage(ConversationKey(target), AssistantLabel, chunk, null);
+                RecordMessage(
+                    conversationKey,
+                    AssistantLabel,
+                    QqOutboundText.DisplayText(chunks[index]),
+                    null,
+                    sentId,
+                    isSelf: true);
 
                 Context.Logger.LogInformation(
                     "已向 {Conversation} 发送消息（{Mode}）{MessageId}",
-                    ConversationKey(target),
+                    conversationKey,
                     passive is not null ? "被动回复" : "主动消息",
                     sentId ?? "-");
             }
+        }
+        finally
+        {
+            _sendGate.Release();
+        }
+    }
+
+    /// <summary>向指定会话发送命令回执：不进会话历史、不分段，整条文本一次发出。</summary>
+    public async Task SendCommandReplyAsync(string conversationId, string message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return;
+
+        var api = _api ?? throw new InvalidOperationException(
+            "QQ 机器人尚未配置 appId / clientSecret，无法发送消息。");
+        var target = ParseTarget(conversationId);
+        var text = message.Trim();
+        if (text.Length == 0) return;
+
+        await _sendGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var passive = TryCreatePassiveReply(target);
+            if (passive is null && !_allowActiveMessage)
+            {
+                throw new InvalidOperationException(
+                    "被动回复窗口已过期或条数用尽，且未开启主动消息回退。");
+            }
+
+            await api.SendTextAsync(target, text, passive, _cts.Token).ConfigureAwait(false);
+            if (passive is not null) MarkPassiveSent(target, passive);
         }
         finally
         {
@@ -230,7 +346,7 @@ public sealed partial class QqBotPlugin : PluginBase, IMessagePlatform
                     "上传期间被动回复窗口已关闭，且未开启主动消息回退。");
             }
 
-            await api
+            var sentId = await api
                 .SendMediaAsync(target, fileInfo, passive, _cts.Token)
                 .ConfigureAwait(false);
 
@@ -241,7 +357,9 @@ public sealed partial class QqBotPlugin : PluginBase, IMessagePlatform
                 ConversationKey(target),
                 AssistantLabel,
                 $"[{(attachment.Kind == PlatformAttachmentKind.Image ? "图片" : "文件")}] {attachmentName}",
-                null);
+                null,
+                sentId,
+                isSelf: true);
 
             Context.Logger.LogInformation(
                 "已向 {Conversation} 发送附件「{Name}」（{Mode}）",
@@ -336,6 +454,22 @@ public sealed partial class QqBotPlugin : PluginBase, IMessagePlatform
 /// </summary>
 internal sealed record QqStoredMessage(string Sender, string Text)
 {
+    /// <summary>平台侧消息 id：引用、撤回与去重都靠它定位。</summary>
+    public string MessageId { get; init; } = string.Empty;
+
+    /// <summary>发送者的稳定 id（openid）；机器人自己的消息为空。</summary>
+    public string SenderId { get; init; } = string.Empty;
+
+    /// <summary>是否为机器人自己发出的消息，用于唤醒上下文分段与引用自身判断。</summary>
+    public bool IsSelf { get; init; }
+
+    /// <summary>这条消息引用到的被引用内容摘要；没有引用时为空。</summary>
+    public string? Quote { get; init; }
+
+    /// <summary>记录时间，用于撤回时检查 2 分钟窗口。</summary>
+    public DateTimeOffset ReceivedAt { get; init; }
+
     /// <summary>渲染成给人 / 模型看的整行；只在读取侧拼接，正文本身不带前缀。</summary>
-    public string FormatLine() => $"{Sender}：{Text}";
+    public string FormatLine()
+        => Quote is { Length: > 0 } quote ? $"{Sender}（引用 {quote}）：{Text}" : $"{Sender}：{Text}";
 }

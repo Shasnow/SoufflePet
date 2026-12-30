@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-import { Blocks, FolderOpen, RefreshCw, Settings2, Upload } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { Blocks, FolderOpen, RefreshCw, RotateCcw, Settings2, Upload } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { invoke } from '@/bridge/client'
 import type { PluginDto } from '@/bridge/contracts'
 import { useToastStore } from '@/stores/toastStore'
 import { Dialog } from '@/ui/Dialog'
-import { PluginConfigForm } from './PluginConfigForm'
+import {
+  PluginConfigForm,
+  type PluginConfigFormHandle,
+  type PluginConfigFormState,
+} from './PluginConfigForm'
 import { errorMessage, SettingsCard, SettingsEmpty, SettingsError, Toggle } from '../shared/SettingsShared'
 
 interface PluginsListPayload {
@@ -27,7 +31,19 @@ export function PluginsSettings() {
   const pushToast = useToastStore((state) => state.push)
   const [data, setData] = useState<PluginsListPayload | null>(null)
   const [configPlugin, setConfigPlugin] = useState<PluginDto | null>(null)
+  const [configState, setConfigState] = useState<PluginConfigFormState>({
+    dirty: false,
+    busy: false,
+    canSave: false,
+  })
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const configFormRef = useRef<PluginConfigFormHandle>(null)
+  const resetConfigState = useCallback(
+    () => setConfigState({ dirty: false, busy: false, canSave: false }),
+    [],
+  )
+  const handleConfigState = useCallback((state: PluginConfigFormState) => setConfigState(state), [])
   const [importing, setImporting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -70,7 +86,10 @@ export function PluginsSettings() {
       await load()
       if (result.pluginId) {
         const plugin = data?.plugins.find((item) => item.id === result.pluginId)
-        if (plugin?.hasConfig) setConfigPlugin(plugin)
+        if (plugin?.hasConfig) {
+          resetConfigState()
+          setConfigPlugin(plugin)
+        }
       }
     } catch (importError) {
       setError(`导入插件失败：${errorMessage(importError)}`)
@@ -106,7 +125,7 @@ export function PluginsSettings() {
           <div className="settings-rows">
             {data.plugins.map((plugin) => (
               <div className="settings-row" key={plugin.id}>
-                <span className="settings-plugin-icon inline-flex h-[30px] w-[30px] flex-none items-center justify-center rounded-sm bg-surface-2 text-accent-text">
+                <span className="settings-plugin-icon inline-flex h-7.5 w-7.5 flex-none items-center justify-center rounded-sm bg-surface-2 text-accent-text">
                   <Blocks size={16} />
                 </span>
                 <div className="settings-row-main" style={{ cursor: 'default' }}>
@@ -132,7 +151,10 @@ export function PluginsSettings() {
                     className="icon-btn"
                     aria-label={`配置插件 ${plugin.id}`}
                     title="插件配置"
-                    onClick={() => setConfigPlugin(plugin)}
+                    onClick={() => {
+                      resetConfigState()
+                      setConfigPlugin(plugin)
+                    }}
                   >
                     <Settings2 size={14} />
                   </button>
@@ -167,22 +189,86 @@ export function PluginsSettings() {
       <Dialog
         open={configPlugin !== null}
         onOpenChange={(open) => {
-          if (!open) setConfigPlugin(null)
+          if (open) return
+          if (configState.dirty) setConfirmDiscard(true)
+          else {
+            resetConfigState()
+            setConfigPlugin(null)
+          }
         }}
         title={`配置「${configPlugin?.name ?? ''}」`}
         description="字段来自插件清单的 configSchema；保存后写入 ~/.souffle/plugin-configs 并重载插件。"
-        className="max-w-[min(760px,calc(100vw-48px))]"
+        size="wide"
+        footer={
+          <div className="flex items-center justify-between gap-3">
+            <span className="inline-flex items-center gap-1.5 text-[12px] text-text-3">
+              {configState.dirty ? (
+                <>
+                  <span className="inline-block h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
+                  有未保存的修改
+                </>
+              ) : (
+                '所有修改已保存'
+              )}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                disabled={!configState.dirty || configState.busy}
+                onClick={() => configFormRef.current?.reset()}
+              >
+                <RotateCcw size={13} /> 撤销修改
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={configState.busy || !configState.canSave}
+                onClick={() => void configFormRef.current?.save()}
+              >
+                {configState.busy ? '保存中…' : '保存配置'}
+              </button>
+            </div>
+          </div>
+        }
       >
         {configPlugin ? (
           <PluginConfigForm
+            ref={configFormRef}
             pluginId={configPlugin.id}
+            onStateChange={handleConfigState}
             onSaved={() => {
+              resetConfigState()
               setConfigPlugin(null)
               void load()
               pushToast({ level: 'success', text: '插件配置已保存' })
             }}
           />
         ) : null}
+      </Dialog>
+
+      <Dialog
+        open={confirmDiscard}
+        onOpenChange={setConfirmDiscard}
+        title="放弃未保存的修改？"
+        description="关闭配置窗口后，本次修改不会写入插件配置。"
+      >
+        <div className="dialog-actions">
+          <button type="button" className="btn btn-ghost" onClick={() => setConfirmDiscard(false)}>
+            继续编辑
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger"
+            onClick={() => {
+              setConfirmDiscard(false)
+              resetConfigState()
+              setConfigPlugin(null)
+            }}
+          >
+            放弃修改
+          </button>
+        </div>
       </Dialog>
     </div>
   )

@@ -129,6 +129,10 @@ public sealed partial class QqBotPlugin
                     await HandleGroupAsync(data, atBot: false).ConfigureAwait(false);
                     break;
 
+                case "GROUP_JOIN_REQUEST":
+                    await HandleJoinRequestAsync(data).ConfigureAwait(false);
+                    break;
+
                 default:
                     break;
             }
@@ -149,14 +153,29 @@ public sealed partial class QqBotPlugin
         var conversationId = $"private:{openId}";
         var rawMessageId = QqJson.GetString(data, "id");
         if (IsDuplicateMessage(rawMessageId)) return;
-        var messageId = RememberPassive(conversationId, rawMessageId);
+
         var content = ParseContent(QqJson.GetString(data, "content"));
         var sender = ResolveSender(openId, EventUsername(data));
+        var quotedContent = ExtractQuotedContent(data);
+        var quote = quotedContent is null ? null : FormatQuote(quotedContent);
+        var mentioned = quotedContent is not null && IsQuotingSelf(conversationId, quotedContent);
+
+        // 命令只是控制指令：不写会话历史、不做附件补全，仍按原唤醒条件交给宿主执行
+        if (IsCommand(content))
+        {
+            var commandMessageId = RememberPassive(conversationId, rawMessageId);
+            if (_wakeOnPrivateMessage)
+                RaiseMentioned(conversationId, content, sender, openId, commandMessageId, mentioned, quote);
+            return;
+        }
+
+        var messageId = RememberPassive(conversationId, rawMessageId);
         var body = await BuildBodyAsync(content, data).ConfigureAwait(false);
 
-        RecordMessage(conversationId, sender, body, null);
+        RecordMessage(conversationId, sender, body, null, rawMessageId, openId, quote: quote);
 
-        if (_wakeOnPrivateMessage) RaiseMentioned(conversationId, body, sender, openId, messageId);
+        if (_wakeOnPrivateMessage)
+            RaiseMentioned(conversationId, body, sender, openId, messageId, mentioned, quote);
     }
 
     private async Task HandleGroupAsync(JsonElement data, bool atBot)
@@ -174,23 +193,37 @@ public sealed partial class QqBotPlugin
         var rawMessageId = QqJson.GetString(data, "id");
         var duplicate = IsDuplicateMessage(rawMessageId);
         var content = ParseContent(QqJson.GetString(data, "content"));
+        var quotedContent = ExtractQuotedContent(data);
+        var quote = quotedContent is null ? null : FormatQuote(quotedContent);
+        var quotedSelf = quotedContent is not null && IsQuotingSelf(conversationId, quotedContent);
 
         // @ 机器人与唤醒词优先；概率只对未命中的非重复消息掷一次，避免重复推送反复触发
-        var mentioned = atBot || IsBotMentioned(data);
+        var mentioned = atBot || IsBotMentioned(data) || quotedSelf;
         var wake = mentioned || ContainsWakeWord(content);
-        if (!wake && !duplicate) wake = RollReplyChance();
+        if (!wake && !duplicate && !_proactiveReplyBlockedGroups.Contains(groupId))
+            wake = RollReplyChance();
 
         // 同一条消息可能同时以全量事件和 @ 事件推送：只记录一次，但 @ 事件仍可补唤醒
         if (duplicate && !wake) return;
 
+        // 命令只是控制指令：不写会话历史、不做附件补全，仍按原唤醒条件交给宿主执行
+        if (IsCommand(content))
+        {
+            var commandMessageId = RememberPassive(conversationId, rawMessageId);
+            if (wake && TryMarkWoken(rawMessageId))
+                RaiseMentioned(conversationId, content, senderLabel, sender, commandMessageId, mentioned, quote);
+            return;
+        }
+
         var messageId = RememberPassive(conversationId, rawMessageId);
         var body = await BuildBodyAsync(content, data).ConfigureAwait(false);
 
-        if (!duplicate) RecordMessage(conversationId, senderLabel, body, null);
+        if (!duplicate)
+            RecordMessage(conversationId, senderLabel, body, null, rawMessageId, sender, quote: quote);
 
         // 全量模式下非 @ 消息只记录不唤醒，避免群里每句话都惊动桌宠
         if (wake && TryMarkWoken(rawMessageId))
-            RaiseMentioned(conversationId, body, senderLabel, sender, messageId, mentioned);
+            RaiseMentioned(conversationId, body, senderLabel, sender, messageId, mentioned, quote);
     }
 
     /// <summary>全量模式下判断消息是否 @ 了机器人：mentions 里带 bot=true 的用户。</summary>
