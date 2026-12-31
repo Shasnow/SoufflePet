@@ -25,7 +25,6 @@ const snapshot: ChatSnapshotDto = {
   workspace: { path: 'D:/w', name: 'w' },
   workspaces: [{ path: 'D:/w', name: 'w' }],
   usage: null,
-  ask: null,
 }
 
 const USER_MESSAGE: ChatMessageDto = {

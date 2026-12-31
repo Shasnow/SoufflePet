@@ -29,7 +29,7 @@ interface MessageItemProps {
   streaming: boolean
   generating?: boolean
   /** 用户消息的回滚入口；正在生成时不显示（回滚以消息时间为边界）。 */
-  onrewind?: (message: ChatMessageDto) => void
+  onRewind?: (message: ChatMessageDto) => void
 }
 
 /*
@@ -79,7 +79,7 @@ function reasoningHeader(message: ChatMessageDto): string {
   return message.reasoningDone ? '思考' : '思考中…'
 }
 
-function MessageItemInner({ sessionId, message, streaming, generating = false, onrewind }: MessageItemProps) {
+function MessageItemInner({ sessionId, message, streaming, generating = false, onRewind }: MessageItemProps) {
   const [copied, setCopied] = useState(false)
   const [rawExpanded, setRawExpanded] = useState(false)
 
@@ -113,13 +113,13 @@ function MessageItemInner({ sessionId, message, streaming, generating = false, o
         <button type="button" className="icon-btn" aria-label="复制消息" title="复制" onClick={() => void copy()}>
           {copied ? <Check size={12} /> : <Copy size={12} />}
         </button>
-        {message.kind === 'user' && !generating && onrewind ? (
+        {message.kind === 'user' && !generating && onRewind ? (
           <button
             type="button"
             className="icon-btn"
             aria-label="回滚到此处"
             title="回滚到此处（删除这条消息及其后的对话并还原文件）"
-            onClick={() => onrewind(message)}
+            onClick={() => onRewind(message)}
           >
             <RotateCcw size={12} />
           </button>
@@ -325,6 +325,8 @@ function MessageItemInner({ sessionId, message, streaming, generating = false, o
       )
 
     case 'plugin-ui':
+      // 指定在输入卡上方插槽展示的插件界面由 Composer 渲染，不占消息流位置
+      if (message.pluginUi?.view.slot === 'composer.panel') return null
       return message.pluginUi ? (
         <div className="message-row group/row flex flex-col items-start py-1.5" data-kind="plugin-ui">
           <PluginUi sessionId={sessionId} state={message.pluginUi} />

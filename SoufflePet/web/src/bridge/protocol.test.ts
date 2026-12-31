@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Shasnow
 
 import { describe, expect, it } from 'vitest'
-import type { ChatMessageDto, ChatSnapshotDto } from './contracts'
+import type { ChatMessageDto, ChatSnapshotDto } from '@/bridge/contracts'
 import { parseIncoming, makeRequest } from './protocol'
 import { reduceChatOps, normalizeChatSession } from '@/stores/chatStore'
 
@@ -22,7 +22,6 @@ function snapshot(): ChatSnapshotDto {
     workspace: null,
     workspaces: [],
     usage: null,
-    ask: null,
   }
 }
 
@@ -63,7 +62,7 @@ describe('chat op reducer', () => {
     expect(state.messages[0].text).toBe('reset')
   })
 
-  it('updates round state, attachments, workspace, models, ask and usage', () => {
+  it('updates round state, attachments, workspace, models and usage', () => {
     const state = reduceChatOps(snapshot(), [
       { op: 'turn', generating: true },
       { op: 'attachments', attachments: [{ id: 'f', name: 'a.txt', path: 'C:/a.txt', isImage: false }] },
@@ -73,7 +72,6 @@ describe('chat op reducer', () => {
         models: [{ key: 'p/m', provider: 'p', name: 'm', modelId: 'm' }],
         selectedModelKey: 'p/m',
       },
-      { op: 'ask', ask: { requestId: 'r', questions: [] } },
       { op: 'usage', usage: { inputTokens: 1, outputTokens: 2, cachedInputTokens: 0 } },
     ])
 
@@ -81,7 +79,6 @@ describe('chat op reducer', () => {
     expect(state.attachments).toHaveLength(1)
     expect(state.workspace?.name).toBe('w')
     expect(state.selectedModelKey).toBe('p/m')
-    expect(state.ask?.requestId).toBe('r')
     expect(state.usage?.outputTokens).toBe(2)
   })
 

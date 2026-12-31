@@ -21,7 +21,6 @@ public sealed class SubagentServiceTests : IAsyncLifetime
 
     private SouffleSettings _settings = null!;
     private PluginUiService _pluginUi = null!;
-    private UserQuestionService _questions = null!;
     private ChatFileService _files = null!;
     private ChatSessionStore _store = null!;
     private ChatSessionFactory _factory = null!;
@@ -42,7 +41,6 @@ public sealed class SubagentServiceTests : IAsyncLifetime
         _settings.ChatModelKey = _settings.ChatModels[0].Key;
 
         _pluginUi = new PluginUiService();
-        _questions = new UserQuestionService();
         _files = new ChatFileService();
         _store = new ChatSessionStore(Path.Combine(_root, "sessions"), Path.Combine(_root, "memory.json"));
         return Task.CompletedTask;
@@ -279,7 +277,7 @@ public sealed class SubagentServiceTests : IAsyncLifetime
 
     private void CreateManager(FakeLlm llm)
     {
-        _factory = new ChatSessionFactory(_settings, llm, _pluginUi, _questions, _files, new FakeStatistics());
+        _factory = new ChatSessionFactory(_settings, llm, _pluginUi, _files, new FakeStatistics());
         _manager = new ChatSessionManager(_settings, _factory, _store);
     }
 

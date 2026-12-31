@@ -60,7 +60,6 @@
 | `Services/Platforms/` | `SoufflePet.Core.Services.Platforms` | 消息平台注册、发送与命令权限 |
 | `Services/Plugins/` | `SoufflePet.Core.Services.Plugins` | 插件发现/加载/启停/导入/工具收集 |
 | `Services/Mcp/` | `SoufflePet.Core.Services.Mcp` | MCP 配置、工具缓存与调用 |
-| `Services/Users/` | `SoufflePet.Core.Services.Users` | 向用户提问与回答解析 |
 | `Services/Files/` | `SoufflePet.Core.Services.Files` | 附件落盘、上传与展示 |
 | `Services/Live2D/` | `SoufflePet.Core.Services.Live2D` | 模型导入、切换与元数据 |
 | `Services/Statistics/` | `SoufflePet.Core.Services.Statistics` | 会话/工具/交互统计 |
@@ -113,7 +112,7 @@
 
 ### 3.1.1 会话回滚
 
-每一轮开始都会在会话目录 `checkpoints/` 生成一个统一检查点，记录该轮用户消息的精确时间与当时的 `ContextPolicy` 快照（起始轮、摘要覆盖）与上下文水位，编辑工具改动文件前再把旧字节懒记进去。用户消息气泡的「回滚到此处」或 `/rewind`（别名 `rewind` / `checkpoint`）→ `ChatSession.rewindToCheckpointAsync`：按检查点还原文件、按用户消息时间精确截断 `conversation.jsonl`，并恢复检查点的策略快照（限制在剩余轮次内；摘要覆盖到已删除轮次时失效并清除）；重建后的整段状态通过 `session:reset` 一次性下发。回滚无法撤销，检查点也不再作为模型工具暴露。
+每一轮开始都会在会话目录 `checkpoints/` 生成一个统一检查点，记录该轮用户消息的精确时间与当时的 `ContextPolicy` 快照（起始轮、摘要覆盖）与上下文水位，编辑工具改动文件前再把旧字节懒记进去。用户消息气泡的「回滚到此处」或 `/rewind`（别名 `rollback` / `checkpoint`）→ `ChatSession.RewindToCheckpointAsync`：按检查点还原文件、按用户消息时间精确截断 `conversation.jsonl`，并恢复检查点的策略快照（限制在剩余轮次内；摘要覆盖到已删除轮次时失效并清除）；重建后的整段状态通过 `session:reset` 一次性下发。回滚无法撤销，检查点也不再作为模型工具暴露。
 
 ### 3.1.2 上下文模型与水位
 

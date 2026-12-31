@@ -16,7 +16,6 @@ internal static class ToolNames
     public const string Subagent = "subagent";
     public const string WaitAgent = "wait_agent";
     public const string SendMessage = "send_message";
-    public const string AskUser = "ask_user";
     public const string Remember = "remember";
     public const string Forget = "forget";
     public const string ReadSkill = "read_skill";

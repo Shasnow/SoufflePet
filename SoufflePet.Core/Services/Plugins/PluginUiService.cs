@@ -356,6 +356,13 @@ public sealed class PluginUiService
             return false;
         }
 
+        if (!string.IsNullOrWhiteSpace(view.Slot)
+            && !string.Equals(view.Slot, PluginUiSlots.ComposerPanel, StringComparison.Ordinal))
+        {
+            error = $"不支持的界面插槽：{view.Slot}";
+            return false;
+        }
+
         var nodes = 0;
         return ValidateNode(view.Content, 0, ref nodes, out error);
     }

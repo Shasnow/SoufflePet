@@ -21,5 +21,4 @@ global using SoufflePet.Core.Services.Skills;
 global using SoufflePet.Core.Services.Statistics;
 global using SoufflePet.Core.Services.Subagents;
 global using SoufflePet.Core.Services.Tools;
-global using SoufflePet.Core.Services.Users;
 global using SoufflePet.Core.Utils;

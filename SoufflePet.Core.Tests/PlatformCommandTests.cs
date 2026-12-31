@@ -53,7 +53,6 @@ public sealed class PlatformCommandTests : IAsyncLifetime
             _settings,
             _llm,
             new PluginUiService(),
-            new UserQuestionService(),
             new ChatFileService(),
             new FakeStatistics());
         _manager = new ChatSessionManager(_settings, factory, store);

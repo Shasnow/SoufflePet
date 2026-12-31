@@ -10,7 +10,7 @@ import type {
   ChatMessageDto,
   ChatSnapshotDto,
   ContextUsageDto,
-  SessionrewindDto,
+  SessionRewindDto,
 } from '@/bridge/contracts'
 import { useAppStore } from '@/stores/appStore'
 import { useChatStore } from '@/stores/chatStore'
@@ -186,7 +186,7 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
   const [dragging, setDragging] = useState(false)
   const dragDepth = useRef(0)
   /** 等待确认回滚的用户消息；null 表示没有弹窗。 */
-  const [rewindTarget, setrewindTarget] = useState<ChatMessageDto | null>(null)
+  const [rewindTarget, setRewindTarget] = useState<ChatMessageDto | null>(null)
   const [rollingBack, setRollingBack] = useState(false)
   // 已经向宿主确认过的会话：切换会话必须重新 open 一次，让宿主的活动会话与路由一致；
   // 用 ref 去重，避免 upsertSnapshot 引起的重渲染再次触发 open。
@@ -372,17 +372,17 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
     void addDroppedFiles(Array.from(event.dataTransfer.files))
   }
 
-  const confirmrewind = async () => {
+  const confirmRewind = async () => {
     const target = rewindTarget
     if (!target) return
 
     setRollingBack(true)
     try {
-      const result = await invoke<SessionrewindDto>('chat.rewind', {
+      const result = await invoke<SessionRewindDto>('chat.rewind', {
         sessionId: chat.sessionId,
         turnTime: target.time,
       })
-      setrewindTarget(null)
+      setRewindTarget(null)
       setDraft(chat.sessionId, result.draft)
       pushToast({ level: 'success', text: result.message })
     } catch (error) {
@@ -428,7 +428,7 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
             hasMore={chat.hasMoreMessages ?? false}
             loadingOlder={loadingOlder}
             onLoadOlder={loadOlder}
-            onrewind={setrewindTarget}
+            onRewind={setRewindTarget}
           />
           <Composer key={`composer-${chat.sessionId}`} chat={chat} />
           <div className="mx-auto flex w-full max-w-(--composer-max) items-center justify-center gap-3 px-6 pt-1.5 pb-2.5 text-[11px] text-text-3">
@@ -457,7 +457,7 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
                 type="button"
                 className="btn btn-sm"
                 disabled={rollingBack}
-                onClick={() => setrewindTarget(null)}
+                onClick={() => setRewindTarget(null)}
               >
                 取消
               </button>
@@ -465,7 +465,7 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
                 type="button"
                 className="btn btn-primary btn-sm"
                 disabled={rollingBack}
-                onClick={() => void confirmrewind()}
+                onClick={() => void confirmRewind()}
               >
                 {rollingBack ? '回滚中…' : '回滚'}
               </button>

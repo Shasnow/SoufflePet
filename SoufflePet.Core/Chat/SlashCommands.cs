@@ -107,10 +107,10 @@ public static class SlashCommandCatalog
             "回滚对话与文件到某一轮之前",
             "把对话与工作区文件一起回滚到某一轮提问之前：删除该轮及之后的消息并还原文件，" +
             "被回滚的提问文本会回填到输入框。不带参数时列出本会话的检查点（编号 1 是最新的一轮），" +
-            "用 /rewind 2 或 /rewind <检查点id> 回滚。rewind / checkpoint 是它的别名。",
+            "用 /rewind 2 或 /rewind <检查点id> 回滚。rollback / checkpoint 是它的别名。",
             SlashCommandArgumentKind.Text,
             "序号/检查点ID",
-            ["rewind", "checkpoint"],
+            ["rollback", "checkpoint"],
             // 回滚会删除对话并静默改写用户工作区文件：只允许在桌面端执行
             AllowFromPlatform: false),
         new(
@@ -322,7 +322,7 @@ public static class SlashCommands
             else if (command.Name == "clear")
                 result = ClearAsync(session);
             else if (command.Name == "rewind")
-                result = await rewindAsync(session, input.Argument).ConfigureAwait(false);
+                result = await RewindAsync(session, input.Argument).ConfigureAwait(false);
             else if (command.Name == "help")
                 result = new SlashCommandResult(true, command.Name, SlashCommandCatalog.HelpText(fromPlatform));
             else
@@ -426,12 +426,12 @@ public static class SlashCommands
     /// 统一回滚：无参数时列出带编号的检查点；参数是序号（1 = 最新）或检查点 id。
     /// 每次回滚都会同时还原对话与文件。
     /// </summary>
-    private static async Task<SlashCommandResult> rewindAsync(ChatSession session, string argument)
+    private static async Task<SlashCommandResult> RewindAsync(ChatSession session, string argument)
     {
         var query = argument.Trim();
 
         var directory = session.SessionDirectory;
-        var checkpoints = SessionCheckpoints.Loadrewindable(directory);
+        var checkpoints = SessionCheckpoints.LoadRewindable(directory);
         if (checkpoints.Count == 0)
         {
             return new SlashCommandResult(false, "rewind",
@@ -448,12 +448,12 @@ public static class SlashCommands
                 $"没有「{query}」这个检查点，输入 /rewind 查看可用编号。");
 
         var result = await session
-            .rewindToCheckpointAsync(checkpoints[index].Id, null, CancellationToken.None)
+            .RewindToCheckpointAsync(checkpoints[index].Id, null, CancellationToken.None)
             .ConfigureAwait(false);
-        return TorewindResult("rewind", result);
+        return ToRewindResult("rewind", result);
     }
 
-    private static SlashCommandResult TorewindResult(string command, SessionrewindResult result) =>
+    private static SlashCommandResult ToRewindResult(string command, SessionRewindResult result) =>
         new(result.Success, command, result.Message);
 
     /// <summary>序号（1 = 最新）或完整 id → 检查点下标；都匹配不上返回 -1。</summary>

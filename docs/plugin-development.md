@@ -80,7 +80,7 @@ SoufflePet（宿主）
 | `name` | 否 | 展示名称，缺省用 `id` |
 | `version` / `author` / `description` | 否 | 界面展示信息 |
 | `entryType` | 否 | 入口类型全名；省略时取程序集内唯一的 `PluginBase` 子类 |
-| `timeoutSeconds` | 否 | 单个工具调用超时秒数，宿主限制 1–300，默认 30 |
+| `timeoutSeconds` | 否 | 单个工具调用超时秒数，宿主限制 1–3600，默认 30 |
 | `config` | 否 | 任意 JSON，原样交给 `PluginContext.Configuration` |
 | `configSchema` | 否 | 配置表单描述；声明后插件窗口会生成可视化配置，见第 6 节 |
 
@@ -207,6 +207,7 @@ if (result?.ActionId == "allow")
 - `PluginUi.MenuItem(actionId, label, description, selected, icon)` 生成菜单项样式的按钮（标题 + 说明 + 选中勾选），适合放在 `popover` 内容里。
 - `PluginUi.Popover(label, icon, children...)` 生成弹出层节点：`label` 为触发按钮文案，`icon` 为可选图标名（`shield-check` / `shield-alert` / `settings` / `sliders` / `lock` / `zap` / `check` / `blocks`，未知图标忽略），子节点在点击后弹出。
 - `PluginUiView.Dismissible`（默认 `true`）控制卡片是否显示关闭按钮；关闭时 `ShowAsync` 返回 `null`。
+- `PluginUiView.Slot`（可选）把一次性界面渲染到宿主插槽：`PluginUiSlots.ComposerPanel`（`"composer.panel"`）内联在对话输入卡上方（原提问面板位置）而不是插入消息流；不设时按消息流卡片展示。目前只接受 `composer.panel`，其他值会被宿主拒绝并返回 `null`。
 
 #### 常驻插槽 UI
 
@@ -216,6 +217,7 @@ if (result?.ActionId == "allow")
 | --- | --- |
 | `PluginUiSlots.ComposerLeading`（`"composer.leading"`） | 对话输入框左下角操作区（附件按钮右侧，与旧版审批模式选择器相同的位置） |
 | `PluginUiSlots.SidebarPage`（`"sidebar.page"`） | 左侧导航栏页面入口：`Title` 为导航文案（必填，≤ 80 字符）、`Icon` 为可选导航图标、`Description` 为页面说明、`Content` 为页面主体，点击进入 `#/plugin/<pluginId>/<pageId>` |
+| `PluginUiSlots.ComposerPanel`（`"composer.panel"`） | 一次性请求面板：设置在 `PluginUiView.Slot` 上，由 `ShowAsync` 发起，内联在输入卡上方，不占消息流位置（内置 `ask-user` 插件即以此展示提问面板） |
 
 ```csharp
 private const string SlotId = "mode-picker";

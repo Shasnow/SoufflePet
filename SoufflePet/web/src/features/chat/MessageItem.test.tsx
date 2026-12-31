@@ -158,26 +158,26 @@ describe('MessageItem', () => {
   })
 
   it('用户消息显示回滚入口并上抛消息', () => {
-    const onrewind = vi.fn()
+    const onRewind = vi.fn()
     const { container } = render(
       <MessageItem
         sessionId="s9"
         message={userMessage}
         streaming={false}
         generating={false}
-        onrewind={onrewind}
+        onRewind={onRewind}
       />,
     )
 
     const button = container.querySelector('[aria-label="回滚到此处"]') as HTMLButtonElement
     expect(button).not.toBeNull()
     fireEvent.click(button)
-    expect(onrewind).toHaveBeenCalledWith(userMessage)
+    expect(onRewind).toHaveBeenCalledWith(userMessage)
   })
 
   it('生成中不显示回滚入口', () => {
     const generating = render(
-      <MessageItem sessionId="s9" message={userMessage} streaming={false} generating onrewind={vi.fn()} />,
+      <MessageItem sessionId="s9" message={userMessage} streaming={false} generating onRewind={vi.fn()} />,
     )
     expect(generating.container.querySelector('[aria-label="回滚到此处"]')).toBeNull()
   })

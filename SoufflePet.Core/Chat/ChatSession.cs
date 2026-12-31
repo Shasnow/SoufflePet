@@ -36,7 +36,7 @@ public sealed record CompactionOutcome(CompactionStatus Status, string Message)
 
 /// <summary>
 /// 单会话状态机（替代旧 ChatViewModel 的状态部分）：
-/// 消息/草稿/附件/模型/插件 UI/工作区/用量/Ask 全部由本类持有，界面只镜像 <see cref="ChatOp" /> 事件。
+/// 消息/草稿/附件/模型/插件 UI/工作区/用量全部由本类持有，界面只镜像 <see cref="ChatOp" /> 事件。
 /// 内部用锁保护状态、单一生成任务串行执行一轮对话；不引用 Avalonia/Dispatcher，也不使用 async void。
 /// </summary>
 public sealed partial class ChatSession : IAsyncDisposable, IChatSession
@@ -73,7 +73,6 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
     private readonly SouffleSettings _settings;
     private readonly ILlmChatService _llm;
     private readonly PluginUiService _pluginUi;
-    private readonly UserQuestionService _questions;
     private readonly ChatFileService _files;
     private readonly IStatisticsService _statistics;
     private readonly TranscriptStore _transcript;
@@ -99,8 +98,6 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
     private IReadOnlyList<PromptPart> _contextPartsEstimate = [];
     /// <summary>与实测值对齐后的分项（按实测值等比缩放）；实测值被清空后同时失效。随实测值落盘，重启时恢复。</summary>
     private IReadOnlyList<PromptPart>? _contextPartsCounted;
-    private ChatAskState? _ask;
-    private UserQuestionRequest? _askRequest;
     /// <summary>进行中的插件 UI 请求：uiId → 插入到消息列表里的消息 id。</summary>
     private readonly Dictionary<string, string> _pluginUiMessages = new(StringComparer.Ordinal);
     private CancellationTokenSource? _cts;
@@ -120,7 +117,6 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
         SouffleSettings settings,
         ILlmChatService llm,
         PluginUiService pluginUi,
-        UserQuestionService questions,
         ChatFileService files,
         IStatisticsService statistics,
         Func<string?, string>? directoryResolver = null)
@@ -133,7 +129,6 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
         _settings = settings;
         _llm = llm;
         _pluginUi = pluginUi;
-        _questions = questions;
         _files = files;
         _statistics = statistics;
 
@@ -162,7 +157,6 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
     {
         _pluginUi.UiRequested += OnPluginUiRequested;
         _pluginUi.UiResolved += OnPluginUiResolved;
-        _questions.QuestionAsked += OnQuestionAsked;
         _files.FileShown += OnFileShown;
     }
 

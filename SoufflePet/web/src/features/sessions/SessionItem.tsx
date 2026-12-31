@@ -5,7 +5,6 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { CalendarClock, Loader2, MessageSquare, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { useRef } from 'react'
 import type { SessionSummaryDto } from '@/bridge/contracts'
-import { useChatStore } from '@/stores/chatStore'
 import { formatRelative } from '@/ui/format'
 
 interface SessionItemProps {
@@ -19,8 +18,8 @@ interface SessionItemProps {
 export function SessionItem({ session, active, onOpen, onRename, onDelete }: SessionItemProps) {
   // 记录菜单是否由指针打开：关闭时据此决定是否把焦点还给触发按钮
   const menuByPointer = useRef(false)
-  // 询问工具在等这个会话回答时，用阻塞圆点替代加载图标
-  const blocked = useChatStore((state) => Boolean(state.bySession[session.id]?.ask))
+  // 会话卡在插件 UI（含向用户提问）等用户处理时，用阻塞圆点替代加载图标
+  const blocked = Boolean(session.waitingForUser)
 
   return (
     <div

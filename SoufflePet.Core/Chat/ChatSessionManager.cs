@@ -13,7 +13,6 @@ public sealed class ChatSessionFactory(
     SouffleSettings settings,
     ILlmChatService llm,
     PluginUiService pluginUi,
-    UserQuestionService questions,
     ChatFileService files,
     IStatisticsService statistics)
 {
@@ -26,7 +25,6 @@ public sealed class ChatSessionFactory(
         settings,
         llm,
         pluginUi,
-        questions,
         files,
         statistics,
         // 草稿切换工作区时只需要换落盘目标，不搬动会话目录

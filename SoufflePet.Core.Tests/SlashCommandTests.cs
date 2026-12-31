@@ -45,7 +45,6 @@ public sealed class SlashCommandTests : IAsyncLifetime
             _settings,
             _llm,
             new PluginUiService(),
-            new UserQuestionService(),
             new ChatFileService(),
             new FakeStatistics());
         _manager = new ChatSessionManager(_settings, factory, store);
@@ -104,7 +103,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
         Assert.Null(SlashCommandCatalog.Find("nope"));
         Assert.Equal("model", SlashCommandCatalog.All[0].Name);
         Assert.Equal("rewind", SlashCommandCatalog.Find("rewind")!.Name);
-        Assert.Equal("rewind", SlashCommandCatalog.Find("rewind")!.Name);
+        Assert.Equal("rewind", SlashCommandCatalog.Find("rollback")!.Name);
         Assert.Equal("rewind", SlashCommandCatalog.Find("checkpoint")!.Name);
         Assert.Contains("/model [模型名称/模型ID]", SlashCommandCatalog.HelpText());
         Assert.Contains("/compact", SlashCommandCatalog.HelpText());
@@ -229,7 +228,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
     {
         var session = _manager.ActiveSession!;
         await SendTurn(session, "清空前的问题");
-        Assert.NotEmpty(session.ListrewindCheckpoints());
+        Assert.NotEmpty(session.ListRewindCheckpoints());
 
         var result = await SlashCommands.ExecuteAsync(session, "/clear");
 
@@ -243,7 +242,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
         Assert.Equal(ChatMessageKinds.Notice, notice.Kind);
         Assert.Contains("已清空", notice.Text);
         // 回滚检查点一并清空：/rewind 不再列出已无意义的轮次
-        Assert.Empty(session.ListrewindCheckpoints());
+        Assert.Empty(session.ListRewindCheckpoints());
 
         // 再发一轮：请求历史里不再包含清空前的对话
         await SendTurn(session, "清空后的问题");
@@ -253,7 +252,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ClearThenrewindKeepsContextEmpty()
+    public async Task ClearThenRewindKeepsContextEmpty()
     {
         var session = _manager.ActiveSession!;
         await SendTurn(session, "清空前的旧对话");
@@ -332,7 +331,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task rewindWithoutCheckpointsIsSkipped()
+    public async Task RewindWithoutCheckpointsIsSkipped()
     {
         var session = _manager.ActiveSession!;
 
@@ -344,7 +343,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task rewindWithoutArgumentListsNumberedCheckpoints()
+    public async Task RewindWithoutArgumentListsNumberedCheckpoints()
     {
         var session = _manager.ActiveSession!;
         await SendTurn(session, "第一轮");
@@ -358,13 +357,13 @@ public sealed class SlashCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ListrewindCheckpointsReturnsNumberedTargets()
+    public async Task ListRewindCheckpointsReturnsNumberedTargets()
     {
         var session = _manager.ActiveSession!;
         var turnTime = await SendTurn(session, "第一轮");
         var (_, checkpoint) = RecordFile(session, turnTime, "a.txt", "v1");
 
-        var list = session.ListrewindCheckpoints();
+        var list = session.ListRewindCheckpoints();
 
         Assert.NotEmpty(list);
         Assert.Equal(1, list[0].Ordinal);
@@ -375,12 +374,12 @@ public sealed class SlashCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ListrewindCheckpointsShowsCollapsedUserText()
+    public async Task ListRewindCheckpointsShowsCollapsedUserText()
     {
         var session = _manager.ActiveSession!;
         await SendTurn(session, "  第一行\n\n第二行：一段很长很长的用户提问，用来验证候选标签会被折叠并截断  ");
 
-        var item = Assert.Single(session.ListrewindCheckpoints());
+        var item = Assert.Single(session.ListRewindCheckpoints());
 
         Assert.StartsWith("1. 第一行 第二行", item.Label);
         Assert.DoesNotContain("\n", item.Label);
@@ -388,7 +387,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task rewindByOrdinalCutsConversationAndRestoresFiles()
+    public async Task RewindByOrdinalCutsConversationAndRestoresFiles()
     {
         var session = _manager.ActiveSession!;
         var turnTime = await SendTurn(session, "第一轮");
@@ -406,7 +405,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task rewindByCheckpointIdMatchesOrdinal()
+    public async Task RewindByCheckpointIdMatchesOrdinal()
     {
         var session = _manager.ActiveSession!;
         var turnTime = await SendTurn(session, "第一轮");
@@ -420,7 +419,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task rewindWithUnknownArgumentFails()
+    public async Task RewindWithUnknownArgumentFails()
     {
         var session = _manager.ActiveSession!;
         await SendTurn(session, "第一轮");
@@ -433,7 +432,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task rewindWithoutFileChangesStillCutsConversation()
+    public async Task RewindWithoutFileChangesStillCutsConversation()
     {
         var session = _manager.ActiveSession!;
         await SendTurn(session, "第一轮");
@@ -447,7 +446,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task rewindLeavesFilesUntouchedWhenTurnIsMissing()
+    public async Task RewindLeavesFilesUntouchedWhenTurnIsMissing()
     {
         var session = _manager.ActiveSession!;
         var path = Path.Combine(_root, "a.txt");
@@ -458,14 +457,14 @@ public sealed class SlashCommandTests : IAsyncLifetime
         checkpoint.Record(path);
         WriteFile(path, "v2");
 
-        var result = await session.rewindToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
+        var result = await session.RewindToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
 
-        Assert.Equal(SessionrewindStatus.NotFound, result.Status);
+        Assert.Equal(SessionRewindStatus.NotFound, result.Status);
         Assert.Equal("v2", File.ReadAllText(path));
     }
 
     [Fact]
-    public async Task rewindIsRejectedWhenCommandComesFromPlatform()
+    public async Task RewindIsRejectedWhenCommandComesFromPlatform()
     {
         var session = _manager.ActiveSession!;
         await SendTurn(session, "第一轮");

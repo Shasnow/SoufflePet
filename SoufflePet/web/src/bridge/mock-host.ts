@@ -149,7 +149,7 @@ const SLASH_COMMANDS: SlashCommandDto[] = [
       '把对话与工作区文件一起回滚到某一轮提问之前；不带参数时列出带编号的检查点。',
     argumentKind: 'text',
     argumentLabel: '序号/检查点ID',
-    aliases: ['rewind', 'checkpoint'],
+    aliases: ['rollback', 'checkpoint'],
   },
   {
     name: 'help',
@@ -684,7 +684,6 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
       workspace,
       workspaces: [WORKSPACE, NOTES_WORKSPACE],
       usage: null,
-      ask: null,
       hasMoreMessages: false,
       contextUsage: {
         inputTokens: null,
@@ -1056,25 +1055,53 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
     activeId = 's-rich'
     const chat = getSessionChat('s-rich')
     if (chat) {
-      chat.ask = {
-        requestId: 'ask-mock-1',
-        questions: [
-          {
-            text: '今晚整理表格时，你希望先做哪一步？',
-            options: [
-              { text: '先补全缺失的日期', description: '把 11-01、11-02 的空行补上' },
-              { text: '先检查缓存列', description: '确认命中率统计口径' },
-            ],
+      chat.messages = [
+        ...chat.messages,
+        {
+          id: 'm-ask-panel',
+          kind: 'plugin-ui',
+          text: '',
+          time: timeLabel(1),
+          pluginUi: {
+            uiId: 'ui-ask-mock',
+            pluginId: 'ask-user',
+            view: {
+              title: '需要你的确认',
+              description: '1 / 2',
+              dismissible: true,
+              slot: 'composer.panel',
+              content: {
+                type: 'stack',
+                gap: 8,
+                children: [
+                  { type: 'text', text: '今晚整理表格时，你希望先做哪一步？', weight: 'semibold' },
+                  {
+                    type: 'button',
+                    actionId: 'opt:0',
+                    text: '先补全缺失的日期',
+                    description: '把 11-01、11-02 的空行补上',
+                  },
+                  {
+                    type: 'button',
+                    actionId: 'opt:1',
+                    text: '先检查缓存列',
+                    description: '确认命中率统计口径',
+                  },
+                  { type: 'textarea', field: 'answer', placeholder: '或者自由输入答案…' },
+                  {
+                    type: 'row',
+                    gap: 8,
+                    children: [
+                      { type: 'button', actionId: 'cancel', text: '取消' },
+                      { type: 'button', actionId: 'submit', text: '提交', tone: 'primary' },
+                    ],
+                  },
+                ],
+              },
+            },
           },
-          {
-            text: '结果保存到哪里？',
-            options: [
-              { text: 'D:/notes/table.md' },
-              { text: 'D:/20114/CSharp/SoufflePet/docs/table.md' },
-            ],
-          },
-        ],
-      }
+        },
+      ]
     }
   }
 
@@ -1192,7 +1219,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
     }
   }
 
-  function performMockrewind(sessionId: string, chat: ChatSnapshotDto, turnTime: string): boolean {
+  function performMockRewind(sessionId: string, chat: ChatSnapshotDto, turnTime: string): boolean {
     const index = chat.messages.findIndex((message) => message.kind === 'user' && message.time === turnTime)
     if (index < 0) return false
 
@@ -1525,8 +1552,8 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
             const sessionId = targetSessionId(payload)
             const chat = sessionId ? getSessionChat(sessionId) : undefined
             const command = String(payload.command ?? '').replace(/^\//, '').toLowerCase()
-            const isrewind = command === 'rewind' || command === 'rewind' || command === 'checkpoint'
-            const suggestions = chat && isrewind
+            const isRewind = command === 'rewind' || command === 'rollback' || command === 'checkpoint'
+            const suggestions = chat && isRewind
               ? chat.messages
                   .filter((message) => message.kind === 'user')
                   .slice()
@@ -1554,7 +1581,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
 
             const turnTime = typeof payload.turnTime === 'string' ? payload.turnTime : ''
             const before = chat.messages.length
-            if (!turnTime || !performMockrewind(sessionId, chat, turnTime)) {
+            if (!turnTime || !performMockRewind(sessionId, chat, turnTime)) {
               fail(id, 'not_found', '没有找到该轮的用户消息，无法回滚。')
               return
             }
@@ -1860,20 +1887,6 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
               { op: 'workspace', workspace: chat.workspace, workspaces: chat.workspaces },
             ])
             response(id, { workspaces: chat.workspaces })
-            return
-          }
-          case 'chat.ask': {
-            const sessionId = targetSessionId(payload)
-            const chat = sessionId ? getSessionChat(sessionId) : undefined
-            if (!chat) {
-              fail(id, 'not_found', '会话不存在')
-              return
-            }
-            if (payload.action === 'cancel' || payload.action === 'submit') {
-              chat.ask = null
-              emitOps(sessionId!, [{ op: 'ask', ask: null }])
-            }
-            response(id, null)
             return
           }
           case 'chat.file.open':

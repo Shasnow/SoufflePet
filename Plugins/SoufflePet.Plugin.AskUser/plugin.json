@@ -1,0 +1,10 @@
+{
+  "id": "ask-user",
+  "name": "向用户提问",
+  "version": "1.0.0",
+  "author": "SoufflePet",
+  "description": "提供 ask_user 工具：在输入框上方逐题展示问题与预设选项，等待用户回答后回传结果",
+  "assembly": "SoufflePet.Plugin.AskUser.dll",
+  "entryType": "SoufflePet.Plugins.AskUser.AskUserPlugin",
+  "timeoutSeconds": 3600
+}

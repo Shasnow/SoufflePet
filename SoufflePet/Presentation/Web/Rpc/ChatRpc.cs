@@ -316,17 +316,17 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
                             DateTimeStyles.RoundtripKind, out var parsed))
                         turnTime = parsed;
 
-                    var result = await session.rewindToCheckpointAsync(
+                    var result = await session.RewindToCheckpointAsync(
                         GetString(parameters, "checkpointId"),
                         turnTime,
                         cancellationToken).ConfigureAwait(false);
 
-                    if (result.Status == SessionrewindStatus.Conflict)
+                    if (result.Status == SessionRewindStatus.Conflict)
                         throw new BridgeRpcException("conflict", result.Message);
-                    if (result.Status == SessionrewindStatus.NotFound)
+                    if (result.Status == SessionRewindStatus.NotFound)
                         throw new BridgeRpcException("not_found", result.Message);
 
-                    return new SessionrewindDto(
+                    return new SessionRewindDto(
                         result.Draft ?? string.Empty,
                         result.RemovedMessages,
                         result.RemovedTurns,
@@ -485,19 +485,6 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
                     var workspaces = await session.DeleteWorkspaceAsync(path).ConfigureAwait(false);
                     return new { workspaces = MapWorkspaces(workspaces) };
                 }
-                case "chat.ask":
-                {
-                    var payload = parameters.ValueKind == JsonValueKind.Object
-                        && parameters.TryGetProperty("payload", out var value)
-                            ? value.Clone()
-                            : default;
-                    var session = await ResolveSessionAsync(parameters, cancellationToken).ConfigureAwait(false);
-                    await session.SubmitAskAsync(
-                        RequireString(parameters, "requestId"),
-                        RequireString(parameters, "action"),
-                        payload).ConfigureAwait(false);
-                    return null;
-                }
                 case "chat.msg.expand":
                 {
                     var session = await ResolveSessionAsync(parameters, cancellationToken).ConfigureAwait(false);
@@ -626,7 +613,6 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         MapWorkspace(snapshot.Workspace),
         MapWorkspaces(snapshot.Workspaces),
         MapUsage(snapshot.Usage),
-        MapAsk(snapshot.Ask),
         MapContextUsage(snapshot.ContextUsage),
         snapshot.HasOlderMessages);
 
@@ -706,15 +692,6 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         : new UsageDto(usage.InputTokens, usage.OutputTokens, usage.CachedInputTokens, usage.Model,
             usage.Time?.ToString("O"));
 
-    private static AskStateDto? MapAsk(ChatAskState? ask) => ask is null
-        ? null
-        : new AskStateDto(
-            ask.RequestId,
-            ask.Questions.Select(question => new AskQuestionDto(
-                question.Text,
-                question.Options.Select(option => new AskOptionDto(option.Text, option.Description)).ToList()))
-                .ToList());
-
     private static ChatContextUsageDto? MapContextUsage(ChatContextUsageState? usage) =>
         usage is null
             ? null
@@ -785,9 +762,9 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
     private static IReadOnlyList<SlashArgumentDto> ResolveCommandArguments(ChatSession session, string command) =>
         command.ToLowerInvariant() switch
         {
-            "rewind" or "rewind" or "checkpoint" =>
+            "rewind" or "rollback" or "checkpoint" =>
             [
-                .. session.ListrewindCheckpoints().Select(item =>
+                .. session.ListRewindCheckpoints().Select(item =>
                     new SlashArgumentDto(item.Id, item.Label, item.Detail)),
             ],
             _ => [],
@@ -821,7 +798,6 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
                 model.ModelId)).ToList(),
             selectedModelKey = models.SelectedModelKey,
         },
-        ChatOpAsk ask => new { op = "ask", ask = MapAsk(ask.Ask) },
         ChatOpUsage usage => new { op = "usage", usage = MapUsage(usage.Usage) },
         ChatOpContextUsage context => new { op = "context", contextUsage = MapContextUsage(context.ContextUsage) },
         ChatOpSessionReset reset => new

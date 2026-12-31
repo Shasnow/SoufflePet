@@ -21,7 +21,6 @@ function snapshot(messages: ChatMessageDto[], hasMoreMessages = false): ChatSnap
     workspace: null,
     workspaces: [],
     usage: null,
-    ask: null,
     hasMoreMessages,
   }
 }
@@ -110,11 +109,10 @@ describe('chat store 会话消息释放', () => {
     return { ...snapshot([message(`${id}-m1`)], true), sessionId: id, ...extra }
   }
 
-  it('切走会话时释放消息，但保留草稿、附件与待回答提问', () => {
-    const ask = { requestId: 'r1', questions: [{ text: '选哪个', options: [] }] }
+  it('切走会话时释放消息，但保留草稿与附件', () => {
     useChatStore.setState({
       bySession: {
-        a: withSession('a', { draft: '写了一半', ask }),
+        a: withSession('a', { draft: '写了一半' }),
         b: withSession('b'),
       },
       activeId: 'a',
@@ -126,9 +124,8 @@ describe('chat store 会话消息释放', () => {
     expect(state.bySession.a.messages).toEqual([])
     expect(state.bySession.a.hasMoreMessages).toBe(false)
     expect(state.evicted.a).toBe(true)
-    // 轻量状态保留：侧栏据 ask 判断会话在等待回答，后台会话的草稿仍可恢复
+    // 轻量状态保留：后台会话的草稿仍可恢复
     expect(state.bySession.a.draft).toBe('写了一半')
-    expect(state.bySession.a.ask).toEqual(ask)
     // 当前会话不受影响
     expect(state.bySession.b.messages).toHaveLength(1)
     expect(state.evicted.b).toBeUndefined()
@@ -157,12 +154,12 @@ describe('chat store 会话消息释放', () => {
 
     useChatStore.getState().applyOps('a', [
       { op: 'msg:add', msg: message('late') },
-      { op: 'ask', ask: { requestId: 'r2', questions: [{ text: '继续？', options: [] }] } },
+      { op: 'workspace', workspace: { path: 'C:/w', name: 'w' }, workspaces: [] },
     ])
     const shell = useChatStore.getState().bySession.a
 
-    // 后台会话的提问状态照常同步（侧栏据此显示阻塞圆点），消息不重新堆积
-    expect(shell.ask?.requestId).toBe('r2')
+    // 后台会话的轻量状态照常同步，消息不重新堆积
+    expect(shell.workspace?.name).toBe('w')
     expect(shell.messages).toEqual([])
   })
 })

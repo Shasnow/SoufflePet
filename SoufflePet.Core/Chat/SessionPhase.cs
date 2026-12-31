@@ -16,7 +16,7 @@ public enum SessionPhase
     Compacting,
 
     /// <summary>正在回滚/重建历史。</summary>
-    rewind,
+    Rewind,
 }
 
 public sealed partial class ChatSession
@@ -38,7 +38,7 @@ public sealed partial class ChatSession
     {
         SessionPhase.Turn => turn ?? "正在生成回复，请先停止当前回复",
         SessionPhase.Compacting => compacting ?? "正在压缩上下文，请稍候。",
-        SessionPhase.rewind => rewind ?? "正在回滚会话，请稍候。",
+        SessionPhase.Rewind => rewind ?? "正在回滚会话，请稍候。",
         _ => "会话正忙。",
     };
 

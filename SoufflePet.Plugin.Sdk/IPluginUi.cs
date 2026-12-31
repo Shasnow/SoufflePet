@@ -61,6 +61,12 @@ public sealed record PluginUiView(
 {
     /// <summary>可选图标名（如 shield-check / shield-alert / settings / sliders / lock / zap / check / blocks）；目前用于左侧导航栏页面插槽。</summary>
     public string? Icon { get; init; }
+
+    /// <summary>
+    /// 可选宿主插槽：设置后界面按插槽位置渲染（如 <see cref="PluginUiSlots.ComposerPanel" /> 内联在输入卡上方），
+    /// 不再插入消息流；null 时作为消息流卡片展示。
+    /// </summary>
+    public string? Slot { get; init; }
 }
 
 /// <summary>用户在插件 UI 上提交的操作结果：被点击按钮的动作 id 与当前表单字段值。</summary>
@@ -113,6 +119,12 @@ public static class PluginUiSlots
 
     /// <summary>左侧导航栏页面插槽：插槽项的 Title 作为导航文案、Icon 作为导航图标、Content 作为页面主体。</summary>
     public const string SidebarPage = "sidebar.page";
+
+    /// <summary>
+    /// 对话输入卡上方的请求面板插槽：设置在 <see cref="PluginUiView.Slot" /> 上，
+    /// 由 <see cref="IPluginUi.ShowAsync" /> 发起的一次性界面内联在输入卡上方（原提问面板位置），不插入消息流。
+    /// </summary>
+    public const string ComposerPanel = "composer.panel";
 }
 
 /// <summary>构造 <see cref="PluginUiNode" /> 的便捷工厂，避免手写组件类型字符串。</summary>

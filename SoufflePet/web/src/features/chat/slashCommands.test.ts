@@ -65,7 +65,6 @@ const chat: ChatSnapshotDto = {
   workspace: null,
   workspaces: [],
   usage: null,
-  ask: null,
 }
 
 describe('命令解析', () => {

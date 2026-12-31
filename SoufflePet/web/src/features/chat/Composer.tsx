@@ -15,10 +15,9 @@ import { useAppStore } from '@/stores/appStore'
 import { useChatStore } from '@/stores/chatStore'
 import { useSlashPaletteStore } from '@/stores/slashPaletteStore'
 import { useToastStore } from '@/stores/toastStore'
-import { AskPanel } from './AskPanel'
 import { MentionPicker, mentionOptionId, type MentionEntry } from './MentionPicker'
 import { ModelPicker } from './ModelPicker'
-import { PluginUiSlot } from './PluginUi'
+import { PluginUi, PluginUiSlot } from './PluginUi'
 import { slashOptionId, SlashCommandMenu } from './SlashCommandMenu'
 import {
   argumentView,
@@ -508,11 +507,22 @@ export function Composer({ chat, hero = false }: ComposerProps) {
   // 只有草稿（还没有任何消息）的会话可以选择工作区；开聊后工作区固定，
   // 避免会话目录与工具的工作目录跟着来回搬
   const canPickWorkspace = chat.messages.length === 0
+  // 声明在输入卡上方插槽（composer.panel）的插件界面：内联在输入卡上方，不占消息流位置
+  const panelMessages = useMemo(
+    () =>
+      chat.messages.filter(
+        (message) => message.kind === 'plugin-ui' && message.pluginUi?.view.slot === 'composer.panel',
+      ),
+    [chat.messages],
+  )
 
   return (
     <div className="composer-wrap mx-auto w-full max-w-(--composer-max) flex-none px-6" ref={composerRef}>
-      {/* 询问工具属于当前会话：内联在输入卡上方，不遮罩页面 */}
-      {chat.ask ? <AskPanel sessionId={sessionId} ask={chat.ask} /> : null}
+      {panelMessages.map((message) =>
+        message.pluginUi ? (
+          <PluginUi key={message.id} sessionId={sessionId} state={message.pluginUi} variant="panel" />
+        ) : null,
+      )}
 
       {canPickWorkspace ? (
         <div className="composer-context mb-2 flex flex-wrap items-center gap-1.5">

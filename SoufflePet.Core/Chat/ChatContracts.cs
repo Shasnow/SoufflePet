@@ -69,15 +69,6 @@ public sealed record ChatContextUsageState(
 /// <summary>工作区。</summary>
 public sealed record ChatWorkspaceState(string Path, string Name);
 
-/// <summary>提问面板的一个预设选项。</summary>
-public sealed record ChatAskOptionState(string Text, string? Description = null);
-
-/// <summary>提问面板的一道问题。</summary>
-public sealed record ChatAskQuestionState(string Text, IReadOnlyList<ChatAskOptionState> Options);
-
-/// <summary>当前待回答的提问。</summary>
-public sealed record ChatAskState(string RequestId, IReadOnlyList<ChatAskQuestionState> Questions);
-
 /// <summary>工具调用明细（气泡展开后显示）；Label 是气泡标题，Diffs 是编辑工具产生的文件差异。</summary>
 public sealed record ChatToolState(
     string Name,
@@ -117,7 +108,6 @@ public sealed record ChatSessionSnapshot(
     ChatWorkspaceState? Workspace,
     IReadOnlyList<ChatWorkspaceState> Workspaces,
     ChatUsageState? Usage,
-    ChatAskState? Ask,
     ChatContextUsageState? ContextUsage = null,
     bool HasOlderMessages = false);
 
@@ -186,7 +176,6 @@ public sealed record ChatMessagePatch(
 [JsonDerivedType(typeof(ChatOpAttachments), "attachments")]
 [JsonDerivedType(typeof(ChatOpWorkspace), "workspace")]
 [JsonDerivedType(typeof(ChatOpModels), "models")]
-[JsonDerivedType(typeof(ChatOpAsk), "ask")]
 [JsonDerivedType(typeof(ChatOpUsage), "usage")]
 [JsonDerivedType(typeof(ChatOpContextUsage), "context")]
 [JsonDerivedType(typeof(ChatOpSessionReset), "session:reset")]
@@ -213,8 +202,6 @@ public sealed record ChatOpAttachments(IReadOnlyList<ChatAttachmentState> Attach
 public sealed record ChatOpWorkspace(ChatWorkspaceState? Workspace, IReadOnlyList<ChatWorkspaceState> Workspaces) : ChatOp;
 
 public sealed record ChatOpModels(IReadOnlyList<ChatModelState> Models, string? SelectedModelKey) : ChatOp;
-
-public sealed record ChatOpAsk(ChatAskState? Ask) : ChatOp;
 
 public sealed record ChatOpUsage(ChatUsageState? Usage) : ChatOp;
 

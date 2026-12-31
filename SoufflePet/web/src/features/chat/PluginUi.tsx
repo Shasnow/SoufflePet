@@ -23,7 +23,7 @@ const textWeight: Record<string, string> = {
 }
 
 interface RenderContext {
-  variant: 'card' | 'slot' | 'popover'
+  variant: 'card' | 'panel' | 'slot' | 'popover'
   values: Record<string, FieldValue>
   setValue: (field: string, value: FieldValue) => void
   disabled: boolean
@@ -254,8 +254,19 @@ function NodeView({ node, ctx }: { node: PluginUiNode; ctx: RenderContext }) {
   }
 }
 
-/** 通用插件 UI 卡片：按白名单组件树渲染，并把按钮点击与表单值回传给插件。 */
-export function PluginUi({ sessionId, state }: { sessionId: string; state: PluginUiStateDto }) {
+/**
+ * 通用插件 UI：按白名单组件树渲染，并把按钮点击与表单值回传给插件。
+ * card 为消息流卡片；panel 为声明了 composer.panel 插槽的内联面板（输入卡上方，沿用原提问面板样式）。
+ */
+export function PluginUi({
+  sessionId,
+  state,
+  variant = 'card',
+}: {
+  sessionId: string
+  state: PluginUiStateDto
+  variant?: 'card' | 'panel'
+}) {
   const [values, setValues] = useState<Record<string, FieldValue>>(() => {
     const initial: Record<string, FieldValue> = {}
     collectValues(state.view.content, initial)
@@ -295,15 +306,20 @@ export function PluginUi({ sessionId, state }: { sessionId: string; state: Plugi
   }
 
   const ctx: RenderContext = {
-    variant: 'card',
+    variant,
     values,
     setValue: (field, value) => setValues((current) => ({ ...current, [field]: value })),
     disabled: submitting,
     submit,
   }
 
+  const className =
+    variant === 'panel'
+      ? 'ask-card mb-2.5 flex animate-[slide-up_140ms_ease] flex-col gap-2 rounded-lg border border-accent-line bg-surface-2 px-3.5 py-3 shadow-1'
+      : 'bubble bubble-plugin-ui relative w-full max-w-[min(86%,680px)] rounded-lg border border-line-strong bg-surface-2 p-3 text-text-1 shadow-1 wrap-anywhere'
+
   return (
-    <div className="bubble bubble-plugin-ui relative w-full max-w-[min(86%,680px)] rounded-lg border border-line-strong bg-surface-2 p-3 text-text-1 shadow-1 wrap-anywhere">
+    <div className={className}>
       {state.view.title || state.view.dismissible !== false ? (
         <div className="mb-2 flex items-start gap-2">
           <div className="min-w-0 flex-1">

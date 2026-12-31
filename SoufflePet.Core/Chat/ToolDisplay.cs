@@ -59,7 +59,7 @@ public static class ToolDisplay
             ToolNames.ReadFile => Compose("读取", FileName(ReadString(root, "path"))),
             ToolNames.Pwsh => Compose("运行命令", ReadString(root, "command")),
             "list_windows" => "列出窗口",
-            ToolNames.AskUser => Compose("提问", FirstQuestion(root)),
+            "ask_user" => Compose("提问", FirstQuestion(root)),
             "take_screenshot" => Compose("截图", Clip(ReadString(root, "window")) ?? "当前显示器"),
             ToolNames.Remember => Compose("记住", ReadString(root, "key")),
             ToolNames.Forget => Compose("忘记", ReadString(root, "key")),
@@ -185,7 +185,7 @@ public static class ToolDisplay
         return Clip(index >= 0 ? value[(index + 1)..] : value);
     }
 
-    /// <summary>ask_user 的标题取第一道问题。</summary>
+    /// <summary>ask_user 插件的标题取第一道问题。</summary>
     private static string? FirstQuestion(JsonElement? root)
     {
         if (root is not { ValueKind: JsonValueKind.Object } element

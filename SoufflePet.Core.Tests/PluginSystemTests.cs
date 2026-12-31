@@ -170,6 +170,31 @@ public sealed class PluginUiServiceTests
     }
 
     [Fact]
+    public async Task ComposerPanelSlotIsAcceptedAndUnknownSlotRejected()
+    {
+        var service = new PluginUiService();
+        PluginUiRequest? captured = null;
+        service.UiRequested += request => captured = request;
+
+        using var session = ToolInvocationContext.EnterSession("s1");
+
+        Assert.Null(await service.ShowAsync(
+            "demo",
+            PluginUi.View("标题", PluginUi.Button("ok", "确定")) with { Slot = "unknown.slot" },
+            CancellationToken.None));
+        Assert.Null(captured);
+
+        var pending = service.ShowAsync(
+            "demo",
+            PluginUi.View("标题", PluginUi.Button("ok", "确定")) with { Slot = PluginUiSlots.ComposerPanel },
+            CancellationToken.None);
+        Assert.NotNull(captured);
+        Assert.Equal(PluginUiSlots.ComposerPanel, captured!.View.Slot);
+        Assert.True(service.Cancel(captured.UiId, "demo"));
+        Assert.Null(await pending);
+    }
+
+    [Fact]
     public async Task ImageNodeRequiresBase64DataUrl()
     {
         var service = new PluginUiService();

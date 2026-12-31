@@ -181,7 +181,7 @@ public sealed partial class PluginService : IPluginService
 
                 if (!_loaded.TryGetValue(descriptor.Manifest.Id, out var loaded)) continue;
 
-                var timeout = TimeSpan.FromSeconds(Math.Clamp(descriptor.Manifest.TimeoutSeconds, 1, 300));
+                var timeout = TimeSpan.FromSeconds(Math.Clamp(descriptor.Manifest.TimeoutSeconds, 1, 3600));
                 foreach (var tool in loaded.Tools)
                 {
                     var name = UniqueToolName(descriptor.Manifest.Id, tool.Name, usedNames);

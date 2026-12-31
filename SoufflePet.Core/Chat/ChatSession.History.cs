@@ -692,7 +692,6 @@ public sealed partial class ChatSession
         ToWorkspace(_workspacePath),
         SnapshotWorkspacesLocked(),
         _usage,
-        _ask,
         ContextUsageLocked(),
         _hasOlderMessages);
 
@@ -1035,7 +1034,6 @@ public sealed partial class ChatSession
 
         _pluginUi.UiRequested -= OnPluginUiRequested;
         _pluginUi.UiResolved -= OnPluginUiResolved;
-        _questions.QuestionAsked -= OnQuestionAsked;
         _files.FileShown -= OnFileShown;
 
         if (_turnTask is { } task)

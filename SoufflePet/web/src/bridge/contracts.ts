@@ -47,21 +47,6 @@ export interface WorkspaceDto {
   name: string
 }
 
-export interface AskOptionDto {
-  text: string
-  description?: string
-}
-
-export interface AskQuestionDto {
-  text: string
-  options: AskOptionDto[]
-}
-
-export interface AskStateDto {
-  requestId: string
-  questions: AskQuestionDto[]
-}
-
 export type DiffLineKind = 'add' | 'del' | 'ctx'
 
 export interface DiffLineDto {
@@ -136,6 +121,8 @@ export interface PluginUiView {
   dismissible?: boolean
   /** 可选图标名；目前用于左侧导航栏页面插槽。 */
   icon?: string | null
+  /** 可选宿主插槽：`composer.panel` 表示内联在输入卡上方，省略时作为消息流卡片展示。 */
+  slot?: string | null
 }
 
 export interface PluginUiStateDto {
@@ -182,7 +169,6 @@ export interface ChatSnapshotDto {
   workspace: WorkspaceDto | null
   workspaces: WorkspaceDto[]
   usage: UsageDto | null
-  ask: AskStateDto | null
   /** 上下文占用（请求 token 数与模型窗口）；没有可用模型时省略。 */
   contextUsage?: ContextUsageDto | null
   /** 本页之前还有更早的消息：界面滚动到顶部时用 session.history 继续加载。 */
@@ -528,7 +514,6 @@ export type ChatOp =
   | { op: 'attachments'; attachments: AttachmentDto[] }
   | { op: 'workspace'; workspace: WorkspaceDto | null; workspaces: WorkspaceDto[] }
   | { op: 'models'; models: ChatModelDto[]; selectedModelKey: string | null }
-  | { op: 'ask'; ask: AskStateDto | null }
   | { op: 'usage'; usage: UsageDto | null }
   | { op: 'context'; contextUsage: ContextUsageDto | null }
   | {
@@ -540,7 +525,7 @@ export type ChatOp =
     }
 
 /** chat.rewind 的结果：draft 回填输入框。 */
-export interface SessionrewindDto {
+export interface SessionRewindDto {
   draft: string
   removedMessages: number
   removedTurns: number

@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-using System.Text.Json;
-
 namespace SoufflePet.Core.Chat;
 
-/// <summary>插件 UI、提问、文件展示/编辑等交互回调。</summary>
+/// <summary>插件 UI、文件展示/编辑等交互回调。</summary>
 public sealed partial class ChatSession
 {
     /// <summary>提醒气泡里的单行摘要：折叠换行并截断，完整内容仍放在给模型的提示里。</summary>
@@ -17,10 +15,10 @@ public sealed partial class ChatSession
             : singleLine[..PlatformNoticePreviewLength] + "…";
     }
 
-    // ===== 插件 UI / 提问 / 展示文件 =====
+    // ===== 插件 UI / 展示文件 =====
 
     /// <summary>
-    /// 插件 UI / 提问请求是否归属当前会话：优先看请求携带的会话 id；
+    /// 插件 UI 请求是否归属当前会话：优先看请求携带的会话 id；
     /// 老调用没有带 id 时退回异步上下文里的当前轮次。
     /// </summary>
     private bool TargetsThisSession(string? sessionId) =>
@@ -70,55 +68,6 @@ public sealed partial class ChatSession
         }
     }
 
-    private void OnQuestionAsked(UserQuestionRequest request)
-    {
-        // 与插件 UI 相同：非当前轮次的会话只忽略，不能替发起会话取消提问。
-        if (!TargetsThisSession(request.SessionId)) return;
-        if (_disposed)
-        {
-            request.Cancel();
-            return;
-        }
-
-        lock (_gate)
-        {
-            if (_phase != SessionPhase.Turn)
-            {
-                request.Cancel();
-                return;
-            }
-
-            // 同一时间只保留一个面板：旧请求按取消处理，避免它的工具调用一直等
-            _askRequest?.Cancel();
-
-            var questions = request.Questions
-                .Select(question => new ChatAskQuestionState(
-                    question.Text,
-                    question.Options.Select(option =>
-                        new ChatAskOptionState(option.Text, option.Description)).ToList()))
-                .ToList();
-
-            _askRequest = request;
-            _ask = new ChatAskState(NewMessageId("ask"), questions);
-            var ask = _ask;
-            EmitLocked(new ChatOpAsk(ask));
-        }
-
-        request.Resolved += () => OnQuestionResolved(request);
-        if (request.IsResolved) OnQuestionResolved(request);
-    }
-
-    private void OnQuestionResolved(UserQuestionRequest request)
-    {
-        lock (_gate)
-        {
-            if (!ReferenceEquals(_askRequest, request)) return;
-            _askRequest = null;
-            _ask = null;
-            EmitLocked(new ChatOpAsk(null));
-        }
-    }
-
     private void OnFileShown(ChatFileDisplay display)
     {
         var sessionId = string.IsNullOrEmpty(display.SessionId)
@@ -148,24 +97,5 @@ public sealed partial class ChatSession
         {
             Logger.Warning(ex, "show local file {Path} failed", display.FilePath);
         }
-    }
-
-    private static IReadOnlyList<UserAnswer> ParseAnswers(JsonElement payload)
-    {
-        var answers = new List<UserAnswer>();
-        if (payload.ValueKind != JsonValueKind.Object
-            || !payload.TryGetProperty("answers", out var array)
-            || array.ValueKind != JsonValueKind.Array)
-            return answers;
-
-        foreach (var item in array.EnumerateArray())
-        {
-            if (item.ValueKind != JsonValueKind.Object) continue;
-            var question = item.TryGetProperty("question", out var q) ? q.GetString() ?? string.Empty : string.Empty;
-            var answer = item.TryGetProperty("answer", out var a) ? a.GetString() ?? string.Empty : string.Empty;
-            if (answer.Trim().Length > 0) answers.Add(new UserAnswer(question, answer.Trim()));
-        }
-
-        return answers;
     }
 }

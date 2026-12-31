@@ -81,12 +81,6 @@ public sealed partial class ChatTools
     internal static readonly HashSet<string> ImageExtensions =
         new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp" };
 
-    /// <summary>一次提问最多展示的问题数，超出的忽略（面板放不下，也避免模型刷屏）。</summary>
-    private const int AskUserMaxQuestions = 6;
-
-    /// <summary>每个问题的预设选项上限，超出的忽略。</summary>
-    private const int AskUserMaxOptions = 6;
-
     /// <summary>定时任务内容在列表与详情里的预览长度，超出截断。</summary>
     private const int TaskContentPreviewLength = 80;
 
@@ -104,7 +98,6 @@ public sealed partial class ChatTools
     private readonly MemoryProfile _profile;
     private readonly ISkillService _skills;
     private readonly IPluginService _plugins;
-    private readonly UserQuestionService _questions;
     private readonly PlatformService _platforms;
     private readonly ChatFileService _files;
     private readonly IScheduledTaskService _scheduledTasks;
@@ -117,7 +110,6 @@ public sealed partial class ChatTools
         MemoryProfile memory,
         ISkillService skills,
         IPluginService plugins,
-        UserQuestionService questions,
         PlatformService platforms,
         ChatFileService files,
         IScheduledTaskService scheduledTasks,
@@ -129,7 +121,6 @@ public sealed partial class ChatTools
         _profile = memory;
         _skills = skills;
         _plugins = plugins;
-        _questions = questions;
         _platforms = platforms;
         _files = files;
         _scheduledTasks = scheduledTasks;
@@ -165,11 +156,6 @@ public sealed partial class ChatTools
                 SendMessageToAgent,
                 ToolNames.SendMessage,
                 "Send another message to a subagent: starts a new turn when it is idle, queues when it is running"),
-            AIFunctionFactory.Create(
-                AskUser,
-                ToolNames.AskUser,
-                "Ask the user questions to fill in missing information: give 2-5 preset options per question; "
-                + "the UI adds an \"Other\" option; returns the answers once the user replies to all of them"),
             AIFunctionFactory.Create(
                 Remember,
                 ToolNames.Remember,

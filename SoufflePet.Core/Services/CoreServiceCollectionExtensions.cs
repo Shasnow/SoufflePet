@@ -15,7 +15,6 @@ public static class CoreServiceCollectionExtensions
     {
         // 记忆/工具/平台
         services.AddSingleton<MemoryProfile>();
-        services.AddSingleton<UserQuestionService>();
         services.AddSingleton<ChatFileService>();
         services.AddSingleton<IStatisticsService, StatisticsService>();
         services.AddSingleton<PlatformService>();

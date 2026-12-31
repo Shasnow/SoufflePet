@@ -41,7 +41,7 @@ const SLASH_CATALOG: SlashCommandDto[] = [
     description: '把对话与工作区文件一起回滚到某一轮提问之前。',
     argumentKind: 'text',
     argumentLabel: '序号/检查点ID',
-    aliases: ['rewind'],
+    aliases: ['rollback', 'checkpoint'],
   },
 ]
 
@@ -63,7 +63,6 @@ const snapshot: ChatSnapshotDto = {
   workspace: { path: 'D:/w', name: 'w' },
   workspaces: [{ path: 'D:/w', name: 'w' }],
   usage: null,
-  ask: null,
 }
 
 function Harness() {
@@ -236,15 +235,46 @@ describe('Composer', () => {
     expect(document.querySelector('.composer-context')).toBeNull()
   })
 
-  it('询问工具内联在当前会话的输入卡上方，并带上 sessionId', async () => {
+  it('声明 composer.panel 插槽的插件界面内联在当前会话的输入卡上方，并带上 sessionId', async () => {
     useChatStore.setState({
       bySession: {
         s1: {
           ...snapshot,
-          ask: {
-            requestId: 'r1',
-            questions: [{ text: '选哪个？', options: [{ text: '选项A' }] }],
-          },
+          messages: [
+            {
+              id: 'm-panel',
+              kind: 'plugin-ui',
+              text: '',
+              time: '',
+              pluginUi: {
+                uiId: 'ui-ask',
+                pluginId: 'ask-user',
+                view: {
+                  title: '需要你的确认',
+                  description: '1 / 2',
+                  dismissible: true,
+                  slot: 'composer.panel',
+                  content: {
+                    type: 'stack',
+                    gap: 8,
+                    children: [
+                      { type: 'text', text: '选哪个？', weight: 'semibold' },
+                      { type: 'button', actionId: 'opt:0', text: '选项A' },
+                      { type: 'textarea', field: 'answer', placeholder: '或者自由输入答案…' },
+                      {
+                        type: 'row',
+                        gap: 8,
+                        children: [
+                          { type: 'button', actionId: 'cancel', text: '取消' },
+                          { type: 'button', actionId: 'submit', text: '提交', tone: 'primary' },
+                        ],
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          ],
         },
       },
       activeId: 's1',
@@ -254,20 +284,15 @@ describe('Composer', () => {
     expect(document.querySelector('.composer-wrap .ask-card')).not.toBeNull()
     expect(document.querySelector('.dialog-overlay')).toBeNull()
 
-    fireEvent.click(screen.getByText('选项A'))
-    // 点选项只做选中，不能把选项文字灌进自由输入框
-    expect((screen.getByLabelText('自由输入答案') as HTMLTextAreaElement).value).toBe('')
+    fireEvent.change(screen.getByLabelText('answer'), { target: { value: '选 B' } })
     fireEvent.click(screen.getByRole('button', { name: '提交' }))
     await waitFor(() => {
-      expect(invoke).toHaveBeenCalledWith(
-        'chat.ask',
-        expect.objectContaining({
-          sessionId: 's1',
-          requestId: 'r1',
-          action: 'submit',
-          payload: { answers: [{ question: '选哪个？', answer: '选项A' }] },
-        }),
-      )
+      expect(invoke).toHaveBeenCalledWith('chat.pluginUi.submit', {
+        sessionId: 's1',
+        uiId: 'ui-ask',
+        actionId: 'submit',
+        values: { answer: '选 B' },
+      })
     })
   })
 

@@ -11,48 +11,10 @@ using SkiaSharp;
 namespace SoufflePet.Core.Services.Tools;
 
 /// <summary>
-/// 用户提问、本地文件读取（含多模态媒体）与 PowerShell 命令执行。
+/// 本地文件读取（含多模态媒体）与 PowerShell 命令执行。
 /// </summary>
 public sealed partial class ChatTools
 {
-    /// <summary>
-    /// 向用户提问：交给对话界面展示提问面板，等用户全部回答后把问答结果回传给模型。
-    /// 停止对话时取消等待，按「用户没有回答」返回。
-    /// </summary>
-    private async Task<string> AskUser(
-        [Description("Questions to ask, each with 2-5 preset options")]
-        AskUserQuestion[]? questions,
-        CancellationToken cancellationToken)
-    {
-        var list = (questions ?? [])
-            .Where(question => !string.IsNullOrWhiteSpace(question.Question))
-            .Take(AskUserMaxQuestions)
-            .Select(question => new UserQuestion(
-                question.Question.Trim(),
-                [.. (question.Options ?? [])
-                    .Where(option => !string.IsNullOrWhiteSpace(option.Text))
-                    .Select(option => new UserOption(
-                        option.Text.Trim(),
-                        string.IsNullOrWhiteSpace(option.Description) ? null : option.Description.Trim()))
-                    .Take(AskUserMaxOptions)]))
-            .ToList();
-
-        if (list.Count == 0)
-            return "提问失败：questions 不能为空，每个问题都要有 question 内容。";
-
-        var answers = await _questions.AskAsync(list, cancellationToken).ConfigureAwait(false);
-        if (answers is null) return "用户没有回答提问（已取消）。";
-
-        var builder = new StringBuilder("用户已回答：");
-        for (var i = 0; i < answers.Count; i++)
-        {
-            builder.Append('\n').Append(i + 1).Append(". ").Append(answers[i].Question)
-                .Append("\n→ ").Append(answers[i].Answer);
-        }
-
-        return builder.ToString();
-    }
-
     /// <summary>
     /// 读取本地文件并按类型返回合适的内容：文本走文本通道（支持按行 offset/limit 分段读取）；
     /// 图片、音频作为 DataContent 返回，由对话服务拆成多模态内容，避免二进制被当成普通文本。

@@ -61,7 +61,7 @@ internal static class SessionCheckpoints
             checkpoint.Manifest.TurnTime == turnTime);
 
     /// <summary>可回滚的检查点（带轮次时间），按时间倒序；旧版本生成、缺少 TurnTime 的检查点不列入。</summary>
-    public static IReadOnlyList<StoredCheckpoint> Loadrewindable(string sessionDirectory) =>
+    public static IReadOnlyList<StoredCheckpoint> LoadRewindable(string sessionDirectory) =>
         [.. Load(sessionDirectory).Where(checkpoint => checkpoint.Manifest.TurnTime is not null)];
 
     /// <summary>
@@ -70,7 +70,7 @@ internal static class SessionCheckpoints
     /// </summary>
     public static void DropFromTurnTime(string sessionDirectory, DateTimeOffset boundary)
     {
-        var removable = Loadrewindable(sessionDirectory)
+        var removable = LoadRewindable(sessionDirectory)
             .Where(checkpoint => checkpoint.Manifest.TurnTime >= boundary)
             .ToList();
         if (removable.Count == 0) return;

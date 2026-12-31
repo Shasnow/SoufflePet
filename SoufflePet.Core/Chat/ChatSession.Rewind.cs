@@ -6,7 +6,7 @@ using System.Text;
 namespace SoufflePet.Core.Chat;
 
 /// <summary>会话回滚的结果种类；宿主据此映射桥的错误码。</summary>
-public enum SessionrewindStatus
+public enum SessionRewindStatus
 {
     /// <summary>回滚成功。</summary>
     Ok,
@@ -21,8 +21,8 @@ public enum SessionrewindStatus
 /// <summary>
 /// 一次统一回滚的结果：对话与文件一起还原。界面用 <see cref="Draft" /> 回填输入框。
 /// </summary>
-public sealed record SessionrewindResult(
-    SessionrewindStatus Status,
+public sealed record SessionRewindResult(
+    SessionRewindStatus Status,
     string Message,
     string? Draft = null,
     int RemovedMessages = 0,
@@ -32,11 +32,11 @@ public sealed record SessionrewindResult(
     bool NoFileChanges = false,
     IReadOnlyList<string>? Failures = null)
 {
-    public bool Success => Status == SessionrewindStatus.Ok;
+    public bool Success => Status == SessionRewindStatus.Ok;
 }
 
 /// <summary>命令面板里的一个可回滚检查点：序号、展示标签与说明。</summary>
-public sealed record rewindCheckpointInfo(string Id, int Ordinal, string Label, string Detail);
+public sealed record RewindCheckpointInfo(string Id, int Ordinal, string Label, string Detail);
 
 /// <summary>统一回滚：把某一轮提问之前的状态（对话、摘要、水位与文件）一起恢复。</summary>
 public sealed partial class ChatSession
@@ -45,26 +45,26 @@ public sealed partial class ChatSession
     /// 回滚到 <paramref name="checkpointId" /> 或 <paramref name="turnTime" /> 对应的检查点之前：
     /// 截断该轮及之后的对话、还原检查点记录的文件，并尽可能保留摘要与上下文档位。
     /// </summary>
-    public Task<SessionrewindResult> rewindToCheckpointAsync(
+    public Task<SessionRewindResult> RewindToCheckpointAsync(
         string? checkpointId,
         DateTimeOffset? turnTime,
         CancellationToken cancellationToken = default)
     {
-        if (Guardrewind() is { } conflict) return Task.FromResult(conflict);
+        if (GuardRewind() is { } conflict) return Task.FromResult(conflict);
 
         try
         {
             var directory = SessionDirectory;
             var checkpoints = SessionCheckpoints.Load(directory);
-            var target = ResolverewindTarget(checkpoints, checkpointId, turnTime);
+            var target = ResolveRewindTarget(checkpoints, checkpointId, turnTime);
             if (target is null)
-                return Task.FromResult(new SessionrewindResult(SessionrewindStatus.NotFound,
+                return Task.FromResult(new SessionRewindResult(SessionRewindStatus.NotFound,
                     checkpointId is { Length: > 0 }
                         ? $"没有找到检查点「{checkpointId}」。"
                         : "该时间点没有可回滚的检查点（旧会话不支持回滚）。"));
 
             if (target.Manifest.TurnTime is not { } boundary)
-                return Task.FromResult(new SessionrewindResult(SessionrewindStatus.NotFound,
+                return Task.FromResult(new SessionRewindResult(SessionRewindStatus.NotFound,
                     "这个检查点是旧版本生成的，缺少轮次时间，无法回滚对话。"));
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -72,7 +72,7 @@ public sealed partial class ChatSession
             // 先截断对话：确认目标轮仍存在后，后续文件还原才不会再遇到“找不到该轮”
             var cut = _transcript.CutFromTime(boundary);
             if (cut.NotFound)
-                return Task.FromResult(new SessionrewindResult(SessionrewindStatus.NotFound,
+                return Task.FromResult(new SessionRewindResult(SessionRewindStatus.NotFound,
                     "没有找到该轮的用户消息，无法回滚。"));
 
             // 上下文起点用检查点记录的策略快照恢复；摘要正文不随检查点保存，是否有效只能以
@@ -93,7 +93,7 @@ public sealed partial class ChatSession
             SessionCheckpoints.DropFromTurnTime(directory, boundary);
 
             var draft = cut.UserText ?? string.Empty;
-            var removedMessages = RebuildAfterrewind(
+            var removedMessages = RebuildAfterRewind(
                 draft, policy, target.Manifest.ContextInputTokens, boundary);
 
             var builder = new StringBuilder("已回滚到该轮提问之前");
@@ -104,8 +104,8 @@ public sealed partial class ChatSession
             if (noFileChanges) builder.Append("\n该轮没有改动文件。");
             AppendFailures(builder, fileResult.Failures);
 
-            return Task.FromResult(new SessionrewindResult(
-                SessionrewindStatus.Ok,
+            return Task.FromResult(new SessionRewindResult(
+                SessionRewindStatus.Ok,
                 builder.ToString(),
                 draft,
                 removedMessages,
@@ -117,7 +117,7 @@ public sealed partial class ChatSession
         }
         finally
         {
-            lock (_gate) EndPhaseLocked(SessionPhase.rewind);
+            lock (_gate) EndPhaseLocked(SessionPhase.Rewind);
             // 回滚期间排队的系统/平台轮次在历史重建完成后继续
             StartPendingTurns();
         }
@@ -127,11 +127,11 @@ public sealed partial class ChatSession
     /// 列出命令面板可展示的回滚目标（带轮次边界，最近在前，编号 1 为最新）；
     /// 让 `/rewind ` 的参数阶段直接给出候选，而不必先执行一次无参命令。
     /// </summary>
-    public IReadOnlyList<rewindCheckpointInfo> ListrewindCheckpoints(int limit = 20)
+    public IReadOnlyList<RewindCheckpointInfo> ListRewindCheckpoints(int limit = 20)
     {
         if (limit <= 0) return [];
 
-        var checkpoints = SessionCheckpoints.Loadrewindable(SessionDirectory).Take(limit).ToList();
+        var checkpoints = SessionCheckpoints.LoadRewindable(SessionDirectory).Take(limit).ToList();
         if (checkpoints.Count == 0) return [];
 
         // 一次扫盘取回全部检查点的标题，避免逐个检查点重复反序列化整份对话文件
@@ -141,7 +141,7 @@ public sealed partial class ChatSession
         {
             var turnTime = checkpoint.Manifest.TurnTime.GetValueOrDefault();
             titles.TryGetValue(turnTime, out var title);
-            return new rewindCheckpointInfo(
+            return new RewindCheckpointInfo(
                 checkpoint.Id,
                 index + 1,
                 $"{index + 1}. {FormatTurnPreview(title)}",
@@ -159,23 +159,23 @@ public sealed partial class ChatSession
     }
 
     /// <summary>生成中、压缩中、还有排队轮次或已经在回滚时拒绝再次回滚，避免状态互相覆盖。</summary>
-    private SessionrewindResult? Guardrewind()
+    private SessionRewindResult? GuardRewind()
     {
         lock (_gate)
         {
             if (_disposed)
-                return new SessionrewindResult(SessionrewindStatus.Conflict, "会话已关闭。");
+                return new SessionRewindResult(SessionRewindStatus.Conflict, "会话已关闭。");
             if (!IsIdleForEditLocked)
-                return new SessionrewindResult(SessionrewindStatus.Conflict,
+                return new SessionRewindResult(SessionRewindStatus.Conflict,
                     "正在生成回复或压缩上下文，先停止当前任务再回滚。");
 
-            _phase = SessionPhase.rewind;
+            _phase = SessionPhase.Rewind;
         }
 
         return null;
     }
 
-    private static StoredCheckpoint? ResolverewindTarget(
+    private static StoredCheckpoint? ResolveRewindTarget(
         IReadOnlyList<StoredCheckpoint> checkpoints,
         string? checkpointId,
         DateTimeOffset? turnTime)
@@ -203,7 +203,7 @@ public sealed partial class ChatSession
     /// 估算只覆盖请求历史，不含系统提示词与工具定义，所以当 <paramref name="measuredInputTokens" />
     /// （服务端实测，含这两部分）不低于估算值时仍以实测为准；否则按估算显示（不标成实测）。
     /// </summary>
-    private int RebuildAfterrewind(string draft, ContextPolicy policy, int? measuredInputTokens,
+    private int RebuildAfterRewind(string draft, ContextPolicy policy, int? measuredInputTokens,
         DateTimeOffset boundary)
     {
         // 先写回策略再重建历史：LoadRecentHistory 会按 policy 的起点派上下文，前缀与检查点一致；

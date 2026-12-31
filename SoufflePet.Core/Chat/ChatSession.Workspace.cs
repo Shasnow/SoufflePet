@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-using System.Text.Json;
-
 namespace SoufflePet.Core.Chat;
 
 /// <summary>草稿、附件、模型、插件 UI 与工作区切换。</summary>
@@ -270,33 +268,6 @@ public sealed partial class ChatSession
         return Task.FromResult(workspaces);
     }
 
-    /// <summary>处理提问面板的提交/取消；其余导航动作由页面本地完成。</summary>
-    public Task SubmitAskAsync(string requestId, string action, JsonElement payload)
-    {
-        UserQuestionRequest? request;
-        lock (_gate)
-        {
-            if (_askRequest is null || !string.Equals(_ask?.RequestId, requestId, StringComparison.Ordinal))
-                throw new ChatSessionException("not_found", "这次提问已经结束");
-            request = _askRequest;
-        }
-
-        switch (action)
-        {
-            case "cancel":
-                request.Cancel();
-                break;
-            case "submit":
-                var answers = ParseAnswers(payload);
-                if (answers.Count == 0)
-                    throw new ChatSessionException("invalid_argument", "请先回答全部问题");
-                request.Submit(answers);
-                break;
-        }
-
-        return Task.CompletedTask;
-    }
-
     /// <summary>提交一张插件 UI 卡片上的操作结果；uiId 必须对应本会话仍在等待的插件 UI。</summary>
     public Task SubmitPluginUiAsync(string uiId, string actionId, IReadOnlyDictionary<string, string>? values)
     {
@@ -362,12 +333,12 @@ public sealed partial class ChatSession
         }
     }
 
-    /// <summary>是否卡在需要用户处理的提问或插件 UI 上；子代理会话里的这类提示在父会话看不到，界面据此提醒。</summary>
+    /// <summary>是否卡在等待用户处理的插件 UI 上；子代理会话里的这类提示在父会话看不到，界面据此提醒。</summary>
     public bool IsWaitingForUser
     {
         get
         {
-            lock (_gate) return _askRequest is not null || _pluginUiMessages.Count > 0;
+            lock (_gate) return _pluginUiMessages.Count > 0;
         }
     }
 

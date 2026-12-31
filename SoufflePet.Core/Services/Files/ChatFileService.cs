@@ -19,7 +19,7 @@ public sealed record ChatFileDisplay(
 
 /// <summary>
 /// 工具的「向对话窗口展示文件」通道：展示文件从这里进入界面。
-/// 与 <see cref="UserQuestionService" /> 类似，界面不可用时只记日志，不影响工具返回。
+/// 界面不可用时只记日志，不影响工具返回。
 /// </summary>
 public sealed class ChatFileService
 {

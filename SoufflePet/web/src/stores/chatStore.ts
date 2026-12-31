@@ -76,10 +76,6 @@ export function reduceChatOps(session: ChatSnapshotDto, ops: ChatOp[]): ChatSnap
         next = { ...next, models: op.models, selectedModelKey: op.selectedModelKey }
         break
       }
-      case 'ask': {
-        next = { ...next, ask: op.ask }
-        break
-      }
       case 'usage': {
         next = { ...next, usage: op.usage }
         break
@@ -148,7 +144,7 @@ interface ChatState {
   bySession: Record<string, ChatSnapshotDto>
   /**
    * 消息已释放的会话：切走时清空消息列表，切回时以宿主的 session.open 快照为准。
-   * 只保留壳（草稿、附件、待回答提问等轻量状态），避免每个打开过的会话都常驻一份完整消息。
+   * 只保留壳（草稿、附件等轻量状态），避免每个打开过的会话都常驻一份完整消息。
    */
   evicted: Record<string, true>
   activeId: string | null
@@ -178,8 +174,8 @@ export const useChatStore = create<ChatState>()((set) => ({
     set((state) => {
       if (state.activeId === activeId) return { activeId }
 
-      // 切走的会话不再渲染：释放消息正文。草稿 / 附件 / 待回答提问等轻量状态保留，
-      // 侧栏的「有待回答提问」判断与后台会话的草稿仍然可用。
+      // 切走的会话不再渲染：释放消息正文。草稿 / 附件等轻量状态保留，
+      // 后台会话的草稿与附件仍然可用。
       let bySession = state.bySession
       let evicted = state.evicted
       for (const [id, session] of Object.entries(state.bySession)) {

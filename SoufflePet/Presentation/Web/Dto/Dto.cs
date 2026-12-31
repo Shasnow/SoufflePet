@@ -56,12 +56,6 @@ public sealed record DataImportResultDto(bool Cancelled, bool Restarting = false
 
 public sealed record WorkspaceDto(string Path, string Name);
 
-public sealed record AskOptionDto(string Text, string? Description = null);
-
-public sealed record AskQuestionDto(string Text, IReadOnlyList<AskOptionDto> Options);
-
-public sealed record AskStateDto(string RequestId, IReadOnlyList<AskQuestionDto> Questions);
-
 public sealed record DiffLineDto(string Kind, string Text);
 
 public sealed record DiffHunkDto(
@@ -146,7 +140,6 @@ public sealed record ChatSnapshotDto(
     WorkspaceDto? Workspace,
     IReadOnlyList<WorkspaceDto> Workspaces,
     UsageDto? Usage,
-    AskStateDto? Ask,
     ChatContextUsageDto? ContextUsage = null,
     /// <summary>本页之前还有更早的消息：界面滚动到顶部时用 session.history 继续加载。</summary>
     bool HasMoreMessages = false);
@@ -157,7 +150,7 @@ public sealed record ChatHistoryPageDto(IReadOnlyList<ChatMessageDto> Messages, 
 /// <summary>
 /// chat.rewind 的结果：回滚后输入框应回填的草稿与文件/消息统计。
 /// </summary>
-public sealed record SessionrewindDto(
+public sealed record SessionRewindDto(
     string Draft,
     int RemovedMessages,
     int RemovedTurns,
@@ -185,7 +178,7 @@ public sealed record SessionSummaryDto(
     string? ModelKey,
     bool Generating,
     string? ParentSessionId = null,
-    /// <summary>正卡在提问或插件 UI 上等用户处理；子代理会话的提示不在当前页面，界面据此提醒。</summary>
+    /// <summary>正卡在插件 UI 上等用户处理；子代理会话的提示不在当前页面，界面据此提醒。</summary>
     bool WaitingForUser = false,
     /// <summary>定时任务 id：非空表示这是某个定时任务的独立会话，侧栏显示任务图标。</summary>
     string? ScheduledTaskId = null,

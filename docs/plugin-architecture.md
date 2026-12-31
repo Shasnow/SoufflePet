@@ -50,7 +50,7 @@ Plugins/SoufflePet.Plugin.<Name>/
 
 ### 3.5 插件 UI
 
-入口类通过 `PluginContext.Ui`（`IPluginUi`）调用 `ShowAsync` 展示 `PluginUiView`：标题、说明与声明式组件树。宿主渲染通用 `plugin-ui` 卡片，用户点击按钮后把 `ActionId` 与表单 `Values` 回传给插件；关闭、取消或界面不可用时返回 `null`。插件可多次调用实现多步交互。
+入口类通过 `PluginContext.Ui`（`IPluginUi`）调用 `ShowAsync` 展示 `PluginUiView`：标题、说明与声明式组件树。宿主渲染通用 `plugin-ui` 卡片，用户点击按钮后把 `ActionId` 与表单 `Values` 回传给插件；关闭、取消或界面不可用时返回 `null`。插件可多次调用实现多步交互。设置 `PluginUiView.Slot = PluginUiSlots.ComposerPanel` 时，界面不插入消息流，而是内联在输入卡上方（内置 `ask-user` 插件用它在提问时逐题展示问题）。
 
 插件还可以通过 `RegisterSlotAsync` / `UpdateSlotAsync` / `UnregisterSlotAsync` 把常驻 UI 注册到宿主界面插槽（例如 `PluginUiSlots.ComposerLeading`：对话输入框左下角操作区），使用 `Popover` / `MenuItem` 等通用节点自行绘制入口与菜单；宿主通过通用 `plugin.ui.action` 回传操作，插件停用/卸载时自动清理该插件的插槽项。
 
