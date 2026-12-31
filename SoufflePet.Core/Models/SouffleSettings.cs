@@ -163,8 +163,8 @@ public partial class SouffleSettings : ObservableValidator
 
     [ObservableProperty]
     [Display(Name = "最大工具调用轮数", GroupName = "对话与 AI", Order = 30)]
-    [Range(1, 100)]
-    [Description("最大工具调用轮数：单轮对话里模型最多连续调用工具的轮数，超过后拒绝继续调用")]
+    [Range(1, 1000)]
+    [Description("最大工具调用轮数：单轮对话里模型最多连续调用工具的轮数，超过后拒绝继续调用（1–1000）")]
     public partial int MaxToolRounds { get; set; } = 100;
 
     [Display(Name = "默认上下文窗口 (token)", GroupName = "对话与 AI", Order = 40)]
