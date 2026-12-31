@@ -215,7 +215,8 @@ public sealed partial class ChatTools
             AIFunctionFactory.Create(
                 EditFile,
                 ToolNames.EditFile,
-                "Edit a text file by replacing a piece of old text with new text; returns a summary of the change"),
+                "Edit a text file by applying one or more ordered old→new text replacements in a single call; "
+                + "edits apply in memory and are written atomically, so a failure leaves the file unchanged; returns a summary of the change"),
             AIFunctionFactory.Create(
                 Grep,
                 ToolNames.Grep,

@@ -461,7 +461,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
 
   let generalValues: Record<string, unknown> = {
     TimeAwarenessEnabled: true,
-    MaxToolRounds: 10,
+    MaxToolRounds: 100,
     DefaultContextWindowTokens: 131072,
     ContextCompactionTriggerPercent: 80,
     MaxSubagentDepth: 2,

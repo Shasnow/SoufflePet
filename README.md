@@ -135,11 +135,11 @@ dotnet test SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj            
 模型可调用的本地工具由方法签名与 `Description` 自动生成，大致分几类：
 
 - **桌宠**：`get_expressions` / `set_expression` 列出与切换 Live2D 表情；`get_statistics` 查询陪伴时长、token 等统计。
-- **文件与命令**：`read_file` / `show_file` 读取或展示文件；`write_file` / `edit_file` 新建、覆盖或定向替换文本；`grep`、`glob` 搜索内容与路径（结果超限时落盘到会话目录）；`pwsh` 执行 PowerShell 7 命令。
+- **文件与命令**：`read_file` / `show_file` 读取或展示文件；`write_file` 新建或覆盖文本，`edit_file` 按顺序批量定向替换文本（一次调用多处编辑、失败整体不写盘）；`grep`、`glob` 搜索内容与路径（结果超限时落盘到会话目录）；`pwsh` 执行 PowerShell 7 命令。
 - **协作**：`ask_user` 向用户提问（由 `ask-user` 插件提供，内联在输入卡上方，支持逐题预设选项与自由输入）；`remember` / `forget` 读写长期记忆；`read_skill` 读取技能正文；`list_plugins` / `reload_plugins` / `set_plugin_enabled` 管理插件。
 - **平台**：`list_platform_conversations`、`get_platform_messages`、`send_platform_message` 在不同消息平台会话间收发。
 
-窗口列表、截屏与键鼠操作由 `computer-use` 插件提供，浏览器操作由 `browser-use` 插件提供，联网搜索由 `web-search` 插件提供（需在插件配置中填写百度千帆 API Key）。向用户提问由 `ask-user` 插件提供，界面通过通用插件插槽 `composer.panel` 内联在输入卡上方。每轮最多 `MaxToolRounds` 次调用（默认 10）。工具调用前可由插件拦截器介入：内置 `approval` 插件通过插件 UI 展示自己绘制的确认卡片，并在输入框左下角操作区注册插件自绘的审批模式切换菜单（`manual` 每次确认 / `full` 直接放行，也可在「插件与扩展 → 审批系统」中配置 `mode` 与需要确认的 `tools` 列表）；停用该插件后工具直接执行。插件是进程内受信任代码，拦截器只是提醒，不是沙箱。工具调用与思考过程以折叠面板展示，标题会按工具生成摘要。
+窗口列表、截屏与键鼠操作由 `computer-use` 插件提供，浏览器操作由 `browser-use` 插件提供，联网搜索由 `web-search` 插件提供（需在插件配置中填写百度千帆 API Key）。向用户提问由 `ask-user` 插件提供，界面通过通用插件插槽 `composer.panel` 内联在输入卡上方。每轮最多 `MaxToolRounds` 次调用（默认 100）。工具调用前可由插件拦截器介入：内置 `approval` 插件通过插件 UI 展示自己绘制的确认卡片，并在输入框左下角操作区注册插件自绘的审批模式切换菜单（`manual` 每次确认 / `full` 直接放行，也可在「插件与扩展 → 审批系统」中配置 `mode` 与需要确认的 `tools` 列表）；停用该插件后工具直接执行。插件是进程内受信任代码，拦截器只是提醒，不是沙箱。工具调用与思考过程以折叠面板展示，标题会按工具生成摘要。
 
 > 升级说明：旧版 `SoufflePet.json` 中的 `ToolApproval` 设置已随审批系统插件化移除，不再读取；审批模式由 `approval` 插件配置（或输入框左下角菜单）控制，首次默认 `manual`。
 >

@@ -439,6 +439,109 @@ public sealed class ChatToolsTextFileTests : IDisposable
         Assert.Contains("已扫描 3 个文件", none);
     }
 
+    [Fact]
+    public void ApplyEditsRunsInOrderAndKeepsLineStyle()
+    {
+        var text = "a\r\nb\r\nc";
+
+        var ok = ChatTools.TryApplyEdits(
+            text,
+            [
+                new ChatTools.FileEdit { OldString = "a\nb", NewString = "a\nB" },
+                new ChatTools.FileEdit { OldString = "B\nc", NewString = "B\nC" },
+            ],
+            out var updated,
+            out var applied,
+            out var error);
+
+        Assert.True(ok);
+        Assert.Equal(string.Empty, error);
+        Assert.Equal(2, applied);
+        Assert.Equal("a\r\nB\r\nC", updated);
+    }
+
+    [Fact]
+    public void LaterEditSeesResultOfEarlierEdit()
+    {
+        var ok = ChatTools.TryApplyEdits(
+            "foo",
+            [
+                new ChatTools.FileEdit { OldString = "foo", NewString = "bar" },
+                new ChatTools.FileEdit { OldString = "bar", NewString = "baz" },
+            ],
+            out var updated,
+            out var applied,
+            out _);
+
+        Assert.True(ok);
+        Assert.Equal(2, applied);
+        Assert.Equal("baz", updated);
+    }
+
+    [Fact]
+    public void FailedEditRejectsWholeBatchAndLeavesTextUntouched()
+    {
+        var ok = ChatTools.TryApplyEdits(
+            "one two",
+            [
+                new ChatTools.FileEdit { OldString = "one", NewString = "ONE" },
+                new ChatTools.FileEdit { OldString = "missing", NewString = "x" },
+            ],
+            out var updated,
+            out var applied,
+            out var error);
+
+        Assert.False(ok);
+        Assert.Equal(0, applied);
+        Assert.Equal("one two", updated);
+        Assert.Contains("第 2 个编辑", error);
+    }
+
+    [Fact]
+    public void MultipleMatchesRequireReplaceAllPerEdit()
+    {
+        var edits = new[] { new ChatTools.FileEdit { OldString = "x", NewString = "y" } };
+
+        Assert.False(ChatTools.TryApplyEdits("x x", edits, out _, out _, out var error));
+        Assert.Contains("第 1 个编辑", error);
+        Assert.Contains("2 次", error);
+
+        edits[0].ReplaceAll = true;
+        Assert.True(ChatTools.TryApplyEdits("x x", edits, out var updated, out var applied, out _));
+        Assert.Equal(1, applied);
+        Assert.Equal("y y", updated);
+    }
+
+    [Fact]
+    public void EmptyOldStringInAnyEditRejectsBatch()
+    {
+        var ok = ChatTools.TryApplyEdits(
+            "abc",
+            [new ChatTools.FileEdit { OldString = string.Empty, NewString = "x" }],
+            out _,
+            out _,
+            out var error);
+
+        Assert.False(ok);
+        Assert.Contains("第 1 个编辑的 old_string 不能为空", error);
+    }
+
+    [Fact]
+    public void NullEditRejectsBatchWithIndexedError()
+    {
+        var ok = ChatTools.TryApplyEdits(
+            "abc",
+            new ChatTools.FileEdit[] { new() { OldString = "a", NewString = "A" }, null! },
+            out var updated,
+            out var applied,
+            out var error);
+
+        Assert.False(ok);
+        Assert.Equal(0, applied);
+        Assert.Equal("abc", updated);
+        Assert.Contains("第 2 个编辑为空", error);
+    }
+
     private static bool HasUtf8Bom(byte[] bytes) =>
         bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
 }

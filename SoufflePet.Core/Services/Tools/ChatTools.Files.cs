@@ -3,6 +3,7 @@
 
 using System.ComponentModel;
 using System.Text;
+using System.Text.Json.Serialization;
 
 namespace SoufflePet.Core.Services.Tools;
 
@@ -61,41 +62,109 @@ public sealed partial class ChatTools
         return CommitFileWrite(fullPath, content, encoding, diff, "已写入");
     }
 
+    /// <summary>edit_file 的一次替换：旧文本、新文本，以及是否替换全部匹配。</summary>
+    public sealed class FileEdit
+    {
+        [JsonPropertyName("old_string")]
+        [Description("Old text to replace; line-ending differences are ignored when matching")]
+        public string OldString { get; set; } = string.Empty;
+
+        [JsonPropertyName("new_string")]
+        [Description("New replacement text")]
+        public string NewString { get; set; } = string.Empty;
+
+        [JsonPropertyName("replace_all")]
+        [Description("Replace all matches of this edit (default false; must be enabled explicitly when there are multiple matches)")]
+        public bool ReplaceAll { get; set; }
+    }
+
     /// <summary>
-    /// 编辑文本文件：把一段旧文本替换成新文本。默认只允许唯一匹配，
-    /// 多处匹配时必须显式 replace_all，避免误改。
+    /// 编辑文本文件：按顺序把多处旧文本替换成新文本。所有编辑先在内存中串行应用，
+    /// 任一处失败即整体放弃、不写盘；单处默认只允许唯一匹配，多处匹配时必须显式 replace_all。
     /// </summary>
     private async Task<string> EditFile(
         [Description("File path: absolute, or relative to the current session workspace")]
         string path,
-        [Description("Old text to replace; line-ending differences are ignored when matching")]
-        string oldString,
-        [Description("New replacement text")]
-        string newString,
-        [Description("Replace all matches (default false; must be enabled explicitly when there are multiple matches)")]
-        bool replaceAll = false,
+        [Description("Ordered edits applied to the file in sequence; each replaces old_string with new_string, optionally replace_all")]
+        FileEdit[]? edits,
         CancellationToken cancellationToken = default)
     {
+        if (edits is null || edits.Length == 0)
+            return "edits 不能为空：至少提供一处替换。要整体覆盖请用 write_file。";
+
         if (!TryResolveWritableFile(path, out var fullPath, out var error)) return error;
         if (!File.Exists(fullPath)) return $"文件不存在：{fullPath}";
         if (!TryReadTextFile(fullPath, out var text, out var encoding, out var readError)) return readError;
 
-        if (oldString.Length == 0) return "old_string 不能为空；要整体覆盖请用 write_file。";
-        if (NormalizeNewlines(oldString) == NormalizeNewlines(newString))
-            return "新旧文本相同，未做修改。";
-
-        var count = ReplaceIgnoringLineEndings(text, oldString, newString, replaceAll, out var updated);
-        if (count == 0)
-            return $"文件里没有找到要替换的内容，请先用 read_file 核对。old_string 开头：{Truncate(oldString, 120)}";
-        if (count > 1 && !replaceAll)
-            return $"old_string 在文件里出现了 {count} 次，请提供更长的上下文使其唯一，或传 replace_all=true。";
+        if (!TryApplyEdits(text, edits, out var updated, out var appliedCount, out var applyError)) return applyError;
 
         if (updated == text) return "替换后内容没有变化，未写入。";
         if (updated.Length > MaxEditChars)
             return $"修改后的内容超过 {MaxEditChars} 字符的上限，未写入。";
 
         var diff = LineDiff.Compute(fullPath, text, updated);
-        return CommitFileWrite(fullPath, updated, encoding, diff, "已编辑");
+        return CommitFileWrite(fullPath, updated, encoding, diff, appliedCount > 1 ? $"已编辑 {appliedCount} 处" : "已编辑");
+    }
+
+    /// <summary>
+    /// 在内存中串行应用全部编辑：任何一处失败都会返回 false 并给出定位到具体编辑的错误，
+    /// 此时 <paramref name="updated"/> 保持为原始文本，调用方据此不写盘。新旧相同的编辑按无操作跳过。
+    /// </summary>
+    internal static bool TryApplyEdits(
+        string text,
+        IReadOnlyList<FileEdit> edits,
+        out string updated,
+        out int appliedCount,
+        out string error)
+    {
+        updated = text;
+        appliedCount = 0;
+        error = string.Empty;
+
+        var working = text;
+        for (var index = 0; index < edits.Count; index++)
+        {
+            var edit = edits[index];
+            if (edit is null)
+            {
+                error = $"第 {index + 1} 个编辑为空，未写入。";
+                appliedCount = 0;
+                return false;
+            }
+
+            var oldString = edit.OldString ?? string.Empty;
+            var newString = edit.NewString ?? string.Empty;
+
+            if (oldString.Length == 0)
+            {
+                error = $"第 {index + 1} 个编辑的 old_string 不能为空；要整体覆盖请用 write_file。";
+                appliedCount = 0;
+                return false;
+            }
+
+            if (NormalizeNewlines(oldString) == NormalizeNewlines(newString)) continue;
+
+            var count = ReplaceIgnoringLineEndings(working, oldString, newString, edit.ReplaceAll, out var replaced);
+            if (count == 0)
+            {
+                error = $"第 {index + 1} 个编辑没有找到要替换的内容，请先用 read_file 核对。old_string 开头：{Truncate(oldString, 120)}";
+                appliedCount = 0;
+                return false;
+            }
+
+            if (count > 1 && !edit.ReplaceAll)
+            {
+                error = $"第 {index + 1} 个编辑的 old_string 在文件里出现了 {count} 次，请提供更长的上下文使其唯一，或传 replace_all=true。";
+                appliedCount = 0;
+                return false;
+            }
+
+            working = replaced;
+            appliedCount++;
+        }
+
+        updated = working;
+        return true;
     }
 
     /// <summary>
