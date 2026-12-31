@@ -3,8 +3,11 @@
 
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using SoufflePet.Plugins.NapCat.Common;
+using SoufflePet.Plugins.NapCat.Configuration;
 using SoufflePet.Plugins.NapCat.Contracts;
 using SoufflePet.Plugins.NapCat.History;
+using SoufflePet.Plugins.NapCat.Support;
 
 namespace SoufflePet.Plugins.Tests;
 
@@ -220,5 +223,75 @@ public sealed class NapCatHistoryTests : IDisposable
 
         Assert.Null(store.ResolveDisplayName("group:1", 10002));
         Assert.Null(store.ResolveDisplayName("group:1", 0));
+    }
+
+    [Fact]
+    public async Task RemoteHistoryRequestDisablesMediaUrlAndMultMsgParsing()
+    {
+        var connection = new FakeConnection
+        {
+            Respond = (action, _) => action switch
+            {
+                "get_login_info" => (object)new { retcode = 0, data = new { user_id = 90001 } },
+                "get_group_list" => (object)new { retcode = 0, data = Array.Empty<object>() },
+                _ => (object)new { retcode = 0, data = new { messages = Array.Empty<object>() } },
+            },
+        };
+        var store = new NapCatConversationStore(NullLogger.Instance, _root);
+        store.RecordMessage("group:1", "1", "早", 10001, "小明", "群 1");
+        var config = new NapCatConfig { AllowedGroups = [1] };
+        var identity = new NapCatSelfIdentity();
+        var downloader = new NapCatAttachmentDownloader(
+            NullLogger.Instance, Path.Combine(_root, "attachments"), CancellationToken.None);
+        var synchronizer = new NapCatHistorySynchronizer(
+            NullLogger.Instance,
+            connection,
+            store,
+            config,
+            identity,
+            new NapCatForwardResolver(NullLogger.Instance, connection, identity),
+            new NapCatQuoteTracker(NullLogger.Instance, connection, downloader, config));
+
+        await synchronizer.BackfillAsync();
+
+        // 历史只取正文与消息 id：关闭媒体 URL 获取（旧视频取地址会报错）与合并转发展开
+        var request = Assert.Single(connection.Calls, call => call.Action == "get_group_msg_history");
+        Assert.Equal(true, request.Parameters["disable_get_url"]);
+        Assert.Equal(false, request.Parameters["parse_mult_msg"]);
+    }
+
+    private sealed class FakeConnection : INapCatConnection
+    {
+        public List<(string Action, Dictionary<string, object?> Parameters)> Calls { get; } = [];
+
+        public Func<string, Dictionary<string, object?>, object> Respond { get; set; } =
+            (_, _) => new { retcode = 0, data = new { } };
+
+        public bool IsConnected { get; set; } = true;
+
+        public CancellationToken ShutdownToken => CancellationToken.None;
+
+        public event Action? Connected
+        {
+            add { }
+            remove { }
+        }
+
+        public void Start(Uri uri)
+        {
+        }
+
+        public Task ShutdownAsync() => Task.CompletedTask;
+
+        public Task<JsonElement> SendActionAsync(
+            string action,
+            Dictionary<string, object?> parameters,
+            CancellationToken cancellationToken = default)
+        {
+            Calls.Add((action, parameters));
+            var json = JsonSerializer.Serialize(Respond(action, parameters));
+            using var document = JsonDocument.Parse(json);
+            return Task.FromResult(document.RootElement.Clone());
+        }
     }
 }

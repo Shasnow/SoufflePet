@@ -272,6 +272,11 @@ internal sealed class NapCatHistorySynchronizer
                 ["count"] = count,
             };
 
+        // 历史只取正文、发送者与消息 id：不让 NapCat 逐条获取媒体 URL（旧视频取地址会报错），
+        // 也不让它展开合并转发（插件按需用 get_forward_msg 反查）
+        parameters["disable_get_url"] = true;
+        parameters["parse_mult_msg"] = false;
+
         var response = await _connection.SendActionAsync(
                 isGroup ? "get_group_msg_history" : "get_friend_msg_history",
                 parameters)
