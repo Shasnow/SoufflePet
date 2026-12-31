@@ -133,7 +133,7 @@ private static string Echo(
 
 ### 3.1 自定义工具气泡标题（可选）
 
-插件可以给工具配一个展示标题，聊天里会显示成「回显 · hello」而不是「调用工具：echo」。做法是给 `AIFunctionFactory.Create` 传 `AIFunctionFactoryOptions`，并在 `AdditionalProperties` 里写 `display` 模板；`{参数名}` 会替换成模型实际传入的字符串（折叠空白、超长截断）：
+插件可以给工具配一个展示标题，聊天里会显示成「回显 · hello」而不是「调用工具：echo」。做法是给 `AIFunctionFactory.Create` 传 `AIFunctionFactoryOptions`，并在 `AdditionalProperties` 里写 `display` 模板；`{参数路径}` 会替换成模型实际传入的字符串（点分对象属性、`[i]` 取数组元素，如 `{questions[0].question}` 取第一道问题；折叠空白、超长截断）：
 
 ```csharp
 tools.Add(AIFunctionFactory.Create(

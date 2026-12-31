@@ -20,7 +20,6 @@ public sealed class ToolDisplayTests
     [InlineData("web_fetch", "{\"url\":\"https://example.com/page\"}", "抓取网页 · https://example.com/page")]
     [InlineData("set_expression", "{\"name\":\"开心\"}", "切换表情 · 开心")]
     [InlineData("set_expression", "{\"name\":\"\"}", "恢复默认表情")]
-    [InlineData("ask_user", "{\"questions\":[{\"question\":\"选哪个\"}]}", "提问 · 选哪个")]
     [InlineData("take_screenshot", "{}", "截图 · 当前显示器")]
     [InlineData("write_file", "{\"path\":\"D:\\\\work\\\\a.txt\"}", "写入 · a.txt")]
     [InlineData("edit_file", "{\"path\":\"D:/work/b.cs\"}", "编辑 · b.cs")]
@@ -64,6 +63,13 @@ public sealed class ToolDisplayTests
     {
         Assert.Equal("翻译 · hello world",
             ToolDisplay.Expand("翻译 · {text}", "{\"text\":\"hello world\"}"));
+    }
+
+    [Fact]
+    public void ExpandsNestedPathTemplate()
+    {
+        Assert.Equal("提问 · 选哪个",
+            ToolDisplay.Expand("提问 · {questions[0].question}", "{\"questions\":[{\"question\":\"选哪个\"}]}"));
     }
 
     [Fact]

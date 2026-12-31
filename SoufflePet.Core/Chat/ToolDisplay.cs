@@ -11,7 +11,7 @@ namespace SoufflePet.Core.Chat;
 /// <summary>
 /// 工具调用的展示标题：把工具名与参数 JSON 转成「运行命令 · npm test」「读取 · a.txt」这类文案。
 /// 内置工具由这里的规则生成；插件工具可通过 <see cref="DisplayPropertyKey" /> 元数据提供模板
-/// （例如 <c>翻译 · {text}</c>）；MCP 工具使用服务端声明的 title。未知工具返回 null，
+/// （例如 <c>翻译 · {text}</c>，参数可写成 <c>questions[0].question</c> 这样的路径）；MCP 工具使用服务端声明的 title。未知工具返回 null，
 /// 由界面回退到「调用工具：名称」。
 /// </summary>
 public static class ToolDisplay
@@ -59,7 +59,6 @@ public static class ToolDisplay
             ToolNames.ReadFile => Compose("读取", FileName(ReadString(root, "path"))),
             ToolNames.Pwsh => Compose("运行命令", ReadString(root, "command")),
             "list_windows" => "列出窗口",
-            "ask_user" => Compose("提问", FirstQuestion(root)),
             "take_screenshot" => Compose("截图", Clip(ReadString(root, "window")) ?? "当前显示器"),
             ToolNames.Remember => Compose("记住", ReadString(root, "key")),
             ToolNames.Forget => Compose("忘记", ReadString(root, "key")),
@@ -93,7 +92,7 @@ public static class ToolDisplay
     }
 
     /// <summary>
-    /// 展开插件提供的标题模板：<c>{参数名}</c> 替换成调用参数里对应的字符串（截断后）。
+    /// 展开插件提供的标题模板：<c>{参数路径}</c> 替换成调用参数里对应的字符串（点分对象属性、<c>[i]</c> 取数组元素，截断后）。
     /// 模板为空或展开后没有内容时返回 null。
     /// </summary>
     public static string? Expand(string? template, string? argumentsJson)
@@ -118,7 +117,7 @@ public static class ToolDisplay
             }
 
             var key = template[(i + 1)..close];
-            if (Clip(ReadString(root, key)) is { } value) builder.Append(value);
+            if (Clip(ReadPath(root, key)) is { } value) builder.Append(value);
             i = close;
         }
 
@@ -185,20 +184,45 @@ public static class ToolDisplay
         return Clip(index >= 0 ? value[(index + 1)..] : value);
     }
 
-    /// <summary>ask_user 插件的标题取第一道问题。</summary>
-    private static string? FirstQuestion(JsonElement? root)
+    /// <summary>按 <c>a.b[0].c</c> 这样的路径取值：点分对象属性，<c>[i]</c> 取数组元素；返回字符串化标量。</summary>
+    private static string? ReadPath(JsonElement? root, string path)
     {
-        if (root is not { ValueKind: JsonValueKind.Object } element
-            || !element.TryGetProperty("questions", out var questions)
-            || questions.ValueKind != JsonValueKind.Array)
-            return null;
+        if (root is not { } current) return null;
 
-        foreach (var question in questions.EnumerateArray())
+        var node = current;
+        foreach (var rawSegment in path.Split('.'))
         {
-            if (ReadString(question, "question") is { } text) return Clip(text);
+            var segment = rawSegment.Trim();
+            if (segment.Length == 0) return null;
+
+            var bracket = segment.IndexOf('[');
+            var name = bracket >= 0 ? segment[..bracket] : segment;
+            if (name.Length > 0)
+            {
+                if (node.ValueKind != JsonValueKind.Object || !node.TryGetProperty(name, out node)) return null;
+            }
+
+            if (bracket < 0) continue;
+
+            var close = segment.IndexOf(']', bracket + 1);
+            if (close < 0
+                || !int.TryParse(segment[(bracket + 1)..close], out var index)
+                || index < 0
+                || node.ValueKind != JsonValueKind.Array
+                || index >= node.GetArrayLength())
+                return null;
+
+            node = node[index];
         }
 
-        return null;
+        return node.ValueKind switch
+        {
+            JsonValueKind.String => node.GetString(),
+            JsonValueKind.Number => node.GetRawText(),
+            JsonValueKind.True => "true",
+            JsonValueKind.False => "false",
+            _ => null,
+        };
     }
 
     private static JsonElement? Parse(string? json)

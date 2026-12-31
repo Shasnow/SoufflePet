@@ -59,6 +59,10 @@ public sealed class AskUserPlugin : PluginBase
                 Name = "ask_user",
                 Description = "Ask the user questions to fill in missing information: give 2-5 preset options per question; "
                     + "the UI adds an \"Other\" option; returns the answers once the user replies to all of them",
+                AdditionalProperties = new Dictionary<string, object?>
+                {
+                    ["display"] = "提问 · {questions[0].question}",
+                },
             }));
     }
 

@@ -70,6 +70,15 @@ public sealed class AskUserPluginTests
     }
 
     [Fact]
+    public async Task ProvidesDisplayTemplateForFirstQuestion()
+    {
+        var (tool, _) = await CreatePluginAsync(_ => null);
+
+        Assert.True(tool.AdditionalProperties.TryGetValue("display", out var display));
+        Assert.Equal("提问 · {questions[0].question}", display);
+    }
+
+    [Fact]
     public async Task EmptyQuestionsReturnFailureWithoutShowingUi()
     {
         var (tool, ui) = await CreatePluginAsync(_ => null);
