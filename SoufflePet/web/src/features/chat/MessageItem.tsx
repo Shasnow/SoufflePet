@@ -29,7 +29,7 @@ interface MessageItemProps {
   streaming: boolean
   generating?: boolean
   /** 用户消息的回滚入口；正在生成时不显示（回滚以消息时间为边界）。 */
-  onRollback?: (message: ChatMessageDto) => void
+  onrewind?: (message: ChatMessageDto) => void
 }
 
 /*
@@ -79,7 +79,7 @@ function reasoningHeader(message: ChatMessageDto): string {
   return message.reasoningDone ? '思考' : '思考中…'
 }
 
-function MessageItemInner({ sessionId, message, streaming, generating = false, onRollback }: MessageItemProps) {
+function MessageItemInner({ sessionId, message, streaming, generating = false, onrewind }: MessageItemProps) {
   const [copied, setCopied] = useState(false)
   const [rawExpanded, setRawExpanded] = useState(false)
 
@@ -113,13 +113,13 @@ function MessageItemInner({ sessionId, message, streaming, generating = false, o
         <button type="button" className="icon-btn" aria-label="复制消息" title="复制" onClick={() => void copy()}>
           {copied ? <Check size={12} /> : <Copy size={12} />}
         </button>
-        {message.kind === 'user' && !generating && onRollback ? (
+        {message.kind === 'user' && !generating && onrewind ? (
           <button
             type="button"
             className="icon-btn"
             aria-label="回滚到此处"
             title="回滚到此处（删除这条消息及其后的对话并还原文件）"
-            onClick={() => onRollback(message)}
+            onClick={() => onrewind(message)}
           >
             <RotateCcw size={12} />
           </button>

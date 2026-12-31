@@ -356,7 +356,7 @@ public sealed partial class ChatSession
 
             // 从当前用户轮数之后重新开始，摘要与水位一并清掉；对话记录保持完整。
             _state.ClearContext(_transcript.CountUserTurns());
-            // 清空上下文后旧检查点的回滚已无意义：一并删掉，避免 /rollback 列出「该轮提问已不可用」
+            // 清空上下文后旧检查点的回滚已无意义：一并删掉，避免 /rewind 列出「该轮提问已不可用」
             SessionCheckpoints.Clear(SessionDirectory);
 
             state = ContextUsageLocked();
@@ -400,7 +400,7 @@ public sealed partial class ChatSession
                     BusyText(_phase,
                         turn: "正在生成回复，稍后再压缩上下文。",
                         compacting: "正在压缩上下文，请稍候。",
-                        rollback: "正在回滚会话，请稍候。"));
+                        rewind: "正在回滚会话，请稍候。"));
             if (SelectedModelLocked() is not { } selected)
                 return new CompactionOutcome(CompactionStatus.Failed, "请先选择模型。");
 

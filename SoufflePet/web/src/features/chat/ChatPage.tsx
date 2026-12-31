@@ -10,7 +10,7 @@ import type {
   ChatMessageDto,
   ChatSnapshotDto,
   ContextUsageDto,
-  SessionRollbackDto,
+  SessionrewindDto,
 } from '@/bridge/contracts'
 import { useAppStore } from '@/stores/appStore'
 import { useChatStore } from '@/stores/chatStore'
@@ -186,7 +186,7 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
   const [dragging, setDragging] = useState(false)
   const dragDepth = useRef(0)
   /** 等待确认回滚的用户消息；null 表示没有弹窗。 */
-  const [rollbackTarget, setRollbackTarget] = useState<ChatMessageDto | null>(null)
+  const [rewindTarget, setrewindTarget] = useState<ChatMessageDto | null>(null)
   const [rollingBack, setRollingBack] = useState(false)
   // 已经向宿主确认过的会话：切换会话必须重新 open 一次，让宿主的活动会话与路由一致；
   // 用 ref 去重，避免 upsertSnapshot 引起的重渲染再次触发 open。
@@ -372,17 +372,17 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
     void addDroppedFiles(Array.from(event.dataTransfer.files))
   }
 
-  const confirmRollback = async () => {
-    const target = rollbackTarget
+  const confirmrewind = async () => {
+    const target = rewindTarget
     if (!target) return
 
     setRollingBack(true)
     try {
-      const result = await invoke<SessionRollbackDto>('chat.rollback', {
+      const result = await invoke<SessionrewindDto>('chat.rewind', {
         sessionId: chat.sessionId,
         turnTime: target.time,
       })
-      setRollbackTarget(null)
+      setrewindTarget(null)
       setDraft(chat.sessionId, result.draft)
       pushToast({ level: 'success', text: result.message })
     } catch (error) {
@@ -428,7 +428,7 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
             hasMore={chat.hasMoreMessages ?? false}
             loadingOlder={loadingOlder}
             onLoadOlder={loadOlder}
-            onRollback={setRollbackTarget}
+            onrewind={setrewindTarget}
           />
           <Composer key={`composer-${chat.sessionId}`} chat={chat} />
           <div className="mx-auto flex w-full max-w-(--composer-max) items-center justify-center gap-3 px-6 pt-1.5 pb-2.5 text-[11px] text-text-3">
@@ -437,15 +437,15 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
           </div>
         </>
       )}
-      {rollbackTarget ? (
+      {rewindTarget ? (
         <div className="fixed inset-0 z-[80] flex animate-[fade-in_120ms_ease] items-center justify-center bg-[color-mix(in_oklch,var(--surface-0)_60%,transparent)] p-6 backdrop-blur-[2px]">
           <div
             className="w-full max-w-[380px] animate-[pop-in_140ms_ease] rounded-lg border border-line bg-surface-2 p-4 text-text-1 shadow-2"
             role="dialog"
             aria-modal="true"
-            aria-labelledby="rollback-title"
+            aria-labelledby="rewind-title"
           >
-            <div id="rollback-title" className="text-[14px] font-semibold">
+            <div id="rewind-title" className="text-[14px] font-semibold">
               回滚到此处？
             </div>
             <div className="mt-1.5 text-[12.5px] leading-relaxed text-text-2">
@@ -457,7 +457,7 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
                 type="button"
                 className="btn btn-sm"
                 disabled={rollingBack}
-                onClick={() => setRollbackTarget(null)}
+                onClick={() => setrewindTarget(null)}
               >
                 取消
               </button>
@@ -465,7 +465,7 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
                 type="button"
                 className="btn btn-primary btn-sm"
                 disabled={rollingBack}
-                onClick={() => void confirmRollback()}
+                onClick={() => void confirmrewind()}
               >
                 {rollingBack ? '回滚中…' : '回滚'}
               </button>

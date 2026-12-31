@@ -307,7 +307,7 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
                     var command = (GetString(parameters, "command") ?? string.Empty).Trim().TrimStart('/');
                     return new SlashArgumentListDto(ResolveCommandArguments(session, command));
                 }
-                case "chat.rollback":
+                case "chat.rewind":
                 {
                     var session = await ResolveSessionAsync(parameters, cancellationToken).ConfigureAwait(false);
                     DateTimeOffset? turnTime = null;
@@ -316,17 +316,17 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
                             DateTimeStyles.RoundtripKind, out var parsed))
                         turnTime = parsed;
 
-                    var result = await session.RollbackToCheckpointAsync(
+                    var result = await session.rewindToCheckpointAsync(
                         GetString(parameters, "checkpointId"),
                         turnTime,
                         cancellationToken).ConfigureAwait(false);
 
-                    if (result.Status == SessionRollbackStatus.Conflict)
+                    if (result.Status == SessionrewindStatus.Conflict)
                         throw new BridgeRpcException("conflict", result.Message);
-                    if (result.Status == SessionRollbackStatus.NotFound)
+                    if (result.Status == SessionrewindStatus.NotFound)
                         throw new BridgeRpcException("not_found", result.Message);
 
-                    return new SessionRollbackDto(
+                    return new SessionrewindDto(
                         result.Draft ?? string.Empty,
                         result.RemovedMessages,
                         result.RemovedTurns,
@@ -780,14 +780,14 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
 
     /// <summary>
     /// 命令参数候选的统一入口：参数列表由宿主按命令名决定，界面不为某条命令写特例。
-    /// 目前只有 `/rollback` 需要动态候选（检查点）；其他命令的候选由界面本地生成。
+    /// 目前只有 `/rewind` 需要动态候选（检查点）；其他命令的候选由界面本地生成。
     /// </summary>
     private static IReadOnlyList<SlashArgumentDto> ResolveCommandArguments(ChatSession session, string command) =>
         command.ToLowerInvariant() switch
         {
-            "rollback" or "rewind" or "checkpoint" =>
+            "rewind" or "rewind" or "checkpoint" =>
             [
-                .. session.ListRollbackCheckpoints().Select(item =>
+                .. session.ListrewindCheckpoints().Select(item =>
                     new SlashArgumentDto(item.Id, item.Label, item.Detail)),
             ],
             _ => [],

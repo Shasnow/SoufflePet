@@ -16,7 +16,7 @@ public enum SessionPhase
     Compacting,
 
     /// <summary>正在回滚/重建历史。</summary>
-    Rollback,
+    rewind,
 }
 
 public sealed partial class ChatSession
@@ -34,11 +34,11 @@ public sealed partial class ChatSession
         SessionPhase phase,
         string? turn = null,
         string? compacting = null,
-        string? rollback = null) => phase switch
+        string? rewind = null) => phase switch
     {
         SessionPhase.Turn => turn ?? "正在生成回复，请先停止当前回复",
         SessionPhase.Compacting => compacting ?? "正在压缩上下文，请稍候。",
-        SessionPhase.Rollback => rollback ?? "正在回滚会话，请稍候。",
+        SessionPhase.rewind => rewind ?? "正在回滚会话，请稍候。",
         _ => "会话正忙。",
     };
 
@@ -51,7 +51,7 @@ public sealed partial class ChatSession
                 BusyText(_phase,
                     turn: "正在生成回复，请先停止当前回复",
                     compacting: "正在压缩上下文，请稍候再发送",
-                    rollback: "正在回滚会话，请稍候再发送"));
+                    rewind: "正在回滚会话，请稍候再发送"));
     }
 
     /// <summary>历史类同步操作（/clear 等）的校验：不能与回合/压缩/回滚/排队并发。调用方须持锁。</summary>

@@ -187,7 +187,7 @@ export function Composer({ chat, hero = false }: ComposerProps) {
     return resolveSlashView(commands, chat, chat.draft, skills)
   }, [detached, slashDismissed, commands, skills, chat])
 
-  // 自由文本参数的命令（目前是 /rollback）：参数候选统一由宿主 `chat.command.arguments` 给出。
+  // 自由文本参数的命令（目前是 /rewind）：参数候选统一由宿主 `chat.command.arguments` 给出。
   // 任何命令只要声明 argumentKind = text，就自动走这条通用链路，界面不需要为某条命令写特例。
   const [hostArguments, setHostArguments] = useState<SlashArgumentDto[]>([])
   const hostArgumentCommand = baseSlashView?.command?.argumentKind === 'text'
@@ -673,7 +673,7 @@ export function Composer({ chat, hero = false }: ComposerProps) {
             }
             // 命令面板可见时（showMention=false）跳过上面的 @ 分支，键盘统一交给斜杠面板处理
             if (slashView && !composing.current) {
-              // 自由文本参数的命令（目前是 /rollback）：参数面板列着候选时，回车确认高亮的那一项
+              // 自由文本参数的命令（目前是 /rewind）：参数面板列着候选时，回车确认高亮的那一项
               // 并直接执行——直接回滚到选中的检查点，而不是把无参命令发出去、只列出全部检查点。
               // Tab 仍只补全到输入框；没有候选（参数还没到、确实为空，或正在生成）时退回按回车发送。
               const plainEnter =

@@ -142,8 +142,8 @@ const SLASH_COMMANDS: SlashCommandDto[] = [
     aliases: [],
   },
   {
-    name: 'rollback',
-    usage: '/rollback [序号/检查点ID]',
+    name: 'rewind',
+    usage: '/rewind [序号/检查点ID]',
     summary: '回滚对话与文件到某一轮之前',
     description:
       '把对话与工作区文件一起回滚到某一轮提问之前；不带参数时列出带编号的检查点。',
@@ -258,10 +258,10 @@ function executeMockCommand(
     }
   }
 
-  if (command.name === 'rollback') {
+  if (command.name === 'rewind') {
     // mock 宿主没有真实文件系统与检查点：命令面板里只给出可用入口与用法
     return argument
-      ? { ok: false, message: `没有「${argument}」这个检查点，输入 /rollback 查看可用编号。` }
+      ? { ok: false, message: `没有「${argument}」这个检查点，输入 /rewind 查看可用编号。` }
       : { ok: false, skipped: true, message: '当前会话还没有检查点（mock 宿主支持消息气泡上的回滚）。' }
   }
 
@@ -1192,7 +1192,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
     }
   }
 
-  function performMockRollback(sessionId: string, chat: ChatSnapshotDto, turnTime: string): boolean {
+  function performMockrewind(sessionId: string, chat: ChatSnapshotDto, turnTime: string): boolean {
     const index = chat.messages.findIndex((message) => message.kind === 'user' && message.time === turnTime)
     if (index < 0) return false
 
@@ -1525,8 +1525,8 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
             const sessionId = targetSessionId(payload)
             const chat = sessionId ? getSessionChat(sessionId) : undefined
             const command = String(payload.command ?? '').replace(/^\//, '').toLowerCase()
-            const isRollback = command === 'rollback' || command === 'rewind' || command === 'checkpoint'
-            const suggestions = chat && isRollback
+            const isrewind = command === 'rewind' || command === 'rewind' || command === 'checkpoint'
+            const suggestions = chat && isrewind
               ? chat.messages
                   .filter((message) => message.kind === 'user')
                   .slice()
@@ -1544,7 +1544,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
             response(id, { suggestions })
             return
           }
-          case 'chat.rollback': {
+          case 'chat.rewind': {
             const sessionId = targetSessionId(payload)
             const chat = sessionId ? getSessionChat(sessionId) : undefined
             if (!sessionId || !chat) {
@@ -1554,7 +1554,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
 
             const turnTime = typeof payload.turnTime === 'string' ? payload.turnTime : ''
             const before = chat.messages.length
-            if (!turnTime || !performMockRollback(sessionId, chat, turnTime)) {
+            if (!turnTime || !performMockrewind(sessionId, chat, turnTime)) {
               fail(id, 'not_found', '没有找到该轮的用户消息，无法回滚。')
               return
             }

@@ -35,8 +35,8 @@ const SLASH_CATALOG: SlashCommandDto[] = [
     aliases: ['?'],
   },
   {
-    name: 'rollback',
-    usage: '/rollback [序号/检查点ID]',
+    name: 'rewind',
+    usage: '/rewind [序号/检查点ID]',
     summary: '回滚对话与文件到某一轮之前',
     description: '把对话与工作区文件一起回滚到某一轮提问之前。',
     argumentKind: 'text',
@@ -306,28 +306,28 @@ describe('Composer', () => {
             ],
           }
         }
-        if (method === 'chat.command.execute') return { ok: true, command: 'rollback', message: '已回滚。' }
+        if (method === 'chat.command.execute') return { ok: true, command: 'rewind', message: '已回滚。' }
         return null
       })
 
       render(<Harness />)
       const input = screen.getByLabelText('输入消息') as HTMLTextAreaElement
 
-      fireEvent.change(input, { target: { value: '/rollback' } })
+      fireEvent.change(input, { target: { value: '/rewind' } })
       await waitFor(() => {
-        expect(document.querySelector('.slash-usage')?.textContent).toBe('/rollback [序号/检查点ID]')
+        expect(document.querySelector('.slash-usage')?.textContent).toBe('/rewind [序号/检查点ID]')
       })
 
       fireEvent.keyDown(input, { key: 'Tab', code: 'Tab' })
 
       await waitFor(() => {
-        expect(useChatStore.getState().bySession.s1.draft).toBe('/rollback ')
+        expect(useChatStore.getState().bySession.s1.draft).toBe('/rewind ')
       })
       // 补全后无需执行一次无参命令：参数候选已由宿主列表给出
       await waitFor(() =>
         expect(invoke).toHaveBeenCalledWith('chat.command.arguments', {
           sessionId: 's1',
-          command: 'rollback',
+          command: 'rewind',
         }),
       )
       expect(await screen.findByText(/1\. 2026-12-10 10:00:00/)).toBeInTheDocument()
@@ -338,7 +338,7 @@ describe('Composer', () => {
       await waitFor(() => {
         expect(invoke).toHaveBeenCalledWith(
           'chat.command.execute',
-          { sessionId: 's1', text: '/rollback cp-2' },
+          { sessionId: 's1', text: '/rewind cp-2' },
           0,
         )
       })
@@ -355,16 +355,16 @@ describe('Composer', () => {
             ],
           }
         }
-        if (method === 'chat.command.execute') return { ok: true, command: 'rollback', message: '已回滚。' }
+        if (method === 'chat.command.execute') return { ok: true, command: 'rewind', message: '已回滚。' }
         return null
       })
 
       render(<Harness />)
       const input = screen.getByLabelText('输入消息') as HTMLTextAreaElement
 
-      fireEvent.change(input, { target: { value: '/rollback ' } })
+      fireEvent.change(input, { target: { value: '/rewind ' } })
       await waitFor(() =>
-        expect(document.querySelector('.slash-usage')?.textContent).toBe('/rollback [序号/检查点ID]'),
+        expect(document.querySelector('.slash-usage')?.textContent).toBe('/rewind [序号/检查点ID]'),
       )
       expect(await screen.findByText(/2\. 2026-12-10 09:00:00/)).toBeInTheDocument()
 
@@ -375,7 +375,7 @@ describe('Composer', () => {
       await waitFor(() => {
         expect(invoke).toHaveBeenCalledWith(
           'chat.command.execute',
-          { sessionId: 's1', text: '/rollback cp-1' },
+          { sessionId: 's1', text: '/rewind cp-1' },
           0,
         )
       })

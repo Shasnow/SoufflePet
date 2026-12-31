@@ -168,7 +168,7 @@ export function argumentSuggestions(command: SlashCommandDto, chat: ChatSnapshot
   return []
 }
 
-/** 宿主提供的参数候选（如 `/rollback` 的检查点）：映射成补全项并按已输入参数过滤。 */
+/** 宿主提供的参数候选（如 `/rewind` 的检查点）：映射成补全项并按已输入参数过滤。 */
 export function hostArgumentSuggestions(
   argumentsList: SlashArgumentDto[],
   query: string,

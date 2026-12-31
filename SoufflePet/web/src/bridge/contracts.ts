@@ -539,8 +539,8 @@ export type ChatOp =
       contextUsage: ContextUsageDto | null
     }
 
-/** chat.rollback 的结果：draft 回填输入框。 */
-export interface SessionRollbackDto {
+/** chat.rewind 的结果：draft 回填输入框。 */
+export interface SessionrewindDto {
   draft: string
   removedMessages: number
   removedTurns: number

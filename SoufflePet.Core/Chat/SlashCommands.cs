@@ -103,11 +103,11 @@ public static class SlashCommandCatalog
             "清空当前会话的模型上下文、压缩摘要与回滚检查点，让后续对话从空白开始；" +
             "聊天记录、会话、工作区与文件都保留，重启或重开会话后也仍是已清空的状态。"),
         new(
-            "rollback",
+            "rewind",
             "回滚对话与文件到某一轮之前",
             "把对话与工作区文件一起回滚到某一轮提问之前：删除该轮及之后的消息并还原文件，" +
             "被回滚的提问文本会回填到输入框。不带参数时列出本会话的检查点（编号 1 是最新的一轮），" +
-            "用 /rollback 2 或 /rollback <检查点id> 回滚。rewind / checkpoint 是它的别名。",
+            "用 /rewind 2 或 /rewind <检查点id> 回滚。rewind / checkpoint 是它的别名。",
             SlashCommandArgumentKind.Text,
             "序号/检查点ID",
             ["rewind", "checkpoint"],
@@ -321,8 +321,8 @@ public static class SlashCommands
                 result = await CompactAsync(session).ConfigureAwait(false);
             else if (command.Name == "clear")
                 result = ClearAsync(session);
-            else if (command.Name == "rollback")
-                result = await RollbackAsync(session, input.Argument).ConfigureAwait(false);
+            else if (command.Name == "rewind")
+                result = await rewindAsync(session, input.Argument).ConfigureAwait(false);
             else if (command.Name == "help")
                 result = new SlashCommandResult(true, command.Name, SlashCommandCatalog.HelpText(fromPlatform));
             else
@@ -426,34 +426,34 @@ public static class SlashCommands
     /// 统一回滚：无参数时列出带编号的检查点；参数是序号（1 = 最新）或检查点 id。
     /// 每次回滚都会同时还原对话与文件。
     /// </summary>
-    private static async Task<SlashCommandResult> RollbackAsync(ChatSession session, string argument)
+    private static async Task<SlashCommandResult> rewindAsync(ChatSession session, string argument)
     {
         var query = argument.Trim();
 
         var directory = session.SessionDirectory;
-        var checkpoints = SessionCheckpoints.LoadRollbackable(directory);
+        var checkpoints = SessionCheckpoints.Loadrewindable(directory);
         if (checkpoints.Count == 0)
         {
-            return new SlashCommandResult(false, "rollback",
+            return new SlashCommandResult(false, "rewind",
                 "当前会话还没有检查点：开始一轮对话后才会生成。", Skipped: true);
         }
 
         if (query.Length == 0)
-            return new SlashCommandResult(false, "rollback",
+            return new SlashCommandResult(false, "rewind",
                 SessionCheckpoints.FormatCommandList(checkpoints), Skipped: true);
 
         var index = ResolveCheckpointIndex(checkpoints, query);
         if (index < 0)
-            return new SlashCommandResult(false, "rollback",
-                $"没有「{query}」这个检查点，输入 /rollback 查看可用编号。");
+            return new SlashCommandResult(false, "rewind",
+                $"没有「{query}」这个检查点，输入 /rewind 查看可用编号。");
 
         var result = await session
-            .RollbackToCheckpointAsync(checkpoints[index].Id, null, CancellationToken.None)
+            .rewindToCheckpointAsync(checkpoints[index].Id, null, CancellationToken.None)
             .ConfigureAwait(false);
-        return ToRollbackResult("rollback", result);
+        return TorewindResult("rewind", result);
     }
 
-    private static SlashCommandResult ToRollbackResult(string command, SessionRollbackResult result) =>
+    private static SlashCommandResult TorewindResult(string command, SessionrewindResult result) =>
         new(result.Success, command, result.Message);
 
     /// <summary>序号（1 = 最新）或完整 id → 检查点下标；都匹配不上返回 -1。</summary>

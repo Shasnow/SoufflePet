@@ -19,7 +19,7 @@ interface MessageListProps {
   loadingOlder?: boolean
   onLoadOlder?: () => void
   /** 用户消息的回滚入口（以消息时间为边界）。 */
-  onRollback?: (message: ChatMessageDto) => void
+  onrewind?: (message: ChatMessageDto) => void
 }
 
 export function MessageList({
@@ -29,7 +29,7 @@ export function MessageList({
   hasMore = false,
   loadingOlder = false,
   onLoadOlder,
-  onRollback,
+  onrewind,
 }: MessageListProps) {
   const parentRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -238,7 +238,7 @@ export function MessageList({
                       sessionId={sessionId}
                       message={item.message}
                       generating={generating}
-                      onRollback={onRollback}
+                      onrewind={onrewind}
                       streaming={
                         generating &&
                         item.message.kind === 'assistant' &&

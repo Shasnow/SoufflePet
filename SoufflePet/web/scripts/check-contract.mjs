@@ -36,7 +36,7 @@ const METHODS = [
   'session.search',
   'chat.send',
   'chat.stop',
-  'chat.rollback',
+  'chat.rewind',
   'chat.command.arguments',
   'chat.draft',
   'chat.mention.search',

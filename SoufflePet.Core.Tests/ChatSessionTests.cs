@@ -1929,7 +1929,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RollbackClearingSummaryLoadsAllRemainingTurns()
+    public async Task rewindClearingSummaryLoadsAllRemainingTurns()
     {
         _settings.DefaultContextWindowTokens = 64 * 1024;
         var llm = new FakeLlm((_, _, _) => Streams(new LlmTextDelta("回复")));
@@ -1965,7 +1965,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         try
         {
             var reopened = await reopenedManager.OpenAsync(id, CancellationToken.None);
-            var result = await reopened.RollbackToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
+            var result = await reopened.rewindToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
 
             Assert.True(result.Success);
             Assert.Equal("问题7", result.Draft);
@@ -1989,7 +1989,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RollbackUsesCurrentSummaryCoverageAfterLaterCompaction()
+    public async Task rewindUsesCurrentSummaryCoverageAfterLaterCompaction()
     {
         _settings.DefaultContextWindowTokens = 64 * 1024;
         IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>? nextHistory = null;
@@ -2031,7 +2031,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         try
         {
             var reopened = await reopenedManager.OpenAsync(id, CancellationToken.None);
-            var result = await reopened.RollbackToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
+            var result = await reopened.rewindToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
 
             Assert.True(result.Success);
             Assert.Equal("问题5", result.Draft);
@@ -2054,7 +2054,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RollbackKeepsCurrentSummaryWhenSnapshotPredatesIt()
+    public async Task rewindKeepsCurrentSummaryWhenSnapshotPredatesIt()
     {
         IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>? nextHistory = null;
         var llm = new FakeLlm((_, history, _) =>
@@ -2095,7 +2095,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         try
         {
             var reopened = await reopenedManager.OpenAsync(id, CancellationToken.None);
-            var result = await reopened.RollbackToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
+            var result = await reopened.rewindToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
 
             Assert.True(result.Success);
             // 快照里 covers=0，但当前持久化的摘要仍然有效：保留摘要，并把覆盖数写回策略
@@ -2118,7 +2118,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RollbackReestimatesContextUsageSoNextTurnCompacts()
+    public async Task rewindReestimatesContextUsageSoNextTurnCompacts()
     {
         // 修复目标：回滚多个轮次后，水位不能沿用检查点里的旧值，否则下一轮直接带着超窗历史请求，
         // 要等这一轮响应回来后才压缩。做法：重建历史后按历史体量估算水位，下一轮开始前就会压缩。
@@ -2145,7 +2145,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
         // 回滚到第 4 轮之前：剩下 3 轮原文（约 75K token），远超触发线
         var checkpoint = new TurnCheckpoint(session.SessionDirectory, turnTimes[3]);
-        var result = await session.RollbackToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
+        var result = await session.rewindToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
         Assert.True(result.Success);
 
         // 水位按重建后的历史重新估算，而不是停在最后一轮响应回报的 100；
@@ -2167,7 +2167,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RollbackKeepsMeasuredUsageAsLowerBound()
+    public async Task rewindKeepsMeasuredUsageAsLowerBound()
     {
         // 估算只覆盖请求历史，不含系统提示词与工具定义；检查点记录的服务端实测值包含它们。
         // 实测不低于本地估算时用实测（单轮回滚就是这种情况），水位仍是实测口径。
@@ -2185,7 +2185,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         // 检查点记录一个远超历史体量的实测占用（系统提示词与工具定义占了大头）
         var checkpoint = new TurnCheckpoint(session.SessionDirectory, turnTime,
             contextInputTokens: 60_000);
-        var result = await session.RollbackToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
+        var result = await session.rewindToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
         Assert.True(result.Success);
 
         // 只剩一条用户提问，估算值很小；水位必须落在实测值上，而不是被估算值拉低
@@ -2257,8 +2257,8 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.False(clear.Success);
         Assert.Contains("正在生成回复", clear.Message);
 
-        var rollback = await session.RollbackToCheckpointAsync("missing", null, CancellationToken.None);
-        Assert.Equal(SessionRollbackStatus.Conflict, rollback.Status);
+        var rewind = await session.rewindToCheckpointAsync("missing", null, CancellationToken.None);
+        Assert.Equal(SessionrewindStatus.Conflict, rewind.Status);
 
         gate.SetResult();
         await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
@@ -2269,7 +2269,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RollbackBlocksSendAndQueuesSystemTurns()
+    public async Task rewindBlocksSendAndQueuesSystemTurns()
     {
         var llm = new FakeLlm((_, _, _) => Streams(new LlmTextDelta("回复")));
         var manager = CreateManager(llm);
@@ -2283,7 +2283,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
         ChatSessionException? conflict = null;
         var resetSeen = false;
-        var systemStartedDuringRollback = false;
+        var systemStartedDuringrewind = false;
         void OnOps(ChatOpBatch batch)
         {
             if (!batch.Ops.OfType<ChatOpSessionReset>().Any()) return;
@@ -2299,18 +2299,18 @@ public sealed class ChatSessionTests : IAsyncLifetime
             }
 
             session.EnqueueSystemTurnAsync("系统消息", "系统消息", isPlatformNotice: true);
-            systemStartedDuringRollback = session.Snapshot.Generating;
+            systemStartedDuringrewind = session.Snapshot.Generating;
         }
 
         session.OpsProduced += OnOps;
-        var result = await session.RollbackToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
+        var result = await session.rewindToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
         session.OpsProduced -= OnOps;
 
         Assert.True(result.Success);
         Assert.True(resetSeen);
         Assert.NotNull(conflict);
         Assert.Equal("conflict", conflict!.Code);
-        Assert.False(systemStartedDuringRollback);
+        Assert.False(systemStartedDuringrewind);
 
         // 回滚结束后，回滚期间排队的系统轮次才启动
         await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));

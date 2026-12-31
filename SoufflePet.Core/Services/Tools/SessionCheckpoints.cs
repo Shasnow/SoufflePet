@@ -61,7 +61,7 @@ internal static class SessionCheckpoints
             checkpoint.Manifest.TurnTime == turnTime);
 
     /// <summary>可回滚的检查点（带轮次时间），按时间倒序；旧版本生成、缺少 TurnTime 的检查点不列入。</summary>
-    public static IReadOnlyList<StoredCheckpoint> LoadRollbackable(string sessionDirectory) =>
+    public static IReadOnlyList<StoredCheckpoint> Loadrewindable(string sessionDirectory) =>
         [.. Load(sessionDirectory).Where(checkpoint => checkpoint.Manifest.TurnTime is not null)];
 
     /// <summary>
@@ -70,7 +70,7 @@ internal static class SessionCheckpoints
     /// </summary>
     public static void DropFromTurnTime(string sessionDirectory, DateTimeOffset boundary)
     {
-        var removable = LoadRollbackable(sessionDirectory)
+        var removable = Loadrewindable(sessionDirectory)
             .Where(checkpoint => checkpoint.Manifest.TurnTime >= boundary)
             .ToList();
         if (removable.Count == 0) return;
@@ -123,7 +123,7 @@ internal static class SessionCheckpoints
 
         var targetIndex = ResolveTargetIndex(checkpoints, checkpointId);
         if (targetIndex < 0)
-            return Skipped($"没有找到检查点 {checkpointId}，可先执行 /rollback 查看。");
+            return Skipped($"没有找到检查点 {checkpointId}，可先执行 /rewind 查看。");
 
         var target = checkpoints[targetIndex];
         var entries = SelectEntries(checkpoints, targetIndex, fullPath);
@@ -180,7 +180,7 @@ internal static class SessionCheckpoints
     }
 
     /// <summary>
-    /// 给斜杠命令用的人类可读列表：带从 1 开始的编号（1 = 最新），便于 <c>/rollback 2</c> 这种写法。
+    /// 给斜杠命令用的人类可读列表：带从 1 开始的编号（1 = 最新），便于 <c>/rewind 2</c> 这种写法。
     /// 与 <see cref="FormatList" /> 不同，这里不夹带文件路径，只给命令使用者挑目标。
     /// </summary>
     public static string FormatCommandList(IReadOnlyList<StoredCheckpoint> checkpoints, int maxCheckpoints = 20)
@@ -200,9 +200,9 @@ internal static class SessionCheckpoints
 
         if (checkpoints.Count > shown)
             builder.Append("\n  …（另有 ").Append(checkpoints.Count - shown)
-                .Append(" 个更早的检查点，编号继续递增；也可以 /rollback <检查点id>）");
+                .Append(" 个更早的检查点，编号继续递增；也可以 /rewind <检查点id>）");
 
-        builder.Append("\n用法：/rollback 1 回滚到该轮提问之前（对话与文件一起还原）");
+        builder.Append("\n用法：/rewind 1 回滚到该轮提问之前（对话与文件一起还原）");
         return builder.ToString();
     }
 

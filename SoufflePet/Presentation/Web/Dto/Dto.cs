@@ -155,9 +155,9 @@ public sealed record ChatSnapshotDto(
 public sealed record ChatHistoryPageDto(IReadOnlyList<ChatMessageDto> Messages, bool HasMore);
 
 /// <summary>
-/// chat.rollback 的结果：回滚后输入框应回填的草稿与文件/消息统计。
+/// chat.rewind 的结果：回滚后输入框应回填的草稿与文件/消息统计。
 /// </summary>
-public sealed record SessionRollbackDto(
+public sealed record SessionrewindDto(
     string Draft,
     int RemovedMessages,
     int RemovedTurns,

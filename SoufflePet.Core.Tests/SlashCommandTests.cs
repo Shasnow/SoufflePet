@@ -103,13 +103,13 @@ public sealed class SlashCommandTests : IAsyncLifetime
         Assert.Equal("clear", SlashCommandCatalog.Find("clear")!.Name);
         Assert.Null(SlashCommandCatalog.Find("nope"));
         Assert.Equal("model", SlashCommandCatalog.All[0].Name);
-        Assert.Equal("rollback", SlashCommandCatalog.Find("rollback")!.Name);
-        Assert.Equal("rollback", SlashCommandCatalog.Find("rewind")!.Name);
-        Assert.Equal("rollback", SlashCommandCatalog.Find("checkpoint")!.Name);
+        Assert.Equal("rewind", SlashCommandCatalog.Find("rewind")!.Name);
+        Assert.Equal("rewind", SlashCommandCatalog.Find("rewind")!.Name);
+        Assert.Equal("rewind", SlashCommandCatalog.Find("checkpoint")!.Name);
         Assert.Contains("/model [模型名称/模型ID]", SlashCommandCatalog.HelpText());
         Assert.Contains("/compact", SlashCommandCatalog.HelpText());
         Assert.Contains("/clear", SlashCommandCatalog.HelpText());
-        Assert.Contains("/rollback [序号/检查点ID]", SlashCommandCatalog.HelpText());
+        Assert.Contains("/rewind [序号/检查点ID]", SlashCommandCatalog.HelpText());
     }
 
     [Fact]
@@ -229,7 +229,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
     {
         var session = _manager.ActiveSession!;
         await SendTurn(session, "清空前的问题");
-        Assert.NotEmpty(session.ListRollbackCheckpoints());
+        Assert.NotEmpty(session.ListrewindCheckpoints());
 
         var result = await SlashCommands.ExecuteAsync(session, "/clear");
 
@@ -242,8 +242,8 @@ public sealed class SlashCommandTests : IAsyncLifetime
         var notice = session.Snapshot.Messages.Last();
         Assert.Equal(ChatMessageKinds.Notice, notice.Kind);
         Assert.Contains("已清空", notice.Text);
-        // 回滚检查点一并清空：/rollback 不再列出已无意义的轮次
-        Assert.Empty(session.ListRollbackCheckpoints());
+        // 回滚检查点一并清空：/rewind 不再列出已无意义的轮次
+        Assert.Empty(session.ListrewindCheckpoints());
 
         // 再发一轮：请求历史里不再包含清空前的对话
         await SendTurn(session, "清空后的问题");
@@ -253,7 +253,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ClearThenRollbackKeepsContextEmpty()
+    public async Task ClearThenrewindKeepsContextEmpty()
     {
         var session = _manager.ActiveSession!;
         await SendTurn(session, "清空前的旧对话");
@@ -262,8 +262,8 @@ public sealed class SlashCommandTests : IAsyncLifetime
 
         // 回滚掉清空后的一轮：检查点里的 policy 快照本身就带清空边界，上下文应回到空白，
         // 而不是把 conversation.jsonl 里清空前的旧对话重新装回
-        var rollback = await SlashCommands.ExecuteAsync(session, "/rollback 1");
-        Assert.True(rollback.Success);
+        var rewind = await SlashCommands.ExecuteAsync(session, "/rewind 1");
+        Assert.True(rewind.Success);
 
         await SendTurn(session, "回滚后的新问题");
         var history = _llm.LastHistory!;
@@ -281,7 +281,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
 
         Assert.True(result.Success);
         Assert.Contains("/model", result.Message);
-        Assert.DoesNotContain("/rollback", result.Message);
+        Assert.DoesNotContain("/rewind", result.Message);
         Assert.Contains("桌面端", result.Message);
     }
 
@@ -332,7 +332,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RollbackWithoutCheckpointsIsSkipped()
+    public async Task rewindWithoutCheckpointsIsSkipped()
     {
         var session = _manager.ActiveSession!;
 
@@ -344,27 +344,27 @@ public sealed class SlashCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RollbackWithoutArgumentListsNumberedCheckpoints()
+    public async Task rewindWithoutArgumentListsNumberedCheckpoints()
     {
         var session = _manager.ActiveSession!;
         await SendTurn(session, "第一轮");
 
-        var result = await SlashCommands.ExecuteAsync(session, "/rollback");
+        var result = await SlashCommands.ExecuteAsync(session, "/rewind");
 
         Assert.False(result.Success);
         Assert.True(result.Skipped);
         Assert.Contains(" 1. ", result.Message);
-        Assert.Contains("用法：/rollback", result.Message);
+        Assert.Contains("用法：/rewind", result.Message);
     }
 
     [Fact]
-    public async Task ListRollbackCheckpointsReturnsNumberedTargets()
+    public async Task ListrewindCheckpointsReturnsNumberedTargets()
     {
         var session = _manager.ActiveSession!;
         var turnTime = await SendTurn(session, "第一轮");
         var (_, checkpoint) = RecordFile(session, turnTime, "a.txt", "v1");
 
-        var list = session.ListRollbackCheckpoints();
+        var list = session.ListrewindCheckpoints();
 
         Assert.NotEmpty(list);
         Assert.Equal(1, list[0].Ordinal);
@@ -375,12 +375,12 @@ public sealed class SlashCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ListRollbackCheckpointsShowsCollapsedUserText()
+    public async Task ListrewindCheckpointsShowsCollapsedUserText()
     {
         var session = _manager.ActiveSession!;
         await SendTurn(session, "  第一行\n\n第二行：一段很长很长的用户提问，用来验证候选标签会被折叠并截断  ");
 
-        var item = Assert.Single(session.ListRollbackCheckpoints());
+        var item = Assert.Single(session.ListrewindCheckpoints());
 
         Assert.StartsWith("1. 第一行 第二行", item.Label);
         Assert.DoesNotContain("\n", item.Label);
@@ -388,17 +388,17 @@ public sealed class SlashCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RollbackByOrdinalCutsConversationAndRestoresFiles()
+    public async Task rewindByOrdinalCutsConversationAndRestoresFiles()
     {
         var session = _manager.ActiveSession!;
         var turnTime = await SendTurn(session, "第一轮");
         var (file, _) = RecordFile(session, turnTime, "a.txt", "v1");
         WriteFile(file, "v2");
 
-        var result = await SlashCommands.ExecuteAsync(session, "/rollback 1");
+        var result = await SlashCommands.ExecuteAsync(session, "/rewind 1");
 
         Assert.True(result.Success);
-        Assert.Equal("rollback", result.CommandName);
+        Assert.Equal("rewind", result.CommandName);
         Assert.Equal("v1", File.ReadAllText(file));
         Assert.DoesNotContain(session.Snapshot.Messages, message => message.Kind == ChatMessageKinds.User);
         // 被回滚的提问文本回填草稿
@@ -406,39 +406,39 @@ public sealed class SlashCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RollbackByCheckpointIdMatchesOrdinal()
+    public async Task rewindByCheckpointIdMatchesOrdinal()
     {
         var session = _manager.ActiveSession!;
         var turnTime = await SendTurn(session, "第一轮");
         var (file, checkpoint) = RecordFile(session, turnTime, "a.txt", "v1");
         WriteFile(file, "v2");
 
-        var result = await SlashCommands.ExecuteAsync(session, $"/rollback {checkpoint.Id}");
+        var result = await SlashCommands.ExecuteAsync(session, $"/rewind {checkpoint.Id}");
 
         Assert.True(result.Success);
         Assert.Equal("v1", File.ReadAllText(file));
     }
 
     [Fact]
-    public async Task RollbackWithUnknownArgumentFails()
+    public async Task rewindWithUnknownArgumentFails()
     {
         var session = _manager.ActiveSession!;
         await SendTurn(session, "第一轮");
 
-        var result = await SlashCommands.ExecuteAsync(session, "/rollback 99");
+        var result = await SlashCommands.ExecuteAsync(session, "/rewind 99");
 
         Assert.False(result.Success);
         Assert.False(result.Skipped);
-        Assert.Contains("输入 /rollback 查看可用编号", result.Message);
+        Assert.Contains("输入 /rewind 查看可用编号", result.Message);
     }
 
     [Fact]
-    public async Task RollbackWithoutFileChangesStillCutsConversation()
+    public async Task rewindWithoutFileChangesStillCutsConversation()
     {
         var session = _manager.ActiveSession!;
         await SendTurn(session, "第一轮");
 
-        var result = await SlashCommands.ExecuteAsync(session, "/rollback 1");
+        var result = await SlashCommands.ExecuteAsync(session, "/rewind 1");
 
         Assert.True(result.Success);
         Assert.Contains("该轮没有改动文件", result.Message);
@@ -447,7 +447,7 @@ public sealed class SlashCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RollbackLeavesFilesUntouchedWhenTurnIsMissing()
+    public async Task rewindLeavesFilesUntouchedWhenTurnIsMissing()
     {
         var session = _manager.ActiveSession!;
         var path = Path.Combine(_root, "a.txt");
@@ -458,19 +458,19 @@ public sealed class SlashCommandTests : IAsyncLifetime
         checkpoint.Record(path);
         WriteFile(path, "v2");
 
-        var result = await session.RollbackToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
+        var result = await session.rewindToCheckpointAsync(checkpoint.Id, null, CancellationToken.None);
 
-        Assert.Equal(SessionRollbackStatus.NotFound, result.Status);
+        Assert.Equal(SessionrewindStatus.NotFound, result.Status);
         Assert.Equal("v2", File.ReadAllText(path));
     }
 
     [Fact]
-    public async Task RollbackIsRejectedWhenCommandComesFromPlatform()
+    public async Task rewindIsRejectedWhenCommandComesFromPlatform()
     {
         var session = _manager.ActiveSession!;
         await SendTurn(session, "第一轮");
 
-        var result = await SlashCommands.ExecuteAsync(session, "/rollback 1", fromPlatform: true);
+        var result = await SlashCommands.ExecuteAsync(session, "/rewind 1", fromPlatform: true);
 
         Assert.False(result.Success);
         Assert.Contains("桌面端", result.Message);
