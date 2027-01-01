@@ -39,7 +39,6 @@ export function AppBackground() {
           <img src={url} alt="" />
         )}
       </div>
-      <div className="app-background-scrim" />
     </div>
   )
 }

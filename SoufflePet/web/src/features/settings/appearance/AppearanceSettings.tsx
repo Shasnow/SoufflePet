@@ -192,7 +192,7 @@ export function AppearanceSettings() {
 
       <SettingsCard
         title="背景"
-        desc="给主窗口加一张壁纸：静态图片或动态视频（mp4/webm，循环静音）。壁纸上会盖一层跟随明暗的遮罩，可用下方滑杆调节壁纸强度。"
+        desc="给主窗口加一张壁纸：静态图片或动态视频（mp4/webm，循环静音）。壁纸直接铺在界面底层、不叠加遮罩，强度 100% 时显示原图。"
       >
         <div className="settings-mode-group mb-3 grid grid-cols-3 gap-[7px]" role="group" aria-label="背景类型">
           {([

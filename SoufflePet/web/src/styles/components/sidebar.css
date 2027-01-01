@@ -28,9 +28,9 @@
     z-index: 30;
   }
 
-  /* 壁纸模式：侧栏改半透明 + 玻璃模糊，让壁纸透出 */
+  /* 壁纸模式：侧栏透明（不叠底色与遮罩），仅保留可选背景模糊 */
   .app-shell[data-wallpaper='true'] .sidebar {
-    background: var(--surface-0-veil);
+    background: transparent;
     backdrop-filter: blur(var(--wallpaper-blur));
   }
 

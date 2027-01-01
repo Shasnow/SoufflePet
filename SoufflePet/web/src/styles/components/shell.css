@@ -154,7 +154,8 @@
 
   /* ===== 壁纸层 =====
    * .app-background 用负 z-index 沉到 app-shell 自身底色之上、内容之下；
-   * 内容表面在壁纸模式下改用 veil 半透明，让壁纸透出，遮罩保证文字可读。 */
+   * 壁纸模式不给背景叠加遮罩、界面表面改为透明（仅保留可选模糊），
+   * 壁纸强度 100% 时直接显示原图；强度降低时靠透明度与底层主题底色融合。 */
   .app-background {
     position: absolute;
     inset: 0;
@@ -177,19 +178,13 @@
     object-fit: cover;
   }
 
-  .app-background-scrim {
-    position: absolute;
-    inset: 0;
-    background: var(--wallpaper-scrim);
-  }
-
   .app-main-wallpaper {
-    background: var(--surface-1-veil);
+    background: transparent;
     backdrop-filter: blur(var(--wallpaper-blur));
   }
 
   .app-topbar-wallpaper {
-    background: var(--surface-0-veil);
+    background: transparent;
     backdrop-filter: blur(var(--wallpaper-blur));
   }
 }
