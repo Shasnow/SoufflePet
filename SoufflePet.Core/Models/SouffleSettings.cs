@@ -304,7 +304,7 @@ public partial class SouffleSettings : ObservableValidator
     public partial string UiBackgroundFile { get; set; } = string.Empty;
 
     [ObservableProperty]
-    [Description("React UI 壁纸不透明度（0–1）：壁纸媒体层的显示强度，越低越被主题遮罩压暗")]
+    [Description("React UI 壁纸不透明度（0–1）：壁纸媒体层的显示强度，越低越透出底层主题底色")]
     public partial double UiBackgroundOpacity { get; set; } = DefaultBackgroundOpacity;
 
     /// <summary>壁纸背景模糊默认值（px）：默认不模糊，壁纸直接由半透明表面透出。</summary>

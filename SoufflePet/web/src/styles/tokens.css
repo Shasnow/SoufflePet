@@ -29,17 +29,22 @@
   --on-accent-light: oklch(0.98 0.005 var(--accent-h));
   --on-accent: var(--on-accent-dark);
 
-  /* 表面（暗色玻璃） */
-  --surface-0: oklch(0.18 0.006 var(--accent-h));
-  --surface-1: oklch(0.22 0.008 var(--accent-h));
-  --surface-2: oklch(0.27 0.01 var(--accent-h));
-  --surface-3: oklch(0.32 0.012 var(--accent-h));
+  /* 表面（暗色玻璃）：*_base 存实色，surface-* 默认等于实色，壁纸模式再派生为半透明 */
+  --surface-0-base: oklch(0.18 0.006 var(--accent-h));
+  --surface-1-base: oklch(0.22 0.008 var(--accent-h));
+  --surface-2-base: oklch(0.27 0.01 var(--accent-h));
+  --surface-3-base: oklch(0.32 0.012 var(--accent-h));
+  --surface-0: var(--surface-0-base);
+  --surface-1: var(--surface-1-base);
+  --surface-2: var(--surface-2-base);
+  --surface-3: var(--surface-3-base);
   --surface-hover: oklch(from var(--surface-2) calc(l + 0.03) c h);
   --surface-active: oklch(from var(--surface-2) calc(l + 0.05) c h);
   /* 行内代码底色：比所在气泡（surface-2）再亮一档，而不是沉到底色 surface-0 */
   --inline-code-bg: oklch(from var(--surface-2) calc(l + 0.07) c h);
 
-  /* 壁纸背景模糊半径（px）：由 theme/apply.ts 写入，默认 0 不模糊 */
+  /* 壁纸强度（0–1）与背景模糊半径（px）：由 theme/apply.ts 写入，强度默认 0.55、模糊默认 0 */
+  --wallpaper-opacity: 0.55;
   --wallpaper-blur: 0px;
 
   /* 文字 */
@@ -97,10 +102,10 @@
 :root[data-mode='light'] {
   color-scheme: light;
 
-  --surface-0: oklch(0.96 0.004 var(--accent-h));
-  --surface-1: oklch(0.99 0.002 var(--accent-h));
-  --surface-2: oklch(0.94 0.006 var(--accent-h));
-  --surface-3: oklch(0.9 0.008 var(--accent-h));
+  --surface-0-base: oklch(0.96 0.004 var(--accent-h));
+  --surface-1-base: oklch(0.99 0.002 var(--accent-h));
+  --surface-2-base: oklch(0.94 0.006 var(--accent-h));
+  --surface-3-base: oklch(0.9 0.008 var(--accent-h));
   --surface-hover: oklch(from var(--surface-2) calc(l - 0.03) c h);
   --surface-active: oklch(from var(--surface-2) calc(l - 0.05) c h);
   /* 浅色主题下行内代码比气泡稍暗一档，避免白底白块看不出边界 */
@@ -138,6 +143,14 @@
   --shiki-token-parameter: oklch(0.55 0.14 60);
   --shiki-token-function: oklch(0.52 0.15 250);
   --shiki-token-string-expression: oklch(0.5 0.14 145);
+}
+
+/* 壁纸模式：表面改为约七成底色的半透明，让壁纸从气泡/输入框/卡片/侧栏项透出，同时维持文字可读 */
+:root[data-wallpaper='true'] {
+  --surface-0: color-mix(in srgb, var(--surface-0-base) 70%, transparent);
+  --surface-1: color-mix(in srgb, var(--surface-1-base) 70%, transparent);
+  --surface-2: color-mix(in srgb, var(--surface-2-base) 70%, transparent);
+  --surface-3: color-mix(in srgb, var(--surface-3-base) 70%, transparent);
 }
 
 /* 无障碍偏好 */

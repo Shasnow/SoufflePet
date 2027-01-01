@@ -135,6 +135,8 @@ export function AppearanceSettings() {
 
   const changeOpacity = (value: number) => {
     setOpacity(value)
+    // 先即时写 CSS 变量，拖动时就能看到壁纸强度变化；随后 debounce 落盘并由 host.theme 确认
+    document.documentElement.style.setProperty('--wallpaper-opacity', String(Math.min(1, Math.max(0, value))))
     if (opacityTimer.current !== null) window.clearTimeout(opacityTimer.current)
     opacityTimer.current = window.setTimeout(() => void commitOpacity(value), 180)
   }

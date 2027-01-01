@@ -154,8 +154,9 @@
 
   /* ===== 壁纸层 =====
    * .app-background 用负 z-index 沉到 app-shell 自身底色之上、内容之下；
-   * 壁纸模式不给背景叠加遮罩、界面表面改为透明（仅保留可选模糊），
-   * 壁纸强度 100% 时直接显示原图；强度降低时靠透明度与底层主题底色融合。 */
+   * 壁纸不叠加遮罩，模糊直接作用在媒体层（不放在 main/sidebar 上，避免 backdrop-filter
+   * 给 fixed 后代建立包含块）；界面表面沿用 --surface-*（壁纸模式下为 70% 半透明），
+   * 壁纸强度 100% 时媒体完全不透明，强度降低时与底层主题底色融合。 */
   .app-background {
     position: absolute;
     inset: 0;
@@ -166,7 +167,10 @@
 
   .app-background-media {
     position: absolute;
-    inset: 0;
+    /* 向外扩展一个模糊半径，避免角落被 blur 采样成透明 */
+    inset: calc(-1 * var(--wallpaper-blur));
+    opacity: var(--wallpaper-opacity);
+    filter: blur(var(--wallpaper-blur));
     transition: opacity 160ms ease;
   }
 
@@ -179,12 +183,10 @@
   }
 
   .app-main-wallpaper {
-    background: transparent;
-    backdrop-filter: blur(var(--wallpaper-blur));
+    background: var(--surface-1);
   }
 
   .app-topbar-wallpaper {
-    background: transparent;
-    backdrop-filter: blur(var(--wallpaper-blur));
+    background: var(--surface-0);
   }
 }

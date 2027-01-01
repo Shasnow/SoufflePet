@@ -28,12 +28,7 @@
     z-index: 30;
   }
 
-  /* 壁纸模式：侧栏透明（不叠底色与遮罩），仅保留可选背景模糊 */
-  .app-shell[data-wallpaper='true'] .sidebar {
-    background: transparent;
-    backdrop-filter: blur(var(--wallpaper-blur));
-  }
-
+  /* 壁纸模式下 --surface-0 自动变为半透明（见 tokens.css），侧栏无需另写规则 */
   .sidebar-resizer {
     position: absolute;
     top: 0;

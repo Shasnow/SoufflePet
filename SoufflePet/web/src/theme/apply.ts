@@ -20,10 +20,16 @@ export function applyTheme(theme: ThemeDto): ThemeDto {
   root.style.setProperty('--on-accent', onAccentCss(harmonized.onAccent, harmonized.accent.h))
   root.setAttribute('data-mode', theme.mode)
   root.setAttribute('data-accent-contrast', harmonized.contrast >= 4.5 ? 'ok' : 'low')
+  const wallpaperActive = theme.backgroundType !== 'none' && Boolean(theme.backgroundUrl)
+  root.setAttribute('data-wallpaper', wallpaperActive ? 'true' : 'false')
   const wallpaperBlur = Number.isFinite(theme.backgroundBlur)
     ? Math.min(40, Math.max(0, theme.backgroundBlur))
     : 0
   root.style.setProperty('--wallpaper-blur', `${wallpaperBlur}px`)
+  const wallpaperOpacity = Number.isFinite(theme.backgroundOpacity)
+    ? Math.min(1, Math.max(0, theme.backgroundOpacity))
+    : 0
+  root.style.setProperty('--wallpaper-opacity', String(wallpaperOpacity))
 
   return {
     ...theme,
