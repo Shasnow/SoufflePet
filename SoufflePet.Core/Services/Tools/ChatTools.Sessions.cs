@@ -24,16 +24,16 @@ public sealed partial class ChatTools
         bool includeScheduledTasks = false)
     {
         var store = ChatSessionStore.CreateDefault();
-        if (!TryLoadSessionIndex(store, out var index, out var error)) return error;
+        if (!TryLoadSessions(store, out var sessions, out var error)) return error;
         if (!TryParseSessionDay(date, out var day, out error)) return error;
 
         // 子代理会话是内部执行细节：列表里隐藏；定时任务会话默认隐藏，显式要求时才列出
-        var visible = FilterSessionsForList(index.Sessions, includeScheduledTasks);
+        var visible = FilterSessionsForList(sessions, includeScheduledTasks);
         if (visible.Count == 0)
         {
             // 有日期过滤时沿用 DescribeSessions 的「某天没有更新」说法；否则说明是被隐藏的两类会话
             if (day is not null) return DescribeSessions(visible, CurrentSessionId(), day);
-            return index.Sessions.Count == 0
+            return sessions.Count == 0
                 ? "当前没有任何会话记录。"
                 : "当前没有可列出的会话（子代理与定时任务会话默认不列出；可按 id 用 get_session_history 直接读取，或传 includeScheduledTasks）。";
         }
@@ -57,14 +57,14 @@ public sealed partial class ChatTools
             return "请提供会话 id；先用 list_sessions 查看会话列表。";
 
         var store = ChatSessionStore.CreateDefault();
-        if (!TryLoadSessionIndex(store, out var index, out var error)) return error;
+        if (!TryLoadSessions(store, out var sessions, out var error)) return error;
         if (!TryParseSessionTime(start, "起始时间 start", out var rangeStart, out error)) return error;
         if (!TryParseSessionTime(end, "结束时间 end", out var rangeEnd, out error)) return error;
 
         if (rangeStart is not null && rangeEnd is not null && rangeStart >= rangeEnd)
             return "时间段无效：start 必须早于 end（end 不含在区间内）。";
 
-        var record = index.Sessions
+        var record = sessions
             .FirstOrDefault(item => string.Equals(item.Id, id, StringComparison.OrdinalIgnoreCase));
         if (record is null)
             return $"没有找到会话「{id}」；可以先用 list_sessions 查看会话列表。";
@@ -130,20 +130,20 @@ public sealed partial class ChatTools
             .Where(record => includeScheduledTasks || string.IsNullOrEmpty(record.ScheduledTaskId))
             .ToList();
 
-    /// <summary>读取会话索引；失败时返回可读错误，交给工具原样回传。</summary>
-    private static bool TryLoadSessionIndex(
-        ChatSessionStore store, out ChatSessionIndex index, out string error)
+    /// <summary>扫描会话目录读取全部会话记录（只读）；失败时返回可读错误，交给工具原样回传。</summary>
+    private static bool TryLoadSessions(
+        ChatSessionStore store, out IReadOnlyList<SessionRecord> sessions, out string error)
     {
         try
         {
-            index = store.Load();
+            sessions = store.LoadSessions();
             error = string.Empty;
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            index = null!;
-            error = $"读取会话索引失败：{ex.Message}";
+            sessions = [];
+            error = $"读取会话列表失败：{ex.Message}";
             return false;
         }
     }

@@ -120,7 +120,7 @@ public sealed record ChatSessionSnapshot(
 /// <summary>一页更早的界面消息，以及该方向是否还有更早内容。</summary>
 public sealed record ChatHistoryPage(IReadOnlyList<ChatMessageState> Messages, bool HasMore);
 
-/// <summary>会话索引里的一条摘要。</summary>
+/// <summary>会话列表里的一条摘要。</summary>
 public sealed record SessionRecord(
     string Id,
     string Title,

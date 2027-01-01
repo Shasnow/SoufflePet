@@ -3,7 +3,7 @@
 
 namespace SoufflePet.Core.Chat;
 
-/// <summary>事件汇聚、索引持久化与释放。</summary>
+/// <summary>事件汇聚、会话元数据持久化与释放。</summary>
 public sealed partial class ChatSessionManager
 {
     /// <summary>
@@ -58,12 +58,13 @@ public sealed partial class ChatSessionManager
 
     private void OnSessionSummary(string sessionId, ChatSessionSummary summary)
     {
+        SessionRecord record;
         bool promoted = false;
         lock (_gate)
         {
-            var index = _records.FindIndex(record => record.Id == sessionId);
+            var index = _records.FindIndex(item => item.Id == sessionId);
             if (index < 0) return;
-            _records[index] = _records[index] with
+            record = _records[index] with
             {
                 Title = summary.Title,
                 WorkspacePath = summary.WorkspacePath,
@@ -72,8 +73,9 @@ public sealed partial class ChatSessionManager
                 LastUserText = summary.LastUserText,
                 ModelKey = summary.ModelKey,
             };
+            _records[index] = record;
 
-            // 草稿的第一条消息已经进了会话：落盘并进入侧栏列表
+            // 草稿的第一条消息已经进了对话记录：转正并写它自己的 meta.json，进入侧栏列表
             if (_drafts.Contains(sessionId) && summary.MessageCount > 0)
             {
                 _drafts.Remove(sessionId);
@@ -83,16 +85,12 @@ public sealed partial class ChatSessionManager
 
         if (promoted)
         {
-            // 目录由 TranscriptStore 在写入对话时按需创建；这里只把记录写进索引，
-            // 避免与正在进行的 AddTurn 抢同一个 conversation.jsonl。
             PersistActive();
             Logger.Information("draft session persisted id={Id} title={Title}", sessionId, summary.Title);
         }
 
-        // 记下工作区分组：索引丢失后按目录重建时也要能还原会话的工作区归属
-        _store.EnsureGroup(summary.WorkspacePath);
-
-        Save();
+        // 只重写发生变化的那一个会话文件，不牵连其它会话（子会话也各写各的）
+        PersistRecord(sessionId);
         RaiseSessionsChanged();
     }
 
@@ -120,19 +118,26 @@ public sealed partial class ChatSessionManager
         _settings.Save();
     }
 
-    private void Save()
+    /// <summary>
+    /// 只把一个会话当前最新的 meta.json 写回磁盘（草稿不落盘）。
+    /// 取代旧版「每次改动重写整份索引、并顺带回写全部子会话 state.json」：
+    /// 写入量与其它会话数量无关，打开会话或一轮结束也不会触碰其它会话的任何文件。
+    /// 锁顺序固定为 _saveGate → _gate：在 _saveGate 内再取最新记录，避免并发时旧快照覆盖新内容。
+    /// </summary>
+    private void PersistRecord(string sessionId)
     {
-        // 锁顺序固定为 _saveGate → _gate（所有 Save 调用点都在 _gate 之外）
         lock (_saveGate)
         {
-            ChatSessionIndex index;
+            SessionRecord record;
             lock (_gate)
             {
-                var active = _activeId is not null && !_drafts.Contains(_activeId) ? _activeId : null;
-                index = new ChatSessionIndex { ActiveSessionId = active, Sessions = PersistedLocked() };
+                if (_drafts.Contains(sessionId)) return;
+                var index = _records.FindIndex(item => item.Id == sessionId);
+                if (index < 0) return;
+                record = _records[index];
             }
 
-            _store.Save(index);
+            _store.SaveMeta(record);
         }
     }
 
@@ -194,10 +199,8 @@ public sealed partial class ChatSessionManager
             }
         }
 
-        // 草稿没有写进索引：退出时把可能残留的目录一并清掉
+        // 草稿没有写进磁盘：退出时把可能残留的目录一并清掉
         foreach (var record in draftRecords) _store.DeleteDraft(record.Id, record.WorkspacePath);
-
-        Save();
     }
 
     /// <summary>DI 容器在应用退出时只调用同步 Dispose；这里等待所有会话取消并落盘。</summary>

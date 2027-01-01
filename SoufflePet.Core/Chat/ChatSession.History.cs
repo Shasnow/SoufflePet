@@ -788,7 +788,8 @@ public sealed partial class ChatSession
         _autoTitle = _title;
     }
 
-    private void RaiseSummary()
+    /// <summary>把当前摘要推给管理器落盘（管理器创建子会话时也用它刷新草稿父会话）。</summary>
+    internal void RaiseSummary()
     {
         ChatSessionSummary summary;
         lock (_gate)

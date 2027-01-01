@@ -19,7 +19,7 @@ public sealed class ChatSessionFactory(
 {
     internal ChatSession Create(SessionRecord record, ChatSessionStore store) => new(
         record.Id,
-        store.SessionDirectory(record.Id, record.WorkspacePath),
+        store.ResolveSessionDirectory(record.Id, record.WorkspacePath),
         record.Title,
         record.WorkspacePath,
         record.ModelKey,
@@ -28,15 +28,16 @@ public sealed class ChatSessionFactory(
         pluginUi,
         files,
         statistics,
-        // 草稿切换工作区时只需要换落盘目标，不搬动会话目录
-        workspacePath => store.SessionDirectory(record.Id, workspacePath),
-        plugins);
+        // 草稿切换工作区时只需要换落盘目标；已落盘会话始终指向自己现有的目录
+        workspacePath => store.ResolveSessionDirectory(record.Id, workspacePath),
+        plugins,
+        record.ParentSessionId);
 
     internal IPluginService? Plugins => plugins;
 }
 
 /// <summary>
-/// 多会话管理：按工作区分组的会话索引、新建/打开/重命名/删除/搜索，并把所有会话的事件汇聚成一个出口。
+/// 多会话管理：按工作区分组的会话元数据（每个会话目录一个 meta.json）、新建/打开/重命名/删除/搜索，并把所有会话的事件汇聚成一个出口。
 /// 打开会话不阻塞 UI（读取历史放到线程池）；活动会话在构造时同步预载，保证首个快照就有内容。
 /// </summary>
 public sealed partial class ChatSessionManager : IAsyncDisposable, IDisposable
@@ -45,8 +46,8 @@ public sealed partial class ChatSessionManager : IAsyncDisposable, IDisposable
     private const string PlatformInboxTitle = DedicatedSessionTitles.PlatformInbox;
 
     private readonly Lock _gate = new();
-    /// <summary>索引落盘串行化：多会话并发生成会同时触发 Save，共享的 index.json.tmp 不能并发写。</summary>
-    private readonly object _saveGate = new();
+    /// <summary>会话元数据落盘串行化：同一会话并发表述时只留最后一次（新的）写入，锁顺序固定为 _saveGate → _gate。</summary>
+    private readonly Lock _saveGate = new();
     private readonly ChatSessionStore _store;
     private readonly ChatSessionFactory _factory;
     private readonly SouffleSettings _settings;
@@ -61,7 +62,7 @@ public sealed partial class ChatSessionManager : IAsyncDisposable, IDisposable
 
     /// <summary>
     /// 草稿会话 id：已创建但还没有发出任何消息。它们留在 <see cref="_records" /> 里以便
-    /// 重命名/打开，但既不写会话索引，也不出现在侧栏列表，首条消息发出后才转正。
+    /// 重命名/打开，但既不写会话元数据，也不出现在侧栏列表，首条消息发出后才转正。
     /// </summary>
     private readonly HashSet<string> _drafts = new(StringComparer.Ordinal);
 
@@ -89,8 +90,8 @@ public sealed partial class ChatSessionManager : IAsyncDisposable, IDisposable
             TimeSpan.FromMinutes(1).Ticks));
         _idleTimer = new Timer(OnIdleTimerTick, null, sweepInterval, sweepInterval);
 
-        var index = _store.Load();
-        _records = index.Sessions.ToList();
+        // 扫描各会话目录的 meta.json 还原记录：只读，不创建目录、不回写任何文件
+        _records = _store.LoadSessions().ToList();
 
         if (_records.Count == 0)
         {
@@ -98,25 +99,26 @@ public sealed partial class ChatSessionManager : IAsyncDisposable, IDisposable
             var draft = CreateAsync(null, CancellationToken.None).GetAwaiter().GetResult();
             _open.TryGetValue(draft.Id, out var draftSession);
             draftSession?.Activate();
-            Save();
             Logger.Information("no persisted sessions; draft created id={Id}", draft.Id);
             return;
         }
 
+        // 活动会话优先沿用界面上次停留的会话；没有记录时取最近更新的普通会话（子会话不作为默认入口）
+        var roots = _records.Where(record => record.ParentSessionId is null).ToList();
+        if (roots.Count == 0) roots = _records;
         var preferred = !string.IsNullOrWhiteSpace(settings.UiLastSessionId)
             && _records.Any(record => string.Equals(record.Id, settings.UiLastSessionId, StringComparison.Ordinal))
                 ? settings.UiLastSessionId
-                : index.ActiveSessionId;
+                : roots.OrderByDescending(record => record.UpdatedAt).First().Id;
 
         _activeId = _records.Any(record => string.Equals(record.Id, preferred, StringComparison.Ordinal))
             ? preferred
-            : _records.OrderByDescending(record => record.UpdatedAt).First().Id;
+            : roots.OrderByDescending(record => record.UpdatedAt).First().Id;
 
         // 首个快照必须有聊天内容：活动会话在构造期同步预载（只读一次最近窗口）
         var active = OpenCore(_activeId!);
         active?.Activate();
         PersistActive();
-        Save();
     }
 
     public string Root => _store.Root;

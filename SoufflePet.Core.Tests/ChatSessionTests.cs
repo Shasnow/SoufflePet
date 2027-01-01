@@ -1455,7 +1455,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ParentLinkSharesStateFileWithWindowAndContext()
+    public async Task ParentLinkLivesInChildMetaOnly()
     {
         var manager = CreateManager(new FakeLlm((_, _, _) => Streams(new LlmTextDelta("ok"))));
         var parent = manager.ActiveSession!;
@@ -1464,27 +1464,127 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
         var child = await manager.CreateChildAsync(parent.Id, "子代理", null, CancellationToken.None);
 
-        // 父 id、窗口轮数与上下文水位统一落在 state.json，不再各自单独成文件
+        // 父子关系是子会话自己 meta.json 的字段；state.json 只存上下文策略与水位，不再承载父 id
         var directory = _store.SessionDirectory(child.Id);
-        var statePath = Path.Combine(directory, "state.json");
-        Assert.True(File.Exists(statePath));
-        Assert.Contains(parent.Id, File.ReadAllText(statePath));
-        Assert.False(File.Exists(Path.Combine(directory, "parent.json")));
-        Assert.False(File.Exists(Path.Combine(directory, "window.json")));
-        Assert.False(File.Exists(Path.Combine(directory, "context.json")));
+        var metaPath = Path.Combine(directory, ChatSessionStore.MetaFileName);
+        Assert.True(File.Exists(metaPath));
+        Assert.Contains(parent.Id, File.ReadAllText(metaPath));
+        Assert.False(File.Exists(Path.Combine(directory, "state.json")));
+        Assert.False(File.Exists(Path.Combine(_store.Root, "index.json")));
 
-        // 索引丢失后按目录重建，父子关系仍能从 state.json 还原
-        File.Delete(_store.IndexPath);
-        var rebuilt = new ChatSessionManager(_settings, _factory, _store);
+        // 直接扫描会话目录即可还原父子关系，不再依赖全局索引
+        var record = Assert.Single(_store.LoadSessions(), item => item.Id == child.Id);
+        Assert.Equal(parent.Id, record.ParentSessionId);
+    }
+
+    [Fact]
+    public async Task RemovingWorkspaceHistoryKeepsSessionDirectoryAndReloadsSingleRecord()
+    {
+        var workspace = Path.GetFullPath(Path.Combine(_root, "ws-remove-history"));
+        Directory.CreateDirectory(workspace);
+        var manager = CreateManager(new FakeLlm((_, _, _) => Streams(new LlmTextDelta("ok"))));
+        var record = await manager.CreateAsync(workspace, CancellationToken.None);
+        var session = manager.ActiveSession!;
+        await session.SendAsync("留在原分组", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        var directory = _store.SessionDirectory(record.Id, workspace);
+        Assert.True(File.Exists(Path.Combine(directory, "meta.json")));
+
+        // 输入区菜单只移除工作区历史：会话工作区归空，但目录、对话与 meta.json 仍留在原分组，
+        // 不能在默认分组再建一个同名目录
+        await session.DeleteWorkspaceAsync(workspace);
+        Assert.True(File.Exists(Path.Combine(directory, "meta.json")));
+        Assert.False(Directory.Exists(_store.SessionDirectory(record.Id)));
+
+        await manager.DisposeAsync();
+        _manager = null!;
+
+        var reloaded = new ChatSessionManager(_settings, _factory, _store);
         try
         {
-            var record = Assert.Single(rebuilt.Sessions, item => item.Id == child.Id);
-            Assert.Equal(parent.Id, record.ParentSessionId);
+            var only = Assert.Single(reloaded.Sessions);
+            Assert.Equal(record.Id, only.Id);
+            Assert.Null(only.WorkspacePath);
+            var opened = await reloaded.OpenAsync(record.Id, CancellationToken.None);
+            Assert.Equal(2, opened.Snapshot.Messages.Count);
         }
         finally
         {
-            await rebuilt.DisposeAsync();
+            await reloaded.DisposeAsync();
         }
+    }
+
+    [Fact]
+    public async Task LegacyIndexAndStateParentAreUsedWhenMetaMissing()
+    {
+        var manager = CreateManager(new FakeLlm((_, _, _) => Streams(new LlmTextDelta("ok"))));
+        var parent = manager.ActiveSession!;
+        await parent.SendAsync("父会话", null, CancellationToken.None);
+        await parent.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        var child = await manager.CreateChildAsync(parent.Id, "子代理", null, CancellationToken.None);
+
+        await manager.DisposeAsync();
+        _manager = null!;
+
+        // 模拟旧版数据：删掉 meta.json，只留下 index.json（自定义标题、任务归属）与 state.json（旧版父 id）
+        foreach (var meta in Directory.EnumerateFiles(SessionsRoot, ChatSessionStore.MetaFileName, SearchOption.AllDirectories))
+            File.Delete(meta);
+        var now = DateTimeOffset.Now;
+        File.WriteAllText(Path.Combine(SessionsRoot, "index.json"), JsonSerializer.Serialize(new
+        {
+            activeSessionId = parent.Id,
+            sessions = new[]
+            {
+                new
+                {
+                    id = parent.Id,
+                    title = "手工改过的标题",
+                    workspacePath = (string?)null,
+                    createdAt = now,
+                    updatedAt = now,
+                    messageCount = 2,
+                    lastUserText = "父会话",
+                    modelKey = (string?)null,
+                    parentSessionId = (string?)null,
+                    scheduledTaskId = "task-legacy",
+                },
+            },
+        }));
+        File.WriteAllText(Path.Combine(_store.SessionDirectory(child.Id), "state.json"),
+            "{\"parentSessionId\":\"" + parent.Id + "\"}");
+
+        var records = _store.LoadSessions();
+        var restoredParent = Assert.Single(records, item => item.Id == parent.Id);
+        Assert.Equal("手工改过的标题", restoredParent.Title);
+        Assert.Equal("task-legacy", restoredParent.ScheduledTaskId);
+        var restoredChild = Assert.Single(records, item => item.Id == child.Id);
+        Assert.Equal(parent.Id, restoredChild.ParentSessionId);
+    }
+
+    [Fact]
+    public async Task OpeningParentSessionDoesNotTouchChildFiles()
+    {
+        var manager = CreateManager(new FakeLlm((_, _, _) => Streams(new LlmTextDelta("ok"))));
+        var parent = manager.ActiveSession!;
+        await parent.SendAsync("父会话", null, CancellationToken.None);
+        await parent.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        var child = await manager.CreateChildAsync(parent.Id, "子代理", null, CancellationToken.None);
+
+        var directory = _store.SessionDirectory(child.Id);
+        var metaPath = Path.Combine(directory, ChatSessionStore.MetaFileName);
+        var statePath = Path.Combine(directory, "state.json");
+        SessionStateFile.Update(directory, state => state.ContextStartTurn = 1);
+        var stamp = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(metaPath, stamp);
+        File.SetLastWriteTimeUtc(statePath, stamp);
+
+        // 打开父会话、给父会话发一轮：只改父会话自己的 meta.json，子会话文件一个字节都不动
+        await manager.OpenAsync(parent.Id, CancellationToken.None);
+        await parent.SendAsync("父会话第二轮", null, CancellationToken.None);
+        await parent.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(stamp, File.GetLastWriteTimeUtc(metaPath));
+        Assert.Equal(stamp, File.GetLastWriteTimeUtc(statePath));
     }
 
     [Fact]
@@ -1709,13 +1809,13 @@ public sealed class ChatSessionTests : IAsyncLifetime
     {
         var manager = CreateManager(new FakeLlm((_, _, _) => Streams(new LlmTextDelta("ok"))));
 
-        // 全新的数据目录：只有一个内存草稿，索引与目录都是空的
+        // 全新的数据目录：只有一个内存草稿，会话目录与 meta.json 都不存在
         Assert.Empty(manager.Sessions);
         var draft = manager.ActiveSession;
         Assert.NotNull(draft);
         Assert.False(Directory.Exists(_store.SessionDirectory(draft!.Id)));
-        var indexJson = await File.ReadAllTextAsync(_store.IndexPath);
-        Assert.DoesNotContain(draft.Id, indexJson);
+        Assert.False(File.Exists(_store.MetaPath(draft.Id)));
+        Assert.Empty(_store.LoadSessions());
 
         await draft.SendAsync("草稿转正", null, CancellationToken.None);
         await draft.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
@@ -1724,8 +1824,8 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.Equal(draft.Id, record.Id);
         Assert.Equal("草稿转正", record.Title);
         Assert.True(File.Exists(_store.ConversationPath(draft.Id)));
-        indexJson = await File.ReadAllTextAsync(_store.IndexPath);
-        Assert.Contains(draft.Id, indexJson);
+        Assert.True(File.Exists(_store.MetaPath(draft.Id)));
+        Assert.Contains(draft.Id, await File.ReadAllTextAsync(_store.MetaPath(draft.Id)));
     }
 
     [Fact]
@@ -1783,8 +1883,9 @@ public sealed class ChatSessionTests : IAsyncLifetime
             await reloaded.DisposeAsync();
         }
 
-        // 索引丢失时也能从分组目录 + workspace.txt 重建，工作区分组不丢
-        File.Delete(_store.IndexPath);
+        // 元数据丢失时也能从分组目录 + workspace.txt + conversation.jsonl 重建，工作区分组不丢
+        foreach (var meta in Directory.EnumerateFiles(SessionsRoot, ChatSessionStore.MetaFileName, SearchOption.AllDirectories))
+            File.Delete(meta);
         var rebuilt = new ChatSessionManager(_settings, _factory, _store);
         try
         {

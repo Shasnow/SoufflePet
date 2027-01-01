@@ -7,14 +7,12 @@ using Serilog;
 namespace SoufflePet.Core.Conversation;
 
 /// <summary>
-/// 会话目录下 <c>state.json</c> 的落盘结构：父会话、上下文策略、当前上下文占用。
+/// 会话目录下 <c>state.json</c> 的落盘结构：上下文策略与当前上下文占用。
+/// 会话身份与父子关系归 <see cref="ChatSessionStore.MetaFileName" />（meta.json）。
 /// 字段只增不改，缺失字段按默认值处理。
 /// </summary>
 public sealed class SessionState
 {
-    /// <summary>子会话的父会话 id；普通会话为 null。</summary>
-    public string? ParentSessionId { get; set; }
-
     /// <summary>
     /// 上下文跳过的最早用户轮数：0 = 从第一轮开始（正常会话）；N = 从第 N 轮之后开始（/clear 或裁剪推进）。
     /// null 表示没有记录（等同 0）。
@@ -40,8 +38,7 @@ public sealed class SessionState
     /// </summary>
     public List<PromptPart>? ContextParts { get; set; }
 
-    public bool IsEmpty => ParentSessionId is null
-                           && ContextStartTurn is null
+    public bool IsEmpty => ContextStartTurn is null
                            && SummaryCoversThroughTurn is null
                            && ContextInputTokens is null
                            && ContextEstimateAtCount is null
@@ -49,9 +46,8 @@ public sealed class SessionState
 }
 
 /// <summary>
-/// 读写会话目录里的 <c>state.json</c>。<see cref="ChatSessionStore" />（父会话）与
-/// <see cref="ConversationStateStore" />（上下文策略 / 水位）共用同一个文件，
-/// 所以写入统一走「读最新 → 改字段 → 原子替换」，避免两边互相覆盖；字段清空后删除文件。
+/// 读写会话目录里的 <c>state.json</c>，只归 <see cref="ConversationStateStore" /> 所有
+/// （上下文策略 / 水位）；写入统一走「读最新 → 改字段 → 原子替换」，字段清空后删除文件。
 /// </summary>
 public static class SessionStateFile
 {
@@ -84,6 +80,7 @@ public static class SessionStateFile
         lock (Gate)
         {
             var state = Read(directory);
+            var before = JsonSerializer.Serialize(state, SouffleJson.StoreCamelCase);
             mutate(state);
 
             try
@@ -95,9 +92,13 @@ public static class SessionStateFile
                     return;
                 }
 
+                var after = JsonSerializer.Serialize(state, SouffleJson.StoreCamelCase);
+                // 值没变就不落盘：避免无意义的写放大（读改写路径每次都会走到这里）
+                if (string.Equals(before, after, StringComparison.Ordinal) && File.Exists(path)) return;
+
                 Directory.CreateDirectory(directory);
                 var temp = path + ".tmp";
-                File.WriteAllText(temp, JsonSerializer.Serialize(state, SouffleJson.StoreCamelCase));
+                File.WriteAllText(temp, after);
                 File.Move(temp, path, overwrite: true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

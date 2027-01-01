@@ -7,7 +7,7 @@ namespace SoufflePet.Core.Chat;
 public sealed partial class ChatSessionManager
 {
     /// <summary>
-    /// 新建会话：只在内存里开一个草稿，不写会话索引、不建会话目录。
+    /// 新建会话：只在内存里开一个草稿，不写会话元数据、不建会话目录。
     /// 草稿在第一条消息发出后由 <see cref="OnSessionSummary" /> 转正并进入侧栏列表。
     /// 已经停在空白草稿上时直接复用它；其它遗留草稿会被丢弃，避免堆出多个隐形会话。
     /// </summary>
@@ -142,7 +142,7 @@ public sealed partial class ChatSessionManager
     }
 
     /// <summary>
-    /// 取平台消息专用会话：按标题「平台消息」识别；不存在时创建并立即写入索引。
+    /// 取平台消息专用会话：按标题「平台消息」识别；不存在时创建并立即写入它自己的元数据。
     /// 它不会切换当前活动会话，平台提醒固定进入同一个会话，避免打断用户正在看的对话，也让请求前缀保持稳定。
     /// </summary>
     public Task<ChatSession> GetOrCreatePlatformInboxAsync(CancellationToken cancellationToken)
@@ -212,7 +212,7 @@ public sealed partial class ChatSessionManager
 
         if (created || changed)
         {
-            Save();
+            PersistRecord(record.Id);
             RaiseSessionsChanged();
             Logger.Information(
                 "dedicated session {Action} title={Title} id={Id} workspace={Workspace} model={Model}",
@@ -225,48 +225,72 @@ public sealed partial class ChatSessionManager
     }
 
     /// <summary>
-    /// 创建一个子代理会话：立即写入索引与会话列表（但侧栏按 ParentSessionId 隐藏），
+    /// 创建一个子代理会话：立即写入它自己的 meta.json 与会话列表（侧栏按 ParentSessionId 隐藏），
     /// 不切换当前活动会话，也不占用草稿名额。子会话沿用父会话的工作区与模型。
+    /// 父会话尚未转正（首轮进行中仍是草稿）时先按已有对话把父会话落盘，保证父 id 在磁盘上有效。
     /// </summary>
-    public Task<SessionRecord> CreateChildAsync(
+    public async Task<SessionRecord> CreateChildAsync(
         string parentSessionId,
         string title,
         string? modelKey,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            cancellationToken.ThrowIfCancellationRequested();
+        cancellationToken.ThrowIfCancellationRequested();
 
-            SessionRecord parent;
+        SessionRecord parent;
+        ChatSession? parentSession;
+        bool parentIsDraft;
+        lock (_gate)
+        {
+            parent = _records.FirstOrDefault(record => record.Id == parentSessionId)
+                     ?? throw new ChatSessionException("not_found", "父会话不存在");
+            parentIsDraft = _drafts.Contains(parent.Id);
+            _open.TryGetValue(parent.Id, out parentSession);
+        }
+
+        // 深度闸门放这里：任何调用方都绕不过去，不再只依靠子代理服务自己先查
+        if (DepthOf(parent.Id) >= Math.Max(1, _settings.MaxSubagentDepth))
+            throw new ChatSessionException("conflict", "已达到子代理最大嵌套深度，未创建新子代理。");
+
+        // 父会话还是草稿（首轮进行中）：先同步一次摘要让它带着已有对话转正；
+        // 仍无消息的草稿（例如刚建好就派生子代理）也强制落盘——
+        // 否则子会话的父 id 指向磁盘上不存在的会话，重启加载时会被归一化成普通会话而出现在侧栏
+        if (parentIsDraft)
+        {
+            parentSession?.RaiseSummary();
+            SessionRecord? promotedParent = null;
             lock (_gate)
             {
-                parent = _records.FirstOrDefault(record => record.Id == parentSessionId)
-                         ?? throw new ChatSessionException("not_found", "父会话不存在");
+                var index = _records.FindIndex(record => record.Id == parent.Id);
+                if (index >= 0) parent = _records[index];
+                if (_drafts.Remove(parent.Id) && index >= 0) promotedParent = parent;
             }
 
-            var model = NormalizeModelKey(modelKey) ?? NormalizeModelKey(parent.ModelKey);
-            var record = _store.NewDraftRecord(parent.WorkspacePath) with
+            if (promotedParent is not null)
             {
-                Title = string.IsNullOrWhiteSpace(title) ? "子代理" : title.Trim(),
-                ParentSessionId = parentSessionId,
-                ModelKey = model,
-            };
-
-            lock (_gate)
-            {
-                _records.Add(record);
+                PersistRecord(promotedParent.Id);
+                PersistActive();
             }
-
-            Save();
-            RaiseSessionsChanged();
-            Logger.Information("child session created id={Id} parent={Parent} title={Title}", record.Id, parentSessionId, record.Title);
-            return Task.FromResult(record);
         }
-        catch (Exception exception)
+
+        var model = NormalizeModelKey(modelKey) ?? NormalizeModelKey(parent.ModelKey);
+        var record = _store.NewDraftRecord(parent.WorkspacePath) with
         {
-            return Task.FromException<SessionRecord>(exception);
+            Title = string.IsNullOrWhiteSpace(title) ? "子代理" : title.Trim(),
+            ParentSessionId = parent.Id,
+            ModelKey = model,
+        };
+
+        lock (_gate)
+        {
+            _records.Add(record);
         }
+
+        // 子会话不是草稿：只写它自己的 meta.json，不触碰其它会话的文件
+        PersistRecord(record.Id);
+        RaiseSessionsChanged();
+        Logger.Information("child session created id={Id} parent={Parent} title={Title}", record.Id, parentSessionId, record.Title);
+        return record;
     }
 
     /// <summary>某个会话直接派生的子代理会话（按创建时间排序）。</summary>
@@ -312,7 +336,6 @@ public sealed partial class ChatSessionManager
         session.Activate();
         if (changed) RaiseSessionsChanged();
         PersistActive();
-        Save();
         return session;
     }
 

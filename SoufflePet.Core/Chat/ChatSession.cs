@@ -127,9 +127,11 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
         ChatFileService files,
         IStatisticsService statistics,
         Func<string?, string>? directoryResolver = null,
-        IPluginService? plugins = null)
+        IPluginService? plugins = null,
+        string? parentSessionId = null)
     {
         Id = id;
+        ParentSessionId = string.IsNullOrWhiteSpace(parentSessionId) ? null : parentSessionId;
         _directoryResolver = directoryResolver;
         _title = string.IsNullOrWhiteSpace(title) ? DefaultTitle : title;
         _workspacePath = workspacePath;
@@ -157,6 +159,9 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
     }
 
     public string Id { get; }
+
+    /// <summary>子代理会话的父会话 id；普通会话为 null。</summary>
+    public string? ParentSessionId { get; }
 
     /// <summary>
     /// 注册到会话管理器后再订阅共享事件：并发打开同一 id 时未被采用的实例不会挂上处理器，
@@ -192,7 +197,7 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
     /// <summary>一个有序的会话增量批次；宿主给整个事件加全局 rev 后推给页面。</summary>
     public event Action<ChatOpBatch>? OpsProduced;
 
-    /// <summary>标题/消息数/最后一条用户消息/模型/工作区变化，供会话索引落盘。</summary>
+    /// <summary>标题/消息数/最后一条用户消息/模型/工作区变化，供会话元数据落盘。</summary>
     public event Action<ChatSessionSummary>? SummaryChanged;
 
     public ChatSessionSnapshot Snapshot
@@ -281,7 +286,8 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
                 EmitLocked(new ChatOpAttachments(SnapshotAttachmentsLocked()));
             }
 
-            _statistics.AddConversation();
+            // 子代理会话属于内部执行细节：它的轮次不计入用户对话统计
+            if (ParentSessionId is null) _statistics.AddConversation();
             StartTurn(model, requestText, displayText, isPlatformNotice: false, turnTime);
             RaiseSummary();
         }

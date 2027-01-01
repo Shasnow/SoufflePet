@@ -216,12 +216,12 @@ dotnet test SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj            
 
 对话按工作区分组落盘到 `~/.souffle/sessions`（`ChatMemoryEnabled` 控制长期记忆档案的注入与 `remember`/`forget`，不影响对话记录落盘）：
 
-- `index.json` 保存会话索引（标题、更新时间、工作区、当前会话），侧栏历史列表据此恢复；
+- `<workspace-group>/<id>/meta.json` 保存该会话自己的元数据（标题、更新时间、工作区、消息数、模型、父会话 id），列表与父子关系直接扫描各会话目录得到；目录缺失元数据时优先沿用旧版 `index.json` / `state.json` 里的标题、任务归属与父会话 id，再按 `conversation.jsonl` 现场重建；
 - `<workspace-group>/<id>/conversation.jsonl` 记录每轮问答与工具调用，启动时据此重建请求上下文；
 - `diffs/` 存编辑工具的完整行级差异，按需加载，避免会话文件膨胀；
 - `checkpoints/` 每个用户轮次生成一个检查点（记录该轮时间与改动前的文件快照），保留最近 50 个，供消息菜单与 `/rewind` 使用；
 - `tool-results/` 存 `grep` / `glob` 超限时的完整结果；
-- `state.json` 存上下文策略（起始轮、摘要覆盖轮次）、上次实际输入 token 与分项、子会话的父会话 id，重启后据此恢复；
+- `state.json` 存上下文策略（起始轮、摘要覆盖轮次）、上次实际输入 token 与分项，重启后据此恢复；
 - `summary.md` 存上下文摘要正文；
 - `~/.souffle/memory.json` 存模型通过 `remember` 写入的事实，所有会话共享。
 

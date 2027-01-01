@@ -31,7 +31,7 @@ public sealed partial class ChatSessionManager
         }
 
         session?.SetTitle(title);
-        Save();
+        PersistRecord(sessionId);
         RaiseSessionsChanged();
         return Task.CompletedTask;
     }
@@ -125,7 +125,6 @@ public sealed partial class ChatSessionManager
         }
 
         PersistActive();
-        Save();
         RaiseSessionsChanged();
 
         ChatSessionListPayload payload;
@@ -143,7 +142,9 @@ public sealed partial class ChatSessionManager
         List<string> ids;
         lock (_gate)
         {
+            // 只取根会话：子会话随父会话级联删除，再单独删一次会因找不到而抛错
             ids = _records
+                .Where(record => record.ParentSessionId is null)
                 .Where(record => record.WorkspacePath is { Length: > 0 } workspace
                     && string.Equals(workspace, full, StringComparison.OrdinalIgnoreCase))
                 .Select(record => record.Id)
@@ -184,7 +185,6 @@ public sealed partial class ChatSessionManager
             _settings.Save();
         }
 
-        Save();
         RaiseSessionsChanged();
 
         ChatSessionListPayload payload;
@@ -210,7 +210,8 @@ public sealed partial class ChatSessionManager
         cancellationToken.ThrowIfCancellationRequested();
         lock (_gate)
         {
-            var source = PersistedLocked();
+            // 与侧栏列表同一口径：子代理会话不在搜索结果里单独出现（它只能从父会话进入）
+            var source = PersistedLocked().Where(record => record.ParentSessionId is null).ToList();
             if (string.IsNullOrWhiteSpace(query)) return Task.FromResult<IReadOnlyList<SessionRecord>>(source);
             var result = source
                 .Where(record =>

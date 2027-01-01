@@ -86,9 +86,8 @@ public sealed partial class ChatSessionManager
 
         if (created || changed)
         {
-            // 记下工作区分组：索引丢失后按目录重建时仍能还原会话的工作区
-            if (created) _store.EnsureGroup(workspace);
-            Save();
+            // 只写这个任务会话自己的 meta.json（同时记下工作区分组标记）
+            PersistRecord(record.Id);
             RaiseSessionsChanged();
             Logger.Information(
                 "scheduled task session {Action} task={Task} id={Id} workspace={Workspace} model={Model}",

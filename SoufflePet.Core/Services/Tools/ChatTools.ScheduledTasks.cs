@@ -420,9 +420,9 @@ public sealed partial class ChatTools
 
         var raw = session.Trim();
         var store = ChatSessionStore.CreateDefault();
-        if (!TryLoadSessionIndex(store, out var index, out error)) return false;
+        if (!TryLoadSessions(store, out var sessions, out error)) return false;
 
-        var byId = index.Sessions.FirstOrDefault(record =>
+        var byId = sessions.FirstOrDefault(record =>
             string.Equals(record.Id, raw, StringComparison.OrdinalIgnoreCase));
         if (byId is not null)
         {
@@ -436,7 +436,7 @@ public sealed partial class ChatTools
             return true;
         }
 
-        var matches = index.Sessions
+        var matches = sessions
             .Where(record => string.IsNullOrEmpty(record.ParentSessionId)
                              && string.Equals(record.Title, raw, StringComparison.OrdinalIgnoreCase))
             .ToList();
@@ -461,8 +461,8 @@ public sealed partial class ChatTools
     {
         try
         {
-            var index = ChatSessionStore.CreateDefault().Load();
-            var record = index.Sessions.FirstOrDefault(item =>
+            var sessions = ChatSessionStore.CreateDefault().LoadSessions();
+            var record = sessions.FirstOrDefault(item =>
                 string.Equals(item.Id, sessionId, StringComparison.OrdinalIgnoreCase));
             return record is null ? $"id={sessionId}" : $"「{record.Title}」（id={sessionId}）";
         }
