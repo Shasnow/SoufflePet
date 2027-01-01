@@ -35,6 +35,27 @@ public sealed class AskUserPluginTests
 
         public Task UnregisterSlotAsync(string slot, string id, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
+
+        public Task RegisterSessionSlotAsync(
+            string sessionId,
+            string slot,
+            string id,
+            PluginUiView view,
+            Func<PluginUiResult, Task> onAction,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task UpdateSessionSlotAsync(
+            string sessionId,
+            string slot,
+            string id,
+            PluginUiView view,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task UnregisterSessionSlotAsync(
+            string sessionId,
+            string slot,
+            string id,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     private static async Task<(AIFunction Tool, FakeUi Ui)> CreatePluginAsync(

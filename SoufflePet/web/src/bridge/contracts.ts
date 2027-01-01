@@ -139,6 +139,8 @@ export interface PluginUiSlotDto {
   view: PluginUiView
   /** 插件内稳定的插槽项 id（sidebar.page 用它作为页面路由 id）。 */
   id?: string
+  /** 会话级插槽所属会话 id；缺失表示全局插槽。 */
+  sessionId?: string | null
 }
 
 export interface ChatMessageDto {

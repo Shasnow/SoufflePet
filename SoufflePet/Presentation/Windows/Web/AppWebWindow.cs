@@ -129,7 +129,7 @@ public sealed partial class AppWebWindow : Window, IAppWindowCommands
         var settingsApi = new SettingsApi(
             this, settings, memory, theme, catalog, mcpConfig, mcpTools, skills, plugins, scheduler, sessions,
             models, files, ui, dataTransfer);
-        _rpc = new ChatRpc(this, sessions, settings, theme, statistics, files, mcpTools, mcpConfig, skills, settingsApi, pluginUi);
+        _rpc = new ChatRpc(this, sessions, settings, theme, statistics, files, mcpTools, mcpConfig, skills, settingsApi, pluginUi, plugins);
         _bridge = new WebBridgeServer(
             _view,
             files,

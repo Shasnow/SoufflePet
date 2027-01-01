@@ -5,6 +5,7 @@ import { Blocks, FolderOpen, RefreshCw, RotateCcw, Settings2, Upload } from 'luc
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { invoke } from '@/bridge/client'
 import type { PluginDto } from '@/bridge/contracts'
+import { invalidateSlashCommands } from '@/features/chat/slashCommands'
 import { useToastStore } from '@/stores/toastStore'
 import { Dialog } from '@/ui/Dialog'
 import {
@@ -64,6 +65,7 @@ export function PluginsSettings() {
     setBusyId(plugin.id)
     try {
       const updated = await invoke<PluginDto>('settings.plugins.setEnabled', { id: plugin.id, enabled })
+      invalidateSlashCommands()
       setData((current) =>
         current
           ? { ...current, plugins: current.plugins.map((item) => (item.id === plugin.id ? updated : item)) }
@@ -84,6 +86,7 @@ export function PluginsSettings() {
       )
       pushToast({ level: result.success ? 'success' : 'info', text: result.message })
       await load()
+      if (result.success) invalidateSlashCommands()
       if (result.pluginId) {
         const plugin = data?.plugins.find((item) => item.id === result.pluginId)
         if (plugin?.hasConfig) {

@@ -78,6 +78,12 @@ public sealed partial class ChatSessionManager
             await session.DisposeAsync().ConfigureAwait(false);
         }
 
+        if (_plugins is not null)
+        {
+            foreach (var id in removedIds)
+                await _plugins.NotifySessionDeletedAsync(id, CancellationToken.None).ConfigureAwait(false);
+        }
+
         foreach (var record in targets)
         {
             // 附件副本与上传分块跟着会话一起清掉，避免删会话后长期残留

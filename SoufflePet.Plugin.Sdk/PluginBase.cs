@@ -38,6 +38,14 @@ public abstract class PluginBase
     {
     }
 
+    /// <summary>宿主调用：收集本插件提供的斜杠命令；不提供命令时集合保持为空。</summary>
+    public void BuildCommands(ICollection<PluginSlashCommand> commands) => OnCommandsBuilding(commands);
+
+    /// <summary>向 <paramref name="commands" /> 添加本插件提供的斜杠命令；不提供命令时保持默认实现。</summary>
+    protected virtual void OnCommandsBuilding(ICollection<PluginSlashCommand> commands)
+    {
+    }
+
     /// <summary>宿主调用：一轮模型回复开始前触发，返回值决定本轮是否参与正文后处理。</summary>
     public bool BeginResponse(string modelId) => OnResponseStarting(modelId);
 

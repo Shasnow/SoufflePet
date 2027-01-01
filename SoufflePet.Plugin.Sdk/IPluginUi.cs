@@ -107,6 +107,34 @@ public interface IPluginUi
 
     /// <summary>注销已注册的插槽项；不存在时为无操作。</summary>
     Task UnregisterSlotAsync(string slot, string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 在宿主界面的指定插槽注册（或覆盖）一个只属于某个会话的常驻插件 UI。
+    /// 支持会话作用域的插槽为 <see cref="PluginUiSlots.ComposerPanel" /> 与 <see cref="PluginUiSlots.ComposerLeading" />；
+    /// 会话级 <see cref="PluginUiSlots.ComposerPanel" /> 会与一次性面板一起显示在该会话输入卡上方。
+    /// </summary>
+    Task RegisterSessionSlotAsync(
+        string sessionId,
+        string slot,
+        string id,
+        PluginUiView view,
+        Func<PluginUiResult, Task> onAction,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>更新已注册的会话级插槽项视图（保留原操作回调）；插槽项不存在时为无操作。</summary>
+    Task UpdateSessionSlotAsync(
+        string sessionId,
+        string slot,
+        string id,
+        PluginUiView view,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>注销已注册的会话级插槽项；不存在时为无操作。</summary>
+    Task UnregisterSessionSlotAsync(
+        string sessionId,
+        string slot,
+        string id,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>宿主界面中可供插件 UI 注册的插槽名称。</summary>
@@ -121,6 +149,7 @@ public static class PluginUiSlots
     /// <summary>
     /// 对话输入卡上方的请求面板插槽：设置在 <see cref="PluginUiView.Slot" /> 上，
     /// 由 <see cref="IPluginUi.ShowAsync" /> 发起的一次性界面内联在输入卡上方（原提问面板位置），不插入消息流。
+    /// 也可以通过 <see cref="IPluginUi.RegisterSessionSlotAsync" /> 注册会话级常驻项，显示在输入卡上方。
     /// </summary>
     public const string ComposerPanel = "composer.panel";
 }

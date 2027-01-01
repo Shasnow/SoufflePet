@@ -73,6 +73,7 @@ public sealed partial class ChatSession
     {
         // 恢复历史时留下的预览工具结果，在真正发请求前补齐完整正文（懒加载，避免打开会话时同步读盘）
         ResolveLazyToolResults();
+        var pluginReminder = await BuildPluginReminderAsync(CancellationToken.None).ConfigureAwait(false);
         CancellationToken token;
         string? workspacePath;
 
@@ -81,7 +82,7 @@ public sealed partial class ChatSession
         {
             workspacePath = _workspacePath;
             messageText = messageText.Trim();
-            var requestText = BuildUserRequestText(messageText);
+            var requestText = BuildUserRequestText(messageText, pluginReminder);
             _history.Add(new ChatMessage(ChatRole.User, requestText));
             _transcript.AddTurn(TranscriptRoles.User, messageText, display: displayText,
                 isPlatformNotice: isPlatformNotice, requestText: requestText, time: turnTime);

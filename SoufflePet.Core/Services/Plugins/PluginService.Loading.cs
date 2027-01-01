@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
+using SoufflePet.Core.Services.Tools;
 using SoufflePet.Plugin.Sdk;
 
 namespace SoufflePet.Core.Services.Plugins;
@@ -152,23 +153,45 @@ public sealed partial class PluginService
                 descriptor.Manifest.Config,
                 _loggerFactory.CreateLogger($"Plugin.{id}"),
                 new ScopedPluginUi(_pluginUi, id),
-                (config, ct) => SavePluginConfigurationAsync(id, config, ct));
+                (config, ct) => SavePluginConfigurationAsync(id, config, ct),
+                () => ToolInvocationContext.CurrentSessionId);
             await instance.InitializeAsync(pluginContext, cancellationToken).ConfigureAwait(false);
 
-            // 工具由插件在钩子里自行添加；只做后处理、不提供工具的插件同样允许
+            // 工具与命令由插件在钩子里自行添加；只做后处理、不提供工具的插件同样允许
             List<AIFunction> builtTools = [];
             instance.BuildTools(builtTools);
+            List<PluginSlashCommand> builtCommands = [];
+            instance.BuildCommands(builtCommands);
 
-            _loaded[id] = new LoadedPlugin(id, context, instance, builtTools);
+            _loaded[id] = new LoadedPlugin(id, context, instance, builtTools, builtCommands);
             context = null; // 所有权移交，禁用时再卸载
 
             // 插件同时实现了消息平台接口时，交给平台服务统一收发
             if (instance is IMessagePlatform platform) RegisterPlatform(id, platform);
             if (instance is IToolInterceptor interceptor) RegisterInterceptor(id, interceptor);
 
+            // 插件停用期间/应用重启前删除的会话：加载后补发一次清理，避免恢复出已删除会话的状态与插槽
+            if (instance is ISessionLifecycle lifecycle)
+            {
+                foreach (var deletedSessionId in SnapshotDeletedSessions())
+                {
+                    try
+                    {
+                        await lifecycle.OnSessionDeletedAsync(deletedSessionId, CancellationToken.None)
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Warning(ex, "plugin {Plugin} replay session deletion failed session={Session}",
+                            id, deletedSessionId);
+                    }
+                }
+            }
+
             descriptor.ToolNames = [.. builtTools.Select(t => t.Name)];
             descriptor.State = PluginState.Enabled;
-            Logger.Information("plugin {Plugin} loaded with {Count} tools", id, descriptor.ToolNames.Count);
+            Logger.Information("plugin {Plugin} loaded with {Count} tools and {Commands} commands",
+                id, descriptor.ToolNames.Count, builtCommands.Count);
         }
         catch (Exception ex)
         {
@@ -359,7 +382,8 @@ public sealed partial class PluginService
         string id,
         PluginLoadContext context,
         PluginBase instance,
-        IReadOnlyList<AIFunction> tools)
+        IReadOnlyList<AIFunction> tools,
+        IReadOnlyList<PluginSlashCommand> commands)
     {
         public string Id { get; } = id;
 
@@ -368,6 +392,8 @@ public sealed partial class PluginService
         public PluginBase Instance { get; } = instance;
 
         public IReadOnlyList<AIFunction> Tools { get; } = tools;
+
+        public IReadOnlyList<PluginSlashCommand> Commands { get; } = commands;
     }
 
     /// <summary>绑定插件 id 的 UI 适配器：插件通过 Context.Ui 发起请求或注册插槽时归属到自己的插件。</summary>
@@ -403,6 +429,42 @@ public sealed partial class PluginService
         {
             cancellationToken.ThrowIfCancellationRequested();
             service.UnregisterSlot(pluginId, slot, id);
+            return Task.CompletedTask;
+        }
+
+        public Task RegisterSessionSlotAsync(
+            string sessionId,
+            string slot,
+            string id,
+            PluginUiView view,
+            Func<PluginUiResult, Task> onAction,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            service.RegisterSessionSlot(pluginId, sessionId, slot, id, view, onAction);
+            return Task.CompletedTask;
+        }
+
+        public Task UpdateSessionSlotAsync(
+            string sessionId,
+            string slot,
+            string id,
+            PluginUiView view,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            service.UpdateSessionSlot(pluginId, sessionId, slot, id, view);
+            return Task.CompletedTask;
+        }
+
+        public Task UnregisterSessionSlotAsync(
+            string sessionId,
+            string slot,
+            string id,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            service.UnregisterSessionSlot(pluginId, sessionId, slot, id);
             return Task.CompletedTask;
         }
     }

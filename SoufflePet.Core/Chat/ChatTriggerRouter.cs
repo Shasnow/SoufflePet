@@ -22,16 +22,19 @@ public sealed class ChatTriggerRouter : IDisposable
     private readonly ChatSessionManager _sessions;
     private readonly PlatformService _platforms;
     private readonly IScheduledTaskService _scheduled;
+    private readonly IPluginService? _plugins;
     private bool _disposed;
 
     public ChatTriggerRouter(
         ChatSessionManager sessions,
         PlatformService platforms,
-        IScheduledTaskService scheduled)
+        IScheduledTaskService scheduled,
+        IPluginService? plugins = null)
     {
         _sessions = sessions;
         _platforms = platforms;
         _scheduled = scheduled;
+        _plugins = plugins;
         _platforms.Notified += OnPlatformNotified;
         _scheduled.Triggered += OnScheduledTriggered;
     }
@@ -59,11 +62,26 @@ public sealed class ChatTriggerRouter : IDisposable
                 .ConfigureAwait(false);
 
             // 平台消息本身就是一条命令时走命令分支（先校验管理员），不再转给模型。
-            if (SlashCommandParser.TryParse(notification.Content, out var input)
-                && SlashCommandCatalog.Find(input.Name) is { } command)
+            if (SlashCommandParser.TryParse(notification.Content, out var input))
             {
-                await RunPlatformCommandAsync(session, notification, command).ConfigureAwait(false);
-                return;
+                IReadOnlyList<PluginCommandRegistration>? pluginCommands = null;
+                if (_plugins is not null)
+                {
+                    try
+                    {
+                        pluginCommands = await _plugins.GetCommandsAsync(CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Warning(ex, "load plugin commands for platform command failed");
+                    }
+                }
+
+                if (SlashCommands.FindCommand(input.Name, pluginCommands) is { } command)
+                {
+                    await RunPlatformCommandAsync(session, notification, command, pluginCommands).ConfigureAwait(false);
+                    return;
+                }
             }
 
             var senderName = notification.Sender is { Length: > 0 } name ? name : "未知发送者";
@@ -95,7 +113,8 @@ public sealed class ChatTriggerRouter : IDisposable
     private async Task RunPlatformCommandAsync(
         ChatSession session,
         PlatformIncomingMessage notification,
-        SlashCommandDefinition command)
+        SlashCommandDefinition command,
+        IReadOnlyList<PluginCommandRegistration>? pluginCommands)
     {
         var sender = notification.Sender is { Length: > 0 } name ? name : "未知发送者";
         var senderId = string.IsNullOrWhiteSpace(notification.SenderId) ? "<无 id>" : notification.SenderId;
@@ -122,7 +141,8 @@ public sealed class ChatTriggerRouter : IDisposable
             return;
         }
 
-        var result = await SlashCommands.ExecuteAsync(session, notification.Content, fromPlatform: true)
+        var result = await SlashCommands.ExecuteAsync(session, notification.Content, fromPlatform: true,
+                pluginCommands, CancellationToken.None)
             .ConfigureAwait(false);
         Logger.Information(
             "platform slash command from {Platform} sender={Sender} senderId={SenderId} command={Command} ok={Ok}",

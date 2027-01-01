@@ -68,6 +68,11 @@ describe('MessageItem', () => {
     const title = container.querySelector('.bubble-tool .collapse-title')
     expect(title?.textContent).toBe('运行命令 · npm test')
     expect(title?.getAttribute('title')).toBe('run_shell_command')
+    // 工具图标与展开箭头共用一个槽位：平时显示工具图标，hover / 聚焦时换成箭头
+    const icons = container.querySelectorAll('.bubble-tool .collapse-head svg')
+    expect(icons).toHaveLength(2)
+    expect(icons[0].getAttribute('class')).toContain('group-hover/tool:opacity-0')
+    expect(icons[1].getAttribute('class')).toContain('group-hover/tool:opacity-100')
   })
 
   it('上下文摘要气泡默认展开、按 Markdown 渲染，点击可折叠', () => {

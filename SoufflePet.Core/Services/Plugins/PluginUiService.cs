@@ -43,6 +43,14 @@ public sealed class PluginUiService
     {
         PluginUiSlots.ComposerLeading,
         PluginUiSlots.SidebarPage,
+        PluginUiSlots.ComposerPanel,
+    };
+
+    /// <summary>允许按会话注册常驻项的插槽。</summary>
+    private static readonly HashSet<string> SessionSlotNames = new(StringComparer.Ordinal)
+    {
+        PluginUiSlots.ComposerLeading,
+        PluginUiSlots.ComposerPanel,
     };
 
     private readonly Lock _sync = new();
@@ -176,7 +184,7 @@ public sealed class PluginUiService
         return true;
     }
 
-    /// <summary>在宿主插槽注册（或覆盖）一个常驻插件 UI。</summary>
+    /// <summary>在宿主插槽注册（或覆盖）一个常驻插件 UI；composer.panel 必须使用会话级注册。</summary>
     public void RegisterSlot(
         string pluginId,
         string slot,
@@ -184,7 +192,7 @@ public sealed class PluginUiService
         PluginUiView view,
         Func<PluginUiResult, Task>? onAction)
     {
-        if (!SlotNames.Contains(slot) || string.IsNullOrWhiteSpace(id))
+        if (!SlotNames.Contains(slot) || string.IsNullOrWhiteSpace(id) || slot == PluginUiSlots.ComposerPanel)
         {
             Logger.Warning("plugin slot UI rejected plugin={Plugin} slot={Slot} id={Id}", pluginId, slot, id);
             return;
@@ -198,33 +206,68 @@ public sealed class PluginUiService
 
         var entryId = $"{pluginId}:{slot}:{id}";
         var entry = new PluginUiSlotEntry(entryId, pluginId, slot, id, view, onAction);
-        lock (_sync)
+        ReplaceSlot(entry);
+    }
+
+    /// <summary>注册（或覆盖）一个只属于某个会话的常驻插件 UI（支持 composer.panel 与 composer.leading）。</summary>
+    public void RegisterSessionSlot(
+        string pluginId,
+        string sessionId,
+        string slot,
+        string id,
+        PluginUiView view,
+        Func<PluginUiResult, Task>? onAction)
+    {
+        if (!SessionSlotNames.Contains(slot) || string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(sessionId))
         {
-            var index = _slots.FindIndex(item => string.Equals(item.EntryId, entryId, StringComparison.Ordinal));
-            if (index >= 0) _slots[index] = entry;
-            else _slots.Add(entry);
+            Logger.Warning("plugin session slot UI rejected plugin={Plugin} slot={Slot} id={Id} session={Session}",
+                pluginId, slot, id, sessionId);
+            return;
         }
 
-        RaiseSlotsChanged();
+        if (!TryValidateSlotView(slot, view, out var error))
+        {
+            Logger.Warning("plugin slot UI rejected plugin={Plugin} slot={Slot}: {Error}", pluginId, slot, error);
+            return;
+        }
+
+        var entryId = SessionEntryId(pluginId, slot, sessionId, id);
+        ReplaceSlot(new PluginUiSlotEntry(entryId, pluginId, slot, id, view, onAction, sessionId));
     }
 
     /// <summary>更新插槽项视图，保留已注册的操作回调。</summary>
     public bool UpdateSlot(string pluginId, string slot, string id, PluginUiView view)
     {
-        if (!SlotNames.Contains(slot) || string.IsNullOrWhiteSpace(id)) return false;
+        if (!SlotNames.Contains(slot) || string.IsNullOrWhiteSpace(id) || slot == PluginUiSlots.ComposerPanel)
+            return false;
+
+        return UpdateEntry($"{pluginId}:{slot}:{id}", pluginId, slot, view);
+    }
+
+    /// <summary>更新会话级插槽项视图，保留已注册的操作回调。</summary>
+    public bool UpdateSessionSlot(string pluginId, string sessionId, string slot, string id, PluginUiView view)
+    {
+        if (!SessionSlotNames.Contains(slot) || string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(sessionId))
+            return false;
+
+        return UpdateEntry(SessionEntryId(pluginId, slot, sessionId, id), pluginId, slot, view);
+    }
+
+    private bool UpdateEntry(string entryId, string pluginId, string slot, PluginUiView view)
+    {
         if (!TryValidateSlotView(slot, view, out var error))
         {
             Logger.Warning("plugin slot UI update rejected plugin={Plugin} slot={Slot}: {Error}", pluginId, slot, error);
             return false;
         }
 
-        var entryId = $"{pluginId}:{slot}:{id}";
         lock (_sync)
         {
             var index = _slots.FindIndex(item => string.Equals(item.EntryId, entryId, StringComparison.Ordinal));
             if (index < 0) return false;
             var old = _slots[index];
-            _slots[index] = new PluginUiSlotEntry(old.EntryId, old.PluginId, old.Slot, old.Id, view, old.OnAction);
+            _slots[index] = new PluginUiSlotEntry(
+                old.EntryId, old.PluginId, old.Slot, old.Id, view, old.OnAction, old.SessionId);
         }
 
         RaiseSlotsChanged();
@@ -234,7 +277,31 @@ public sealed class PluginUiService
     /// <summary>注销一个插槽项。</summary>
     public bool UnregisterSlot(string pluginId, string slot, string id)
     {
-        var entryId = $"{pluginId}:{slot}:{id}";
+        if (slot == PluginUiSlots.ComposerPanel) return false;
+        return RemoveEntry($"{pluginId}:{slot}:{id}");
+    }
+
+    /// <summary>注销一个会话级插槽项。</summary>
+    public bool UnregisterSessionSlot(string pluginId, string sessionId, string slot, string id)
+    {
+        if (!SessionSlotNames.Contains(slot) || string.IsNullOrWhiteSpace(sessionId)) return false;
+        return RemoveEntry(SessionEntryId(pluginId, slot, sessionId, id));
+    }
+
+    private void ReplaceSlot(PluginUiSlotEntry entry)
+    {
+        lock (_sync)
+        {
+            var index = _slots.FindIndex(item => string.Equals(item.EntryId, entry.EntryId, StringComparison.Ordinal));
+            if (index >= 0) _slots[index] = entry;
+            else _slots.Add(entry);
+        }
+
+        RaiseSlotsChanged();
+    }
+
+    private bool RemoveEntry(string entryId)
+    {
         lock (_sync)
         {
             var removed = _slots.RemoveAll(item => string.Equals(item.EntryId, entryId, StringComparison.Ordinal)) > 0;
@@ -244,6 +311,9 @@ public sealed class PluginUiService
         RaiseSlotsChanged();
         return true;
     }
+
+    private static string SessionEntryId(string pluginId, string slot, string sessionId, string id) =>
+        $"{pluginId}:{slot}:session:{sessionId}:{id}";
 
     /// <summary>移除某个插件的全部插槽项（插件停用/卸载/加载失败时调用）。</summary>
     public void UnregisterPlugin(string pluginId)
@@ -255,6 +325,21 @@ public sealed class PluginUiService
         }
 
         RaiseSlotsChanged();
+    }
+
+    /// <summary>移除某个已删除会话的全部会话级插槽项；全局插槽不受影响。</summary>
+    public bool UnregisterSession(string sessionId)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId)) return false;
+
+        lock (_sync)
+        {
+            if (_slots.RemoveAll(item => string.Equals(item.SessionId, sessionId, StringComparison.Ordinal)) == 0)
+                return false;
+        }
+
+        RaiseSlotsChanged();
+        return true;
     }
 
     /// <summary>触发某个插槽项的操作回调；返回 false 表示插槽项不存在或回调失败。</summary>

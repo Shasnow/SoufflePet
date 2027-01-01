@@ -100,6 +100,7 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
     private readonly ISkillService _skills;
     private readonly SettingsApi _settingsApi;
     private readonly PluginUiService _pluginUi;
+    private readonly IPluginService _plugins;
     private bool _disposed;
 
     /// <summary>session.updated 合帧窗口：并发生成时各会话会连续改摘要，窗口内只推一次全量列表。</summary>
@@ -119,7 +120,8 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         IMcpConfigStore mcpConfig,
         ISkillService skills,
         SettingsApi settingsApi,
-        PluginUiService pluginUi)
+        PluginUiService pluginUi,
+        IPluginService plugins)
     {
         _window = window;
         _sessions = sessions;
@@ -132,6 +134,7 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         _skills = skills;
         _settingsApi = settingsApi;
         _pluginUi = pluginUi;
+        _plugins = plugins;
 
         _sessions.OpsProduced += OnSessionOps;
         _sessions.SessionsChanged += OnSessionsChanged;
@@ -163,7 +166,8 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
     }
 
     private IReadOnlyList<PluginUiSlotDto> MapPluginUiSlots() =>
-        [.. _pluginUi.Slots.Select(entry => new PluginUiSlotDto(entry.EntryId, entry.PluginId, entry.Slot, entry.View, entry.Id))];
+        [.. _pluginUi.Slots.Select(entry =>
+            new PluginUiSlotDto(entry.EntryId, entry.PluginId, entry.Slot, entry.View, entry.Id, entry.SessionId))];
 
     private void OnPluginUiSlotsChanged()
     {
@@ -396,7 +400,10 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
                     return null;
                 }
                 case "chat.command.list":
-                    return new { commands = MapSlashCommands() };
+                {
+                    var pluginCommands = await _plugins.GetCommandsAsync(cancellationToken).ConfigureAwait(false);
+                    return new { commands = MapSlashCommands(SlashCommands.ListCommands(pluginCommands)) };
+                }
                 case "chat.skill.list":
                 {
                     // 技能目录跟着会话工作区走：命令面板按目标会话的 workspace 扫描，
@@ -419,7 +426,9 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
 
                     // 草稿由界面提交命令时自行清空并同步，宿主不碰草稿：命令可能跑几分钟（/compact），
                     // 期间用户输入的新内容不能被命令成功后的回调冲掉。
-                    var result = await SlashCommands.ExecuteAsync(session, text, fromPlatform: false)
+                    var pluginCommands = await _plugins.GetCommandsAsync(cancellationToken).ConfigureAwait(false);
+                    var result = await SlashCommands.ExecuteAsync(session, text, fromPlatform: false, pluginCommands,
+                            cancellationToken)
                         .ConfigureAwait(false);
 
                     return new SlashCommandResultDto(result.Success, result.CommandName, result.Message,
@@ -724,9 +733,9 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
     private static IReadOnlyList<WorkspaceDto> MapWorkspaces(IReadOnlyList<ChatWorkspaceState> workspaces) =>
         [.. workspaces.Select(workspace => new WorkspaceDto(workspace.Path, workspace.Name))];
 
-    /// <summary>命令目录：定义是 Core 里的静态表，界面只用来渲染菜单与预览。</summary>
-    private static IReadOnlyList<SlashCommandDto> MapSlashCommands() =>
-        [.. SlashCommandCatalog.All.Select(command => new SlashCommandDto(
+    /// <summary>命令目录：内置命令与插件命令合并后的定义，界面只用来渲染菜单与预览。</summary>
+    private static IReadOnlyList<SlashCommandDto> MapSlashCommands(IReadOnlyList<SlashCommandDefinition> commands) =>
+        [.. commands.Select(command => new SlashCommandDto(
             command.Name,
             command.Usage,
             command.Summary,

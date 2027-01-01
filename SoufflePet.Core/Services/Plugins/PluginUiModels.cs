@@ -73,9 +73,10 @@ public sealed class PluginUiSlotEntry(
     string slot,
     string id,
     PluginUiView view,
-    Func<PluginUiResult, Task>? onAction)
+    Func<PluginUiResult, Task>? onAction,
+    string? sessionId = null)
 {
-    /// <summary>宿主生成的唯一 id（pluginId:slot:id），前端按它回传操作。</summary>
+    /// <summary>宿主生成的唯一 id（pluginId:slot:id，会话级包含 sessionId），前端按它回传操作。</summary>
     public string EntryId { get; } = entryId;
 
     public string PluginId { get; } = pluginId;
@@ -87,6 +88,9 @@ public sealed class PluginUiSlotEntry(
     public string Id { get; } = id;
 
     public PluginUiView View { get; } = view;
+
+    /// <summary>会话级插槽所属的会话 id；全局插槽为 null。</summary>
+    public string? SessionId { get; } = string.IsNullOrWhiteSpace(sessionId) ? null : sessionId;
 
     internal Func<PluginUiResult, Task>? OnAction { get; } = onAction;
 }

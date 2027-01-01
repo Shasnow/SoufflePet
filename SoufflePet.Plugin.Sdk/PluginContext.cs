@@ -17,8 +17,11 @@ public sealed class PluginContext(
     JsonElement? configuration,
     ILogger logger,
     IPluginUi ui,
-    Func<JsonElement, CancellationToken, Task> saveConfiguration)
+    Func<JsonElement, CancellationToken, Task> saveConfiguration,
+    Func<string?>? currentSessionId = null)
 {
+    private readonly Func<string?>? _currentSessionId = currentSessionId;
+
     /// <summary>插件 id（取自 plugin.json）。</summary>
     public string PluginId { get; } = pluginId;
 
@@ -36,6 +39,19 @@ public sealed class PluginContext(
 
     /// <summary>插件 UI 能力：展示插件自定义的声明式界面并等待用户操作；界面不可用、关闭或取消时返回 null。</summary>
     public IPluginUi Ui { get; } = ui;
+
+    /// <summary>
+    /// 当前插件工具调用/命令所属的会话 id；不在会话上下文内时为 null。
+    /// 用于按会话保存插件状态（例如任务清单与计划模式）。
+    /// </summary>
+    public string? CurrentSessionId
+    {
+        get
+        {
+            var value = _currentSessionId?.Invoke();
+            return string.IsNullOrWhiteSpace(value) ? null : value;
+        }
+    }
 
     /// <summary>
     /// 由插件主动保存自己的配置：宿主写入 plugin-configs 并更新清单配置，不重载当前插件实例。

@@ -110,6 +110,12 @@ describe('MessageList', () => {
     const { container } = render(<MessageList sessionId="s1" messages={messages} generating={false} />)
 
     expect(screen.getByText('过程 · 思考 1 · 工具 1')).toBeTruthy()
+    // 折叠条图标合并为一个槽位：平时显示工具图标，hover / 聚焦时换成展开箭头
+    const processButton = screen.getByRole('button', { name: '展开本轮过程' })
+    const icons = processButton.querySelectorAll('svg')
+    expect(icons).toHaveLength(2)
+    expect(icons[0].getAttribute('class')).toContain('group-hover/process:opacity-0')
+    expect(icons[1].getAttribute('class')).toContain('group-hover/process:opacity-100')
     expect(container.querySelector('[data-kind="reasoning"]')).toBeNull()
     expect(container.querySelector('[data-kind="tool"]')).toBeNull()
     expect(screen.getByText('已经改好了')).toBeTruthy()

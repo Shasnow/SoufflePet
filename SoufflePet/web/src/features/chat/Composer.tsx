@@ -95,7 +95,15 @@ interface DetachedPalette {
 export function Composer({ chat, hero = false }: ComposerProps) {
   const petName = useAppStore((state) => state.pet.name)
   const pluginUiSlots = useAppStore((state) => state.pluginUiSlots)
-  const leadingSlots = pluginUiSlots.filter((slot) => slot.slot === 'composer.leading')
+  // 全局插槽在任意会话都显示；会话级插槽只在该会话显示
+  const matchesSession = (slot: { sessionId?: string | null }) =>
+    !slot.sessionId || slot.sessionId === chat.sessionId
+  const leadingSlots = pluginUiSlots.filter(
+    (slot) => slot.slot === 'composer.leading' && matchesSession(slot),
+  )
+  const panelSlots = pluginUiSlots.filter(
+    (slot) => slot.slot === 'composer.panel' && slot.sessionId === chat.sessionId,
+  )
   const setDraft = useChatStore((state) => state.setDraft)
   const applyOps = useChatStore((state) => state.applyOps)
   const pushToast = useToastStore((state) => state.push)
@@ -519,6 +527,14 @@ export function Composer({ chat, hero = false }: ComposerProps) {
 
   return (
     <div className="composer-wrap mx-auto w-full max-w-(--composer-max) flex-none px-6" ref={composerRef}>
+      {panelSlots.map((slot) => (
+        <div
+          key={slot.entryId}
+          className="mb-2.5 rounded-lg border border-line bg-surface-2 px-3.5 py-2.5 text-text-1 shadow-1"
+        >
+          <PluginUiSlot entry={slot} />
+        </div>
+      ))}
       {panelMessages.map((message) =>
         message.pluginUi ? (
           <PluginUi key={message.id} sessionId={sessionId} state={message.pluginUi} variant="panel" />

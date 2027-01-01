@@ -218,21 +218,40 @@ public sealed partial class ChatSession
     }
 
     /// <summary>
-    /// 组装真正发给模型的用户消息：只有开启时间感知时附加当前时间。
+    /// 组装真正发给模型的用户消息：开启时间感知时附加当前时间；插件按会话贡献的提醒作为独立的
+    /// &lt;system_reminder&gt; 块追加在末尾（例如计划模式说明），不修改系统提示词。
     /// 旧对话不再自动注入。
     /// </summary>
-    private string BuildUserRequestText(string messageText)
+    private string BuildUserRequestText(string messageText, string? pluginReminder = null)
     {
-        if (!_settings.TimeAwarenessEnabled) return messageText;
+        var builder = new StringBuilder(messageText);
+        if (_settings.TimeAwarenessEnabled)
+        {
+            var now = DateTimeOffset.Now;
+            var context = new StringBuilder()
+                .Append("当前时间 ")
+                .Append(now.ToString("yyyy-MM-dd HH:mm:ss dddd", CultureInfo.GetCultureInfo("zh-CN")))
+                .Append(" UTC").Append(now.ToString("zzz", CultureInfo.CurrentCulture))
+                .Append(' ').Append(TimeZoneInfo.Local.Id);
 
-        var now = DateTimeOffset.Now;
-        var context = new StringBuilder()
-            .Append("当前时间 ")
-            .Append(now.ToString("yyyy-MM-dd HH:mm:ss dddd", CultureInfo.GetCultureInfo("zh-CN")))
-            .Append(" UTC").Append(now.ToString("zzz", CultureInfo.CurrentCulture))
-            .Append(' ').Append(TimeZoneInfo.Local.Id);
+            builder.Append("\n\n").Append(SystemInfoOpen).Append('\n').Append(context).Append('\n').Append(SystemInfoClose);
+        }
 
-        return $"{messageText}\n\n{SystemInfoOpen}\n{context}\n{SystemInfoClose}";
+        if (!string.IsNullOrWhiteSpace(pluginReminder))
+        {
+            builder.Append("\n\n").Append(SystemInfoOpen).Append('\n')
+                .Append(pluginReminder.Trim()).Append('\n').Append(SystemInfoClose);
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>读取已启用插件为本会话准备的本轮消息提醒；多个插件按顺序拼接，用空行分隔。</summary>
+    private async Task<string?> BuildPluginReminderAsync(CancellationToken cancellationToken)
+    {
+        if (_plugins is null) return null;
+        var reminders = await _plugins.BuildUserMessageRemindersAsync(Id, cancellationToken).ConfigureAwait(false);
+        return reminders.Count == 0 ? null : string.Join("\n\n", reminders);
     }
 
     /// <summary>

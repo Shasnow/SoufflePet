@@ -82,6 +82,11 @@ public sealed partial class ChatSessionManager
         {
             await draft.DisposeAsync().ConfigureAwait(false);
             _store.DeleteDraft(discardedRecord.Id, discardedRecord.WorkspacePath);
+            if (_plugins is not null)
+            {
+                await _plugins.NotifySessionDeletedAsync(discardedRecord.Id, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
         }
 
         Logger.Information("draft session created id={Id} workspace={Workspace}", record.Id, full);

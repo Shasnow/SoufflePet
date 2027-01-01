@@ -14,7 +14,8 @@ public sealed class ChatSessionFactory(
     ILlmChatService llm,
     PluginUiService pluginUi,
     ChatFileService files,
-    IStatisticsService statistics)
+    IStatisticsService statistics,
+    IPluginService? plugins = null)
 {
     internal ChatSession Create(SessionRecord record, ChatSessionStore store) => new(
         record.Id,
@@ -28,7 +29,10 @@ public sealed class ChatSessionFactory(
         files,
         statistics,
         // 草稿切换工作区时只需要换落盘目标，不搬动会话目录
-        workspacePath => store.SessionDirectory(record.Id, workspacePath));
+        workspacePath => store.SessionDirectory(record.Id, workspacePath),
+        plugins);
+
+    internal IPluginService? Plugins => plugins;
 }
 
 /// <summary>
@@ -46,6 +50,7 @@ public sealed partial class ChatSessionManager : IAsyncDisposable, IDisposable
     private readonly ChatSessionStore _store;
     private readonly ChatSessionFactory _factory;
     private readonly SouffleSettings _settings;
+    private readonly IPluginService? _plugins;
     private readonly Dictionary<string, ChatSession> _open = new(StringComparer.Ordinal);
     private readonly List<SessionRecord> _records;
 
@@ -74,6 +79,7 @@ public sealed partial class ChatSessionManager : IAsyncDisposable, IDisposable
         _settings = settings;
         _factory = factory;
         _store = store;
+        _plugins = factory.Plugins;
 
         // 闲置卸载：定期扫描已打开会话，关闭既非活动又长时间没有交互的实例
         _idleUnloadTimeout = idleUnloadTimeout ?? DefaultIdleUnloadTimeout;

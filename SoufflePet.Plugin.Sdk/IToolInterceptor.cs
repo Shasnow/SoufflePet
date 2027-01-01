@@ -26,6 +26,12 @@ public sealed record ToolCallInfo(
 public interface IToolInterceptor
 {
     /// <summary>
+    /// 拦截器执行顺序：数值越小越先执行，相同值按插件发现顺序。
+    /// 需要先于其它拦截器做拒绝判断的拦截器（如计划模式的只读拦截）可返回负数。
+    /// </summary>
+    int Order => 0;
+
+    /// <summary>
     /// 执行一次工具调用。<see cref="InvokeAsync" /> 可以调用 <paramref name="next" /> 继续执行后续拦截器与实际工具；
     /// 不调用 <paramref name="next" /> 时返回的内容将直接作为工具结果交给模型。
     /// 拦截器抛出的异常由宿主兜底并返回错误文本，不会继续执行后续工具。

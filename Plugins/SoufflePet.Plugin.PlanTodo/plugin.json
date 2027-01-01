@@ -1,0 +1,10 @@
+{
+  "id": "plan-todo",
+  "name": "计划与任务",
+  "version": "1.0.0",
+  "author": "SoufflePet",
+  "description": "提供 /plan 命令、submit_plan 与 todo 工具：计划模式下先只读调研并等待用户批准计划，todo 在输入卡上方显示任务进度",
+  "assembly": "SoufflePet.Plugin.PlanTodo.dll",
+  "entryType": "SoufflePet.Plugins.PlanTodo.PlanTodoPlugin",
+  "timeoutSeconds": 3600
+}

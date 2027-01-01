@@ -73,6 +73,7 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
     private readonly SouffleSettings _settings;
     private readonly ILlmChatService _llm;
     private readonly PluginUiService _pluginUi;
+    private readonly IPluginService? _plugins;
     private readonly ChatFileService _files;
     private readonly IStatisticsService _statistics;
     private readonly TranscriptStore _transcript;
@@ -125,7 +126,8 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
         PluginUiService pluginUi,
         ChatFileService files,
         IStatisticsService statistics,
-        Func<string?, string>? directoryResolver = null)
+        Func<string?, string>? directoryResolver = null,
+        IPluginService? plugins = null)
     {
         Id = id;
         _directoryResolver = directoryResolver;
@@ -135,6 +137,7 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
         _settings = settings;
         _llm = llm;
         _pluginUi = pluginUi;
+        _plugins = plugins;
         _files = files;
         _statistics = statistics;
 

@@ -23,20 +23,22 @@ export function ProcessGroup({ sessionId, group, expanded, generating, onToggle 
       <div className="bubble bubble-process relative max-w-[min(90%,720px)] overflow-hidden rounded-lg border border-dashed border-line bg-surface-1 p-0 text-text-1">
         <button
           type="button"
-          className={collapseHeadClass}
+          className={`${collapseHeadClass} group/process`}
           aria-expanded={expanded}
           aria-label={expanded ? '收起本轮过程' : '展开本轮过程'}
           onClick={onToggle}
         >
-          <ChevronDown
-            size={13}
-            className="flex-none"
-            style={{
-              transform: expanded ? 'rotate(0deg)' : 'rotate(-90deg)',
-              transition: 'transform 120ms ease',
-            }}
-          />
-          <Layers size={13} className="flex-none" />
+          <span className="relative inline-flex h-[13px] w-[13px] flex-none items-center justify-center">
+            <Layers
+              size={13}
+              className="absolute transition-opacity duration-[120ms] ease-[ease] group-hover/process:opacity-0 group-focus-visible/process:opacity-0"
+            />
+            <ChevronDown
+              size={13}
+              className="absolute opacity-0 transition-[opacity,transform] duration-[120ms] ease-[ease] group-hover/process:opacity-100 group-focus-visible/process:opacity-100"
+              style={{ transform: expanded ? 'rotate(0deg)' : 'rotate(-90deg)' }}
+            />
+          </span>
           <span className={collapseTitleClass}>{describeProcess(group)}</span>
         </button>
       </div>

@@ -102,8 +102,14 @@ public sealed record ToolDetailDto(
 /// <summary>插件 UI 消息：所属插件与声明式组件树，前端用通用渲染器绘制。</summary>
 public sealed record PluginUiStateDto(string UiId, string PluginId, PluginUiView View);
 
-/// <summary>注册在宿主界面插槽里的常驻插件 UI 项。</summary>
-public sealed record PluginUiSlotDto(string EntryId, string PluginId, string Slot, PluginUiView View, string? Id = null);
+/// <summary>注册在宿主界面插槽里的常驻插件 UI 项；sessionId 非空表示只属于该会话。</summary>
+public sealed record PluginUiSlotDto(
+    string EntryId,
+    string PluginId,
+    string Slot,
+    PluginUiView View,
+    string? Id = null,
+    string? SessionId = null);
 
 public sealed record ChatMessageDto(
     string Id,

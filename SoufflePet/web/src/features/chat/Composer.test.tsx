@@ -108,6 +108,64 @@ describe('Composer', () => {
     expect(screen.getByRole('button', { name: '插件入口' })).toBeTruthy()
   })
 
+  it('shows only session-scoped leading and panel slots for the current session', () => {
+    useAppStore.setState({
+      pluginUiSlots: [
+        {
+          entryId: 'demo:composer.leading:global',
+          pluginId: 'demo',
+          slot: 'composer.leading',
+          view: {
+            title: null,
+            dismissible: false,
+            content: { type: 'button', actionId: 'global', text: '全局入口' },
+          },
+        },
+        {
+          entryId: 'demo:composer.leading:session:s2:mode',
+          pluginId: 'demo',
+          slot: 'composer.leading',
+          sessionId: 's2',
+          view: {
+            title: null,
+            dismissible: false,
+            content: { type: 'button', actionId: 'other', text: '别的会话入口' },
+          },
+        },
+        {
+          entryId: 'plan-todo:composer.panel:session:s1:status',
+          pluginId: 'plan-todo',
+          slot: 'composer.panel',
+          sessionId: 's1',
+          view: {
+            title: null,
+            dismissible: false,
+            content: {
+              type: 'stack',
+              children: [{ type: 'text', text: '任务进度 1/2' }],
+            },
+          },
+        },
+        {
+          entryId: 'plan-todo:composer.panel:session:s2:status',
+          pluginId: 'plan-todo',
+          slot: 'composer.panel',
+          sessionId: 's2',
+          view: {
+            title: null,
+            dismissible: false,
+            content: { type: 'text', text: '别的会话进度' },
+          },
+        },
+      ],
+    })
+    render(<Harness />)
+    expect(screen.getByText('全局入口')).toBeTruthy()
+    expect(screen.getByText('任务进度 1/2')).toBeTruthy()
+    expect(screen.queryByText('别的会话入口')).toBeNull()
+    expect(screen.queryByText('别的会话进度')).toBeNull()
+  })
+
   it('sends on Enter and not on Shift+Enter', async () => {
     render(<Harness />)
     const input = screen.getByLabelText('输入消息') as HTMLTextAreaElement

@@ -407,37 +407,55 @@ export function handleSlashKey(
 }
 
 let catalogPromise: Promise<SlashCommandDto[]> | null = null
+let catalogVersion = 0
+const catalogListeners = new Set<() => void>()
+
+/** 插件启停/导入后让命令目录缓存失效，并通知已挂载的组件重新拉取。 */
+export function invalidateSlashCommands(): void {
+  catalogPromise = null
+  catalogVersion += 1
+  for (const listener of [...catalogListeners]) listener()
+}
 
 /** 读取宿主侧的命令目录（进程内缓存；空结果不缓存，下次挂载时重试）。 */
 export function loadSlashCommands(): Promise<SlashCommandDto[]> {
   if (!catalogPromise) {
-    catalogPromise = invoke<{ commands: SlashCommandDto[] }>('chat.command.list')
+    const version = catalogVersion
+    const request: Promise<SlashCommandDto[]> = invoke<{ commands: SlashCommandDto[] }>('chat.command.list')
       .then((result) => {
         const commands = result?.commands ?? []
-        // 宿主还没就绪（或确实没有命令）时不缓存，下次重新拉取
-        if (commands.length === 0) catalogPromise = null
+        // 宿主还没就绪（或确实没有命令）时不缓存，下次重新拉取；已被失效的旧请求不改新缓存
+        if (catalogPromise === request && version === catalogVersion && commands.length === 0) catalogPromise = null
         return commands
       })
       .catch(() => {
-        catalogPromise = null
+        if (catalogPromise === request && version === catalogVersion) catalogPromise = null
         return []
       })
+    catalogPromise = request
   }
 
   return catalogPromise
 }
 
-/** 组件用的命令目录：首帧为空，宿主返回后填充（期间输入仍是普通文本）。 */
+/** 组件用的命令目录：首帧为空，宿主返回后填充（期间输入仍是普通文本）；插件启停后自动刷新。 */
 export function useSlashCommands(): SlashCommandDto[] {
   const [commands, setCommands] = useState<SlashCommandDto[]>([])
 
   useEffect(() => {
     let alive = true
-    void loadSlashCommands().then((list) => {
-      if (alive) setCommands(list)
-    })
+    const load = () => {
+      const version = catalogVersion
+      void loadSlashCommands().then((list) => {
+        if (alive && version === catalogVersion) setCommands(list)
+      })
+    }
+
+    load()
+    catalogListeners.add(load)
     return () => {
       alive = false
+      catalogListeners.delete(load)
     }
   }, [])
 

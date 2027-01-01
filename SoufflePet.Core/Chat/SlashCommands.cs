@@ -2,6 +2,9 @@
 // Copyright (C) 2026 Shasnow
 
 using System.Text;
+using Serilog;
+using SoufflePet.Core.Services.Plugins;
+using SoufflePet.Plugin.Sdk;
 
 namespace SoufflePet.Core.Chat;
 
@@ -146,10 +149,13 @@ public static class SlashCommandCatalog
     }
 
     /// <summary>/help 的正文：列出全部命令与用法；从消息平台执行时只列平台可用的命令。</summary>
-    public static string HelpText(bool fromPlatform = false)
+    public static string HelpText(bool fromPlatform = false) => HelpText(All, fromPlatform);
+
+    /// <summary>按给定命令集合生成 /help 正文（内置命令 + 插件命令）。</summary>
+    public static string HelpText(IReadOnlyList<SlashCommandDefinition> commands, bool fromPlatform = false)
     {
         var builder = new StringBuilder("可用命令：");
-        foreach (var command in All)
+        foreach (var command in commands)
         {
             if (fromPlatform && !command.AllowFromPlatform) continue;
             builder.Append('\n').Append(command.Usage).Append(" · ").Append(command.Summary);
@@ -281,6 +287,107 @@ public static class SlashCommandFuzzy
 /// </summary>
 public static class SlashCommands
 {
+    private static readonly ILogger Logger = Log.ForContext(typeof(SlashCommands));
+
+    private sealed record ResolvedCommand(SlashCommandDefinition Definition, PluginCommandRegistration? Plugin);
+
+    /// <summary>合并内置命令与插件命令后的完整目录（插件命令按发现顺序，冲突项被跳过）。</summary>
+    public static IReadOnlyList<SlashCommandDefinition> ListCommands(
+        IReadOnlyList<PluginCommandRegistration>? pluginCommands = null) =>
+        [.. BuildCatalog(pluginCommands).Select(item => item.Definition)];
+
+    /// <summary>按命令名或别名查找（内置优先，其次插件命令）。</summary>
+    public static SlashCommandDefinition? FindCommand(
+        string? name,
+        IReadOnlyList<PluginCommandRegistration>? pluginCommands = null) =>
+        FindInCatalog(BuildCatalog(pluginCommands), name)?.Definition;
+
+    private static List<ResolvedCommand> BuildCatalog(IReadOnlyList<PluginCommandRegistration>? pluginCommands)
+    {
+        var result = new List<ResolvedCommand>();
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var command in SlashCommandCatalog.All)
+        {
+            result.Add(new ResolvedCommand(command, null));
+            used.Add(command.Name);
+            foreach (var alias in command.AliasList) used.Add(alias);
+        }
+
+        if (pluginCommands is null) return result;
+
+        foreach (var registration in pluginCommands)
+        {
+            var command = registration.Command;
+            var name = command.Name?.Trim() ?? string.Empty;
+            if (name.Length == 0 || name.StartsWith('/') || name.Any(char.IsWhiteSpace)
+                || command.Handler is null || string.IsNullOrWhiteSpace(command.Summary))
+            {
+                Logger.Warning("plugin command rejected plugin={Plugin} name={Name}", registration.PluginId, command.Name);
+                continue;
+            }
+
+            var aliases = new List<string>();
+            var invalid = false;
+            foreach (var raw in command.AliasList)
+            {
+                var alias = raw?.Trim() ?? string.Empty;
+                if (alias.Length == 0 || alias.StartsWith('/') || alias.Any(char.IsWhiteSpace))
+                {
+                    invalid = true;
+                    break;
+                }
+                aliases.Add(alias);
+            }
+
+            if (invalid)
+            {
+                Logger.Warning("plugin command rejected plugin={Plugin} name={Name}: 别名不合法",
+                    registration.PluginId, name);
+                continue;
+            }
+
+            var keys = new List<string> { name };
+            keys.AddRange(aliases);
+            if (keys.Any(used.Contains))
+            {
+                Logger.Warning("plugin command skipped plugin={Plugin} name={Name}: 与已有命令或别名冲突",
+                    registration.PluginId, name);
+                continue;
+            }
+
+            var definition = new SlashCommandDefinition(
+                name,
+                command.Summary.Trim(),
+                command.Description?.Trim() ?? string.Empty,
+                string.IsNullOrWhiteSpace(command.ArgumentLabel)
+                    ? SlashCommandArgumentKind.None
+                    : SlashCommandArgumentKind.Text,
+                string.IsNullOrWhiteSpace(command.ArgumentLabel) ? null : command.ArgumentLabel,
+                aliases.Count > 0 ? aliases : null,
+                command.AllowFromPlatform);
+            result.Add(new ResolvedCommand(definition, registration));
+            foreach (var key in keys) used.Add(key);
+        }
+
+        return result;
+    }
+
+    private static ResolvedCommand? FindInCatalog(IReadOnlyList<ResolvedCommand> catalog, string? name)
+    {
+        var key = SlashCommandCatalog.NormalizeName(name);
+        if (key.Length == 0) return null;
+
+        foreach (var item in catalog)
+        {
+            var command = item.Definition;
+            if (string.Equals(command.Name, key, StringComparison.OrdinalIgnoreCase)) return item;
+            if (command.AliasList.Any(alias => string.Equals(alias, key, StringComparison.OrdinalIgnoreCase)))
+                return item;
+        }
+
+        return null;
+    }
+
     /// <summary>
     /// 执行一条命令。失败不抛异常：返回 <see cref="SlashCommandResult.Success" /> = false 与可读原因，
     /// 界面提示、平台消息回执都用同一份文案。
@@ -293,18 +400,22 @@ public static class SlashCommands
     public static async Task<SlashCommandResult> ExecuteAsync(
         ChatSession session,
         string? text,
-        bool fromPlatform = false)
+        bool fromPlatform = false,
+        IReadOnlyList<PluginCommandRegistration>? pluginCommands = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(session);
 
         if (!SlashCommandParser.TryParse(text, out var input))
             return new SlashCommandResult(false, string.Empty, "这不是命令。");
 
-        var command = SlashCommandCatalog.Find(input.Name);
-        if (command is null)
+        var catalog = BuildCatalog(pluginCommands);
+        var resolved = FindInCatalog(catalog, input.Name);
+        if (resolved is null)
             return new SlashCommandResult(false, input.Name,
                 $"没有 /{input.Name} 这条命令，输入 /help 查看全部命令。");
 
+        var command = resolved.Definition;
         SlashCommandResult result;
         try
         {
@@ -312,6 +423,11 @@ public static class SlashCommands
             {
                 result = new SlashCommandResult(false, command.Name,
                     $"{command.Usage} 只能在桌面端主窗口执行，消息平台里不支持。");
+            }
+            else if (resolved.Plugin is { } plugin)
+            {
+                result = await ExecutePluginCommandAsync(session, plugin, command, input.Argument, fromPlatform,
+                    cancellationToken).ConfigureAwait(false);
             }
             else if (command.Name == "model")
                 result = await SelectModelAsync(session, input.Argument).ConfigureAwait(false);
@@ -324,7 +440,8 @@ public static class SlashCommands
             else if (command.Name == "rewind")
                 result = await RewindAsync(session, input.Argument).ConfigureAwait(false);
             else if (command.Name == "help")
-                result = new SlashCommandResult(true, command.Name, SlashCommandCatalog.HelpText(fromPlatform));
+                result = new SlashCommandResult(true, command.Name, SlashCommandCatalog.HelpText(
+                    [.. catalog.Select(item => item.Definition)], fromPlatform));
             else
                 result = new SlashCommandResult(false, command.Name, $"没有 /{command.Name} 这条命令。");
         }
@@ -335,6 +452,32 @@ public static class SlashCommands
 
         await session.AddNoticeAsync(NoticeText(command, result)).ConfigureAwait(false);
         return result;
+    }
+
+    private static async Task<SlashCommandResult> ExecutePluginCommandAsync(
+        ChatSession session,
+        PluginCommandRegistration registration,
+        SlashCommandDefinition command,
+        string argument,
+        bool fromPlatform,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await registration.Command.Handler(
+                new PluginCommandContext(session.Id, argument, fromPlatform), cancellationToken).ConfigureAwait(false);
+            return new SlashCommandResult(
+                result.Success,
+                command.Name,
+                result.Message ?? string.Empty,
+                Skipped: result.Skipped);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.Warning(ex, "plugin command failed plugin={Plugin} command={Command}",
+                registration.PluginId, command.Name);
+            return new SlashCommandResult(false, command.Name, $"插件命令执行失败：{ex.Message}");
+        }
     }
 
     private static string NoticeText(SlashCommandDefinition command, SlashCommandResult result) =>

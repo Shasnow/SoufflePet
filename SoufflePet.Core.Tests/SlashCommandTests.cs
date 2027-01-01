@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using SoufflePet.Core.Chat;
 using SoufflePet.Core.Services.Plugins;
+using SoufflePet.Plugin.Sdk;
 using Xunit;
 
 namespace SoufflePet.Core.Tests;
@@ -208,6 +209,76 @@ public sealed class SlashCommandTests : IAsyncLifetime
         Assert.True(help.Success);
         Assert.Contains("/model", help.Message);
         Assert.DoesNotContain("/approval", help.Message);
+    }
+
+    [Fact]
+    public async Task PluginCommandsAreListedExecutedAndDesktopOnly()
+    {
+        var session = _manager.ActiveSession!;
+        var received = new List<PluginCommandContext>();
+        var command = new PluginSlashCommand(
+            "plan",
+            "进入或退出计划模式",
+            "切换计划模式",
+            (context, _) =>
+            {
+                received.Add(context);
+                return Task.FromResult(new PluginCommandResult(true, $"已执行：{context.Argument}"));
+            },
+            ArgumentLabel: "说明",
+            Aliases: ["p"],
+            AllowFromPlatform: false);
+        var commands = new[] { new PluginCommandRegistration("plan-todo", command) };
+
+        var catalog = SlashCommands.ListCommands(commands);
+        Assert.Contains(catalog, item => item.Name == "plan" && item.Usage == "/plan [说明]");
+        Assert.Equal("plan", SlashCommands.FindCommand("p", commands)!.Name);
+
+        var executed = await SlashCommands.ExecuteAsync(session, "/p 测试", pluginCommands: commands);
+        Assert.True(executed.Success);
+        Assert.Equal("plan", executed.CommandName);
+        Assert.Equal("已执行：测试", executed.Message);
+        var context = Assert.Single(received);
+        Assert.Equal(session.Id, context.SessionId);
+        Assert.Equal("测试", context.Argument);
+        Assert.False(context.FromPlatform);
+        Assert.Contains("已执行：测试", session.Snapshot.Messages.Last().Text);
+
+        var denied = await SlashCommands.ExecuteAsync(session, "/plan", fromPlatform: true, commands);
+        Assert.False(denied.Success);
+        Assert.Contains("只能在桌面端", denied.Message);
+        Assert.Single(received);
+
+        var help = await SlashCommands.ExecuteAsync(session, "/help", pluginCommands: commands);
+        Assert.True(help.Success);
+        Assert.Contains("/plan [说明]", help.Message);
+        var platformHelp = await SlashCommands.ExecuteAsync(session, "/help", fromPlatform: true, commands);
+        Assert.DoesNotContain("/plan", platformHelp.Message);
+    }
+
+    [Fact]
+    public async Task PluginCommandsWithConflictingNameOrAliasAreSkipped()
+    {
+        var handler = new Func<PluginCommandContext, CancellationToken, Task<PluginCommandResult>>(
+            (_, _) => Task.FromResult(new PluginCommandResult(true, "ok")));
+        var commands = new[]
+        {
+            new PluginCommandRegistration("demo", new PluginSlashCommand("plan", "计划", "说明", handler)),
+            new PluginCommandRegistration("demo2", new PluginSlashCommand("model", "冲突", "说明", handler)),
+            new PluginCommandRegistration("demo3", new PluginSlashCommand("other", "冲突别名", "说明", handler, Aliases: ["plan"])),
+            new PluginCommandRegistration("demo4", new PluginSlashCommand("help", "冲突", "说明", handler)),
+        };
+
+        var catalog = SlashCommands.ListCommands(commands);
+        Assert.Contains(catalog, item => item.Name == "plan");
+        Assert.DoesNotContain(catalog, item => item.Name == "other");
+        Assert.Equal(SlashCommandCatalog.All.Count + 1, catalog.Count);
+        Assert.Single(catalog, item => item.Name == "help");
+
+        var session = _manager.ActiveSession!;
+        var conflict = await SlashCommands.ExecuteAsync(session, "/other", pluginCommands: commands);
+        Assert.False(conflict.Success);
+        Assert.Contains("没有 /other", conflict.Message);
     }
 
     [Fact]

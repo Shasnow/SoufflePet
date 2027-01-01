@@ -136,7 +136,7 @@ dotnet test SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj            
 
 - **桌宠**：`get_expressions` / `set_expression` 列出与切换 Live2D 表情；`get_statistics` 查询陪伴时长、token 等统计。
 - **文件与命令**：`read_file` / `show_file` 读取或展示文件；`write_file` 新建或覆盖文本，`edit_file` 按顺序批量定向替换文本（一次调用多处编辑、失败整体不写盘）；`grep`、`glob` 搜索内容与路径（结果超限时落盘到会话目录）；`pwsh` 执行 PowerShell 7 命令。
-- **协作**：`ask_user` 向用户提问（由 `ask-user` 插件提供，内联在输入卡上方，支持逐题预设选项与自由输入）；`remember` / `forget` 读写长期记忆；`read_skill` 读取技能正文；`list_plugins` / `reload_plugins` / `set_plugin_enabled` 管理插件。
+- **协作**：`ask_user` 向用户提问（由 `ask-user` 插件提供，内联在输入卡上方，支持逐题预设选项与自由输入）；`todo` 规划任务并在输入卡上方追踪进度、`submit_plan` 在计划模式下提交计划等待批准（由 `plan-todo` 插件提供）；`remember` / `forget` 读写长期记忆；`read_skill` 读取技能正文；`list_plugins` / `reload_plugins` / `set_plugin_enabled` 管理插件。
 - **平台**：`list_platform_conversations`、`get_platform_messages`、`send_platform_message` 在不同消息平台会话间收发。
 
 窗口列表、截屏与键鼠操作由 `computer-use` 插件提供，浏览器操作由 `browser-use` 插件提供，联网搜索由 `web-search` 插件提供（需在插件配置中填写百度千帆 API Key）。向用户提问由 `ask-user` 插件提供，界面通过通用插件插槽 `composer.panel` 内联在输入卡上方。每轮最多 `MaxToolRounds` 次调用（默认 100）。工具调用前可由插件拦截器介入：内置 `approval` 插件通过插件 UI 展示自己绘制的确认卡片，并在输入框左下角操作区注册插件自绘的审批模式切换菜单（`manual` 每次确认 / `full` 直接放行，也可在「插件与扩展 → 审批系统」中配置 `mode` 与需要确认的 `tools` 列表）；停用该插件后工具直接执行。插件是进程内受信任代码，拦截器只是提醒，不是沙箱。工具调用与思考过程以折叠面板展示，标题会按工具生成摘要。
@@ -198,6 +198,7 @@ dotnet test SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj            
 | `browser-use` | 自带浏览器窗口（与主窗口共用 WebView2 用户数据目录）：打开网页、读取、点击、输入、滚动、后退、截图 |
 | `web-search` | 通过百度千帆 AI 搜索查询网页信息，返回网页标题、链接与摘要；在插件配置中填写 `apiKey` |
 | `ask-user` | 提供 `ask_user` 工具：在输入卡上方（`composer.panel` 插槽）逐题展示问题、预设选项与自由输入，全部答完后把问答结果回传给模型 |
+| `plan-todo` | 提供 `/plan` 切换计划模式（只读调研、`submit_plan` 提交计划并由用户批准后才执行）、`todo` 工具在输入卡上方追踪任务进度 |
 | `dsml-cleaner` | 清理模型正文中泄漏的 DSML 工具调用标记 |
 | `napcat` | 通过 NapCat 的 OneBot 11 正向 WebSocket 接入 QQ，被 @ 时提醒并按会话回复 |
 | `qqbot` | 通过 QQ 官方机器人 API v2 接入 QQ：群聊 @ 与单聊消息提醒桌宠；被动回复窗口用尽时可回退主动消息；支持在左侧导航栏「QQ 机器人」页面里用手机 QQ 扫码获取 AppID 与 Secret |
@@ -245,7 +246,7 @@ SoufflePet.sln
 ├─ SoufflePet.Core.Tests/        # xUnit（会话状态机、记忆、调度、token 格式）
 ├─ SoufflePet.Plugins.Tests/     # xUnit（插件消息解析）
 ├─ SoufflePet.Plugin.Sdk/        # 插件契约（清单、基类、配置表单、消息平台接口）
-├─ Plugins/                      # 内置插件：AskUser / WebSearch / ComputerUse / BrowserUse / DsmlCleaner / NapCat / QqBot
+├─ Plugins/                      # 内置插件：AskUser / PlanTodo / WebSearch / ComputerUse / BrowserUse / DsmlCleaner / NapCat / QqBot
 ├─ Live2DCSharpSDK.Framework/    # Cubism 框架层
 ├─ Live2DCSharpSDK.App/          # 应用封装
 ├─ Live2DCSharpSDK.OpenGL/       # OpenGL ES2 渲染后端

@@ -130,14 +130,20 @@ public sealed partial class ChatSession
         return null;
     }
 
-    /// <summary>去掉附加在用户消息末尾的系统信息块（时间等），避免把提醒文本带进标题素材。</summary>
+    /// <summary>去掉附加在用户消息末尾的全部系统信息块（时间、插件提醒等），避免把提醒文本带进标题素材。</summary>
     private static string StripSystemInfo(string text)
     {
-        var open = text.IndexOf(SystemInfoOpen, StringComparison.Ordinal);
-        var close = text.IndexOf(SystemInfoClose, StringComparison.Ordinal);
-        if (open >= 0 && close > open)
-            return (text[..open] + text[(close + SystemInfoClose.Length)..]).Trim();
-        return text.Trim();
+        var result = text;
+        while (true)
+        {
+            var open = result.IndexOf(SystemInfoOpen, StringComparison.Ordinal);
+            if (open < 0) break;
+            var close = result.IndexOf(SystemInfoClose, open + SystemInfoOpen.Length, StringComparison.Ordinal);
+            if (close < 0) break;
+            result = result[..open] + result[(close + SystemInfoClose.Length)..];
+        }
+
+        return result.Trim();
     }
 
     /// <summary>清理模型输出：去掉换行、引号与首尾标点，截到长度上限。</summary>
