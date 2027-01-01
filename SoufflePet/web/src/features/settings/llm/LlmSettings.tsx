@@ -28,7 +28,7 @@ export function LlmSettings() {
   const [fetchStatus, setFetchStatus] = useState('')
   const [showKey, setShowKey] = useState(false)
   const [keyCopied, setKeyCopied] = useState(false)
-  // 辅助模型：三个槽位（顺序即回退优先级）+ 标题生成开关
+  // 辅助模型：三个槽位（顺序即优先级）+ 标题生成开关
   const [auxKeys, setAuxKeys] = useState<string[]>(['', '', ''])
   const [titleEnabled, setTitleEnabled] = useState(true)
   const [auxBusy, setAuxBusy] = useState(false)
@@ -198,7 +198,7 @@ export function LlmSettings() {
 
       <SettingsCard
         title="辅助模型"
-        desc="主模型不可用时按顺序回退；也可以用来自动生成会话标题（最多 3 个）。"
+        desc="用于生成会话标题等辅助用途，不参与主对话模型的选择；前一个不可用时按顺序回退下一个（最多 3 个）。"
       >
         <div className="settings-form">
           {[0, 1, 2].map((slot) => (
@@ -227,7 +227,7 @@ export function LlmSettings() {
             </div>
           ))}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="field-hint">顺序即回退优先级；未选择的位置会被忽略</span>
+            <span className="field-hint">顺序即优先级；未选择的位置会被忽略</span>
             <button type="button" className="btn btn-sm" disabled={auxBusy || !data} onClick={() => void saveAuxiliary()}>
               {auxBusy ? '保存中…' : '保存辅助模型'}
             </button>

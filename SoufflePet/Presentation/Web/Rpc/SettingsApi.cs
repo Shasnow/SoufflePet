@@ -184,7 +184,7 @@ public sealed class SettingsApi(
                 SupportsReasoning = model.SupportsReasoning,
             })];
 
-        // 当前选中模型与辅助模型键里都嵌着提供商名：跟着改名，否则重命名后回退与标题生成会静默失效
+        // 当前选中模型与辅助模型键里都嵌着提供商名：跟着改名，否则重命名后辅助模型与标题生成会失效
         settings.RenameProvider(previousName, name);
         settings.RebuildChatModels();
         settings.Save();
@@ -255,7 +255,7 @@ public sealed class SettingsApi(
         return null;
     }
 
-    /// <summary>保存辅助模型键列表（顺序即回退优先级）：校验只接受已启用的模型，去重、最多 3 个。</summary>
+    /// <summary>保存辅助模型键列表（顺序即优先级）：校验只接受已启用的模型，去重、最多 3 个。</summary>
     private object LlmSetAuxiliary(JsonElement parameters)
     {
         if (!parameters.TryGetProperty("keys", out var keysElement) || keysElement.ValueKind != JsonValueKind.Array)

@@ -1365,6 +1365,127 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AuxiliaryModelsFallBackToNextWhenFirstTitleModelUnavailable()
+    {
+        _settings.ChatProviders[0].Models.Add(new ChatProviderModel { ModelId = "aux1", IsActive = true });
+        _settings.ChatProviders[0].Models.Add(new ChatProviderModel { ModelId = "aux2", IsActive = true });
+        _settings.RebuildChatModels();
+        _settings.AuxiliaryModelKeys =
+            [ChatModelConfig.KeyOf("p", "aux1"), ChatModelConfig.KeyOf("p", "aux2")];
+        _settings.TitleGenerationEnabled = true;
+        var attempted = new List<string>();
+        var llm = new FakeLlm(
+            (_, _, _) => Streams(new LlmTextDelta("好的")),
+            summarize: (model, _) =>
+            {
+                attempted.Add(model.ModelId);
+                return model.ModelId == "aux1" ? FailingTitle() : TitleText("第二个标题");
+            });
+
+        async IAsyncEnumerable<LlmStreamEvent> FailingTitle()
+        {
+            await Task.Yield();
+            if (DateTime.UtcNow.Year > 2000) throw new InvalidOperationException("aux1 down");
+            yield return new LlmTextDelta("unreachable");
+        }
+
+        async IAsyncEnumerable<LlmStreamEvent> TitleText(string text)
+        {
+            await Task.Yield();
+            yield return new LlmTextDelta(text);
+        }
+
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+        await session.SendAsync("帮我写个抓网页的脚本", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.NotNull(session.TitleTask);
+        await session.TitleTask!.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(new[] { "aux1", "aux2" }, attempted);
+        Assert.Equal("第二个标题", session.Title);
+    }
+
+    [Fact]
+    public async Task MainModelFailureDoesNotFallBackToAuxiliaryModel()
+    {
+        // 辅助模型只服务标题生成等辅助用途：主模型请求失败时不能改用辅助模型
+        _settings.ChatProviders[0].Models.Add(new ChatProviderModel { ModelId = "aux", IsActive = true });
+        _settings.RebuildChatModels();
+        _settings.AuxiliaryModelKeys = [ChatModelConfig.KeyOf("p", "aux")];
+        _settings.TitleGenerationEnabled = true;
+        var attempted = new List<string>();
+        var llm = new FakeLlm((model, _, _) =>
+        {
+            attempted.Add(model.ModelId);
+            return FailingMain();
+        });
+
+        async IAsyncEnumerable<LlmStreamEvent> FailingMain()
+        {
+            await Task.Yield();
+            if (DateTime.UtcNow.Year > 2000) throw new InvalidOperationException("main down");
+            yield return new LlmTextDelta("unreachable");
+        }
+
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+        await session.SendAsync("主模型失败测试", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(new[] { "model" }, attempted);
+        var last = session.Snapshot.Messages.Last(message => message.Kind == ChatMessageKinds.Assistant);
+        Assert.Contains("请求失败", last.Text);
+        Assert.Null(session.TitleTask);
+    }
+
+    [Fact]
+    public async Task TitleGenerationRecordsUsageToSessionAndStatistics()
+    {
+        _settings.AuxiliaryModelKeys = [_settings.ChatModels[0].Key];
+        _settings.TitleGenerationEnabled = true;
+        var manager = CreateManager(new FakeLlm((_, _, _) => Streams(new LlmTextDelta("好的"))));
+        var session = manager.ActiveSession!;
+
+        await session.SendAsync("帮我写个抓网页的脚本", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.NotNull(session.TitleTask);
+        await session.TitleTask!.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // FakeLlm.SummarizeAsync 汇报 100 输入 / 20 输出：标题生成不能把它丢掉
+        var usage = session.Snapshot.Usage;
+        Assert.NotNull(usage);
+        Assert.Equal(100, usage!.InputTokens);
+        Assert.Equal(20, usage.OutputTokens);
+        Assert.Equal(100, _statistics.InputTokens);
+        Assert.Equal(20, _statistics.OutputTokens);
+    }
+
+    [Fact]
+    public async Task DisposeCancelsPendingTitleGeneration()
+    {
+        _settings.AuxiliaryModelKeys = [_settings.ChatModels[0].Key];
+        _settings.TitleGenerationEnabled = true;
+        var summarizeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var llm = new FakeLlm(
+            (_, _, _) => Streams(new LlmTextDelta("好的")),
+            onSummarize: _ => summarizeStarted.TrySetResult(),
+            summarizeDelay: ct => Task.Delay(Timeout.Infinite, ct));
+
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+        await session.SendAsync("帮我写个抓网页的脚本", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await summarizeStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // 标题请求还在等待模型响应时销毁会话：应立刻取消并结束，不能等到超时
+        await session.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(session.TitleTask!.IsCompleted);
+        Assert.Equal("帮我写个抓网页的脚本", session.Title);
+    }
+
+    [Fact]
     public async Task TitleGenerationKeepsDefaultWhenNoAuxiliaryModel()
     {
         // 未配置辅助模型：标题仍是首条消息的截断值，不触发额外的模型调用
@@ -2624,7 +2745,8 @@ public sealed class ChatSessionTests : IAsyncLifetime
         string summary = "已压缩的对话摘要",
         Action<IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>>? onSummarize = null,
         Func<IChatSession, Task<IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>?>>? guard = null,
-        Func<CancellationToken, Task>? summarizeDelay = null)
+        Func<CancellationToken, Task>? summarizeDelay = null,
+        Func<ChatModelConfig, CancellationToken, IAsyncEnumerable<LlmStreamEvent>>? summarize = null)
         : ILlmChatService
     {
         /// <summary>
@@ -2659,6 +2781,13 @@ public sealed class ChatSessionTests : IAsyncLifetime
             string instruction,
             [EnumeratorCancellation] CancellationToken cancellationToken)
         {
+            if (summarize is not null)
+            {
+                await foreach (var evt in summarize(model, cancellationToken))
+                    yield return evt;
+                yield break;
+            }
+
             onSummarize?.Invoke(history);
             if (summarizeDelay is not null) await summarizeDelay(cancellationToken);
             await Task.Yield();
@@ -2732,6 +2861,12 @@ public sealed class ChatSessionTests : IAsyncLifetime
     {
         public int Conversations { get; private set; }
 
+        public long InputTokens { get; private set; }
+
+        public long OutputTokens { get; private set; }
+
+        public long CachedInputTokens { get; private set; }
+
         public string UsageText => string.Empty;
 
         public UsageSnapshot Usage => default;
@@ -2740,6 +2875,9 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
         public void AddUsage(long inputTokens, long outputTokens, long cachedInputTokens)
         {
+            InputTokens += inputTokens;
+            OutputTokens += outputTokens;
+            CachedInputTokens += cachedInputTokens;
         }
 
         public void AddPoke()

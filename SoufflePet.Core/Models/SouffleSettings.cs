@@ -144,11 +144,12 @@ public partial class SouffleSettings : ObservableValidator
     public const int MaxAuxiliaryModels = 3;
 
     /// <summary>
-    /// 辅助模型键列表（引用 <see cref="ChatModels" /> 里已启用的模型）：主模型不可用时按顺序回退，
-    /// 也作为自动生成会话标题的模型；顺序即优先级。最多 <see cref="MaxAuxiliaryModels" /> 个。
+    /// 辅助模型键列表（引用 <see cref="ChatModels" /> 里已启用的模型）：用于生成会话标题等辅助用途，
+    /// 不参与主对话模型的选择与回退；前一个辅助模型不可用时按顺序尝试下一个，顺序即优先级。
+    /// 最多 <see cref="MaxAuxiliaryModels" /> 个。
     /// </summary>
     [ObservableProperty]
-    [Description("辅助模型键列表（最多 3 个，主模型不可用时按顺序回退，也用于生成会话标题）")]
+    [Description("辅助模型键列表（最多 3 个，用于生成会话标题等辅助用途；前一个不可用时按顺序回退下一个）")]
     public partial List<string> AuxiliaryModelKeys { get; set; } = [];
 
     /// <summary>是否用辅助模型自动生成会话标题（需要先配置至少一个辅助模型）。</summary>
@@ -392,7 +393,7 @@ public partial class SouffleSettings : ObservableValidator
                 model.ContextWindowTokens = Math.Clamp(
                     model.ContextWindowTokens, MinContextWindowTokens, MaxContextWindowTokens);
         }
-        // 辅助模型键：去空、去重、去掉首尾空白，最多保留 MaxAuxiliaryModels 个（顺序即回退优先级）
+        // 辅助模型键：去空、去重、去掉首尾空白，最多保留 MaxAuxiliaryModels 个（顺序即优先级）
         // 配置里写成 null 时按空列表处理，避免 Normalize 抛错导致整份设置被回退成默认值
         AuxiliaryModelKeys = [.. (AuxiliaryModelKeys ?? [])
             .Where(key => !string.IsNullOrWhiteSpace(key))

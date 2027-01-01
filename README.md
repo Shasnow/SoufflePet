@@ -111,7 +111,7 @@ dotnet test SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj            
 | `ApiKey` | API 密钥，可留空（本地 / 无鉴权接口） |
 | `Models` | 模型清单：`ModelId`（请求中的 `model`）、`Name`（显示名，留空用 `ModelId`）、`IsActive`（是否加入选择列表） |
 
-`ChatModelKey`（`提供商/模型标识`）记录当前选中的模型。`AuxiliaryModelKeys`（最多 3 个）是辅助模型列表：主模型不可用时按顺序回退，开启 `TitleGenerationEnabled` 后也用它来自动生成会话标题；用户手动改名的标题不会被覆盖。人设由 `ChatSystemPrompt` 决定，称呼 `PetName` 会同步到窗口标题与默认人设。
+`ChatModelKey`（`提供商/模型标识`）记录当前选中的模型。`AuxiliaryModelKeys`（最多 3 个）是辅助模型列表，只用于生成会话标题等辅助用途，不参与主对话模型的选择与回退：前一个辅助模型不可用时按顺序回退下一个；开启 `TitleGenerationEnabled` 后自动用它生成会话标题，用户手动改名的标题不会被覆盖。人设由 `ChatSystemPrompt` 决定，称呼 `PetName` 会同步到窗口标题与默认人设。
 
 ### 命令
 

@@ -86,6 +86,8 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
     private bool _titleGenerationAttempted;
     /// <summary>后台标题生成任务（测试等待用）；未发起过时为 null。</summary>
     private Task? _titleTask;
+    /// <summary>后台标题生成的取消源：停止生成或销毁会话时取消，避免请求挂起占用连接与配额。</summary>
+    private CancellationTokenSource? _titleCts;
     private string? _workspacePath;
     private string? _selectedModelKey;
     private string _draft = string.Empty;
@@ -330,13 +332,14 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
     /// <summary>是否正在压缩上下文（压缩期间没有活动 turn，`/stop` 与界面据此区分状态）。</summary>
     public bool Compacting => _phase == SessionPhase.Compacting;
 
-    /// <summary>停止当前生成，或中断正在进行的上下文压缩。</summary>
+    /// <summary>停止当前生成，或中断正在进行的上下文压缩 / 后台标题生成。</summary>
     public Task StopAsync()
     {
         lock (_gate)
         {
             _cts?.Cancel();
             _compactCts?.Cancel();
+            _titleCts?.Cancel();
         }
 
         return Task.CompletedTask;

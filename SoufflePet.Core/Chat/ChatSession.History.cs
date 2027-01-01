@@ -1053,6 +1053,7 @@ public sealed partial class ChatSession
             _disposed = true;
             _cts?.Cancel();
             _compactCts?.Cancel();
+            _titleCts?.Cancel();
         }
 
         _pluginUi.UiRequested -= OnPluginUiRequested;
@@ -1080,6 +1081,21 @@ public sealed partial class ChatSession
             catch (Exception ex)
             {
                 Logger.Debug(ex, "pending turn ended during dispose session={Session}", Id);
+            }
+        }
+
+        // 标题生成可能仍在等辅助模型响应：会话销毁时一并等待它按取消结束
+        Task? titleTask;
+        lock (_gate) titleTask = _titleTask;
+        if (titleTask is not null)
+        {
+            try
+            {
+                await titleTask.ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug(ex, "title generation ended during dispose session={Session}", Id);
             }
         }
     }
