@@ -210,7 +210,10 @@ public sealed partial class PlanTodoPlugin
         {
             var done = state.Todos.Count(item => item.Status == StatusCompleted);
             if (children.Count > 0) children.Add(PluginUi.Divider());
-            children.Add(PluginUi.Text($"任务进度 {done}/{state.Todos.Count}", tone: "muted", weight: "semibold"));
+            children.Add(PluginUi.Row(
+                8,
+                PluginUi.Text($"任务进度 {done}/{state.Todos.Count}", tone: "muted", weight: "semibold"),
+                PluginUi.Button(CloseTodosAction, "关闭")));
             foreach (var item in state.Todos)
             {
                 var marker = item.Status switch
@@ -234,17 +237,24 @@ public sealed partial class PlanTodoPlugin
 
     private async Task OnSlotActionAsync(string sessionId, PluginUiResult result)
     {
-        if (!string.Equals(result.ActionId, ExitPlanAction, StringComparison.Ordinal)) return;
-
         var changed = false;
         CancellationTokenSource? pendingApproval = null;
         lock (_gate)
         {
-            if (_states.TryGetValue(sessionId, out var state) && state.PlanMode)
+            if (_states.TryGetValue(sessionId, out var state))
             {
-                LeavePlanModeLocked(state);
-                changed = true;
-                pendingApproval = TakePendingApprovalLocked(sessionId);
+                if (string.Equals(result.ActionId, ExitPlanAction, StringComparison.Ordinal) && state.PlanMode)
+                {
+                    LeavePlanModeLocked(state);
+                    changed = true;
+                    pendingApproval = TakePendingApprovalLocked(sessionId);
+                }
+                else if (string.Equals(result.ActionId, CloseTodosAction, StringComparison.Ordinal)
+                    && state.Todos.Count > 0)
+                {
+                    state.Todos = [];
+                    changed = true;
+                }
             }
         }
 

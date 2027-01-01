@@ -248,6 +248,47 @@ public sealed class PlanTodoPluginTests
     }
 
     [Fact]
+    public async Task SlotCloseButtonHidesTodoPanelUntilNextUpdate()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "souffle-plan-todo-" + Guid.NewGuid().ToString("N"));
+        var harness = await CreateAsync(dataDirectory: directory);
+        harness.SessionId = "s1";
+        await InvokeTodoAsync(harness, new PlanTodoItemInput { Content = "待办任务", Status = "pending" });
+        var slot = harness.Slot();
+        Assert.NotNull(slot);
+        var close = Assert.Single(Flatten(slot!.View.Content), node => node.ActionId == "close-todos");
+        Assert.Equal("关闭", close.Text);
+
+        await slot.OnAction(new PluginUiResult("close-todos", new Dictionary<string, string>()));
+
+        Assert.Null(harness.Slot());
+        var restored = await CreateAsync(dataDirectory: directory);
+        Assert.Null(restored.Slot());
+
+        harness.SessionId = "s1";
+        await InvokeTodoAsync(harness, new PlanTodoItemInput { Content = "新任务", Status = "pending" });
+        Assert.Contains("新任务", SlotText(harness));
+    }
+
+    [Fact]
+    public async Task SlotCloseButtonInPlanModeKeepsPlanPanelWithoutTodos()
+    {
+        var harness = await CreateAsync();
+        harness.SessionId = "s1";
+        await RunPlanAsync(harness);
+        await InvokeTodoAsync(harness, new PlanTodoItemInput { Content = "待办任务", Status = "pending" });
+        var slot = harness.Slot();
+        Assert.NotNull(slot);
+
+        await slot!.OnAction(new PluginUiResult("close-todos", new Dictionary<string, string>()));
+
+        var text = SlotText(harness);
+        Assert.Contains("计划模式", text);
+        Assert.DoesNotContain("待办任务", text);
+        Assert.DoesNotContain("任务进度", text);
+    }
+
+    [Fact]
     public async Task TodoRejectsInvalidListsWithoutReplacingExistingTasks()
     {
         var harness = await CreateAsync();
@@ -394,21 +435,6 @@ public sealed class PlanTodoPluginTests
         Assert.Contains("计划模式", restored.Plugin.BuildUserMessageReminder("s1"));
         Assert.Contains("保留任务", SlotText(restored));
         Assert.Null(restored.Plugin.BuildUserMessageReminder("s2"));
-    }
-
-    [Fact]
-    public async Task PlanReminderIsScopedToCurrentUserMessageAndStopsAfterExit()
-    {
-        var harness = await CreateAsync();
-        harness.SessionId = "s1";
-        await RunPlanAsync(harness);
-
-        var active = harness.Plugin.BuildUserMessageReminder("s1");
-        Assert.NotNull(active);
-        Assert.Contains("只对当前这一轮", active);
-
-        await RunPlanAsync(harness);
-        Assert.Null(harness.Plugin.BuildUserMessageReminder("s1"));
     }
 
     [Fact]

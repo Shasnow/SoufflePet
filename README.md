@@ -198,7 +198,7 @@ dotnet test SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj            
 | `browser-use` | 自带浏览器窗口（与主窗口共用 WebView2 用户数据目录）：打开网页、读取、点击、输入、滚动、后退、截图 |
 | `web-search` | 通过百度千帆 AI 搜索查询网页信息，返回网页标题、链接与摘要；在插件配置中填写 `apiKey` |
 | `ask-user` | 提供 `ask_user` 工具：在输入卡上方（`composer.panel` 插槽）逐题展示问题、预设选项与自由输入，全部答完后把问答结果回传给模型 |
-| `plan-todo` | 提供 `/plan` 切换计划模式（只读调研、`submit_plan` 提交计划并由用户批准后才执行）、`todo` 工具在输入卡上方追踪任务进度 |
+| `plan-todo` | 提供 `/plan` 切换计划模式（只读调研、`submit_plan` 提交计划并由用户批准后才执行）、`todo` 工具在输入卡上方追踪任务进度（可点面板上的「关闭」手动收起） |
 | `dsml-cleaner` | 清理模型正文中泄漏的 DSML 工具调用标记 |
 | `napcat` | 通过 NapCat 的 OneBot 11 正向 WebSocket 接入 QQ，被 @ 时提醒并按会话回复 |
 | `qqbot` | 通过 QQ 官方机器人 API v2 接入 QQ：群聊 @ 与单聊消息提醒桌宠；被动回复窗口用尽时可回退主动消息；支持在左侧导航栏「QQ 机器人」页面里用手机 QQ 扫码获取 AppID 与 Secret |

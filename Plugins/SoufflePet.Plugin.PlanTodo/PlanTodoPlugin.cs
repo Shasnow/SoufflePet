@@ -22,6 +22,7 @@ public sealed partial class PlanTodoPlugin : PluginBase, IToolInterceptor, IProm
     private const string SubmitPlanToolName = "submit_plan";
     private const string SlotId = "status";
     private const string ExitPlanAction = "exit-plan";
+    private const string CloseTodosAction = "close-todos";
     private const string ApproveAction = "approve";
     private const string RejectAction = "reject";
     private const string FeedbackField = "feedback";
@@ -33,11 +34,23 @@ public sealed partial class PlanTodoPlugin : PluginBase, IToolInterceptor, IProm
     internal const string StatusInProgress = "in_progress";
     internal const string StatusCompleted = "completed";
 
-    private const string ActiveReminder = "【计划模式】当前会话处于计划模式：你只能进行只读调研（使用只读文件/检索类工具），"
-        + "写文件、执行命令、浏览器或电脑操作、子代理等有副作用的工具都会被宿主拦截。"
-        + "请先用 todo 工具列出计划步骤，再用 submit_plan 工具提交完整执行计划并等待用户批准；"
-        + "只有 submit_plan 返回用户已批准后才可以开始执行。用户要求修改时，按意见调整计划后重新提交。"
-        + "此说明只对当前这一轮用户消息有效，后续轮次以每轮实际附带的说明为准。";
+    private const string ActiveReminder = """
+    处于计划模式：你只能调研并制定计划，不能改动任何文件、执行命令或产生其他副作用。
+
+    调研时先读代码与相关文件，确认现状后再下结论。只有在缺少业务决策、无法通过代码或文档确认时才使用 ask_user 提问；能自行查证的问题不要反问用户。
+
+    调研完成后调用 submit_plan 提交计划。即使判断无需改动，也提交一份简短计划说明原因。计划使用 Markdown ，包含：
+
+    - 目标：要解决的问题与完成标准
+    - 现状：与方案直接相关的关键发现（文件路径、符号名、行号）
+    - 步骤：按顺序编号，每步写明改哪些文件、怎么改、如何验证
+    - 风险与待确认：不确定点、影响面、需要用户决定的取舍（没有写「无」）
+    - 验证：完成后如何检查（构建、测试命令或行为验证）
+
+    计划要具体到可以直接照着执行，但不要粘贴大段代码或复述整份文件。
+
+    如果用户要求修改计划，根据反馈修订后再次调用 submit_plan 提交新版本；提交新版本前不要开始执行。
+    """;
 
     /// <summary>计划模式允许调用的只读内置工具（精确匹配；未知工具默认拦截）。</summary>
     private static readonly HashSet<string> ReadOnlyTools = new(StringComparer.Ordinal)
@@ -132,9 +145,9 @@ public sealed partial class PlanTodoPlugin : PluginBase, IToolInterceptor, IProm
             new AIFunctionFactoryOptions
             {
                 Name = TodoToolName,
-                Description = "Create or update the task checklist for the current work. Always pass the complete list of tasks "
-                    + "with their current status (pending, in_progress, completed); pass an empty list to clear. "
-                    + "The list is shown to the user as a progress panel above the message input.",
+                Description = "Create or update the task checklist for the current work. "
+                    + "Always pass the complete list of tasks with their current status (pending, in_progress, "
+                    + "completed); pass an empty list to clear. The list will be shown in the UI.",
             }));
         tools.Add(AIFunctionFactory.Create(
             SubmitPlanAsync,
@@ -142,8 +155,7 @@ public sealed partial class PlanTodoPlugin : PluginBase, IToolInterceptor, IProm
             {
                 Name = SubmitPlanToolName,
                 Description = "Submit the implementation plan for user approval. Only available in plan mode. "
-                    + "Shows the plan in the UI and blocks until the user approves or asks for changes; "
-                    + "after approval plan mode ends and you may start executing the plan.",
+                    + "Shows the plan in the UI and blocks until the user approves or asks for changes. "
             }));
     }
 

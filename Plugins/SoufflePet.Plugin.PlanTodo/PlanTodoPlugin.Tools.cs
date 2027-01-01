@@ -223,7 +223,7 @@ public sealed partial class PlanTodoPlugin
             await RefreshSlotAsync(sessionId, CancellationToken.None).ConfigureAwait(false);
 
             if (approved)
-                return "用户已批准计划，已退出计划模式。请开始按计划执行，并用 todo 工具更新任务进度。";
+                return "用户已批准计划，已退出计划模式。请先用 todo 工具把已批准的计划拆分为任务清单，再按计划执行并更新任务进度。";
             if (!stillPlanMode)
                 return "计划模式已退出，计划未获批准，无需继续等待或提交计划；请等待用户的新指示。";
             if (rejected)
