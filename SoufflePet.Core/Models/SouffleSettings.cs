@@ -314,7 +314,7 @@ public partial class SouffleSettings : ObservableValidator
     public const double MaxBackgroundBlur = 40d;
 
     [ObservableProperty]
-    [Description("React UI 壁纸背景模糊半径（px，0–40）：作用在半透明表面的背景模糊，0 表示不模糊")]
+    [Description("React UI 壁纸背景模糊半径（px，0–40）：作用于壁纸媒体层的模糊半径，0 表示不模糊")]
     public partial double UiBackgroundBlur { get; set; } = DefaultBackgroundBlur;
 
     [ObservableProperty]

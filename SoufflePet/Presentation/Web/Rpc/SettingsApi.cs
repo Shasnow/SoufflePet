@@ -109,7 +109,10 @@ public sealed class SettingsApi(
                 "settings.appearance.reset" => theme.Reset(),
                 "settings.appearance.preview" => theme.Preview(RequireString(parameters, "accent")),
                 "settings.appearance.setSidebarCollapsed" => SetSidebarCollapsed(GetBool(parameters, "collapsed")),
+                "settings.appearance.listBackgrounds" => ListBackgrounds(),
                 "settings.appearance.pickBackground" => await PickBackgroundAsync(parameters, cancellationToken),
+                "settings.appearance.setBackground" => SetBackground(RequireString(parameters, "fileName")),
+                "settings.appearance.removeBackground" => RemoveBackground(RequireString(parameters, "fileName")),
                 "settings.appearance.clearBackground" => ClearBackground(),
                 "settings.appearance.setBackgroundOpacity" => theme.SetBackgroundOpacity(GetDouble(parameters, "opacity")),
                 "settings.appearance.setBackgroundBlur" => theme.SetBackgroundBlur(GetDouble(parameters, "blur")),
@@ -1105,7 +1108,91 @@ public sealed class SettingsApi(
         return null;
     }
 
-    /// <summary>选择壁纸文件（图片或视频），复制到 backgrounds/ 后设为背景；用户取消时原样返回当前主题。</summary>
+    /// <summary>壁纸文件类型：按扩展名白名单判定，不在白名单内返回 null。</summary>
+    private static string? BackgroundTypeFor(string fileName)
+    {
+        var extension = Path.GetExtension(fileName).ToLowerInvariant();
+        if (BackgroundVideoExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase)) return "video";
+        if (BackgroundImageExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase)) return "image";
+        return null;
+    }
+
+    /// <summary>壁纸库列表：backgrounds/ 下白名单扩展名的文件，按修改时间倒序，标出当前激活项。</summary>
+    private object ListBackgrounds()
+    {
+        var directory = SoufflePaths.Backgrounds;
+        if (!Directory.Exists(directory)) return new { backgrounds = Array.Empty<BackgroundEntryDto>() };
+
+        var active = settings.UiBackgroundType == "none" ? string.Empty : settings.UiBackgroundFile;
+        var entries = new List<BackgroundEntryDto>();
+        var filesInLibrary = new DirectoryInfo(directory)
+            .EnumerateFiles()
+            .Where(info => BackgroundTypeFor(info.Name) is not null)
+            .OrderByDescending(info => info.LastWriteTimeUtc);
+        foreach (var info in filesInLibrary)
+        {
+            string url;
+            try
+            {
+                url = $"/local-file?token={files.RegisterFile(info.FullName)}";
+            }
+            catch (IOException)
+            {
+                continue; // 枚举与登记之间被删掉的竞态文件直接跳过
+            }
+
+            var isActive = string.Equals(info.Name, active, StringComparison.OrdinalIgnoreCase);
+            entries.Add(new BackgroundEntryDto(info.Name, BackgroundTypeFor(info.Name)!, url, isActive));
+        }
+
+        return new { backgrounds = entries };
+    }
+
+    /// <summary>激活壁纸库中的一张已有壁纸，无需重新选择文件。</summary>
+    private ThemeDto SetBackground(string fileName)
+    {
+        var full = SoufflePaths.ResolveBackgroundFile(fileName);
+        if (full is null || !File.Exists(full))
+            throw new BridgeRpcException("not_found", $"背景文件不存在：{fileName}");
+
+        var type = BackgroundTypeFor(fileName)
+            ?? throw new BridgeRpcException("invalid_argument", $"不支持的背景文件类型：{Path.GetExtension(fileName)}");
+        return theme.SetBackground(type, Path.GetFileName(full));
+    }
+
+    /// <summary>删除壁纸库中的一张壁纸；文件删除成功且它正在使用才取消选用。</summary>
+    private ThemeDto RemoveBackground(string fileName)
+    {
+        var full = SoufflePaths.ResolveBackgroundFile(fileName);
+        if (full is null || !File.Exists(full))
+            throw new BridgeRpcException("not_found", $"背景文件不存在：{fileName}");
+        if (BackgroundTypeFor(fileName) is null)
+            throw new BridgeRpcException("invalid_argument", $"不支持的背景文件类型：{Path.GetExtension(fileName)}");
+
+        try
+        {
+            // 从只读源文件复制来的副本可能带只读属性，直接删除会抛 UnauthorizedAccessException
+            var attributes = File.GetAttributes(full);
+            if ((attributes & FileAttributes.ReadOnly) != 0)
+                File.SetAttributes(full, attributes & ~FileAttributes.ReadOnly);
+            File.Delete(full);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Logger.Warning(ex, "delete background failed {File}", full);
+            throw new BridgeRpcException("io_error", $"删除背景失败：{ex.Message}");
+        }
+
+        // 先删文件再取消选用：删除失败时不会出现「背景已清空但文件还在」的状态
+        var name = Path.GetFileName(full);
+        var wasActive = settings.UiBackgroundType != "none"
+            && string.Equals(settings.UiBackgroundFile, name, StringComparison.OrdinalIgnoreCase);
+        if (wasActive) theme.ClearBackground();
+
+        return theme.GetTheme();
+    }
+
+    /// <summary>选择壁纸文件（图片或视频），复制到 backgrounds/ 并加入壁纸库后设为背景；用户取消时原样返回当前主题。</summary>
     private async Task<object?> PickBackgroundAsync(JsonElement parameters, CancellationToken cancellationToken)
     {
         var kind = (GetString(parameters, "kind") ?? "image").Trim().ToLowerInvariant();
@@ -1118,38 +1205,36 @@ public sealed class SettingsApi(
 
         // 对话框过滤不是安全边界：按白名单再次校验，不支持的扩展名直接拒绝
         var extension = Path.GetExtension(source).ToLowerInvariant();
-        var isVideo = BackgroundVideoExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase);
-        if (!isVideo && !BackgroundImageExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
-            throw new BridgeRpcException("invalid_argument", $"不支持的背景文件类型：{extension}");
-        var type = isVideo ? "video" : "image";
+        var type = BackgroundTypeFor(source)
+            ?? throw new BridgeRpcException("invalid_argument", $"不支持的背景文件类型：{extension}");
 
         var directory = SoufflePaths.Backgrounds;
         Directory.CreateDirectory(directory);
 
-        // 用 guid 名避免中文/撞名；旧文件在成功切换后删除，避免换图泄漏
+        // 用 guid 名避免中文/撞名；旧壁纸留在壁纸库里供切换，不删除
         var fileName = $"{Guid.NewGuid():N}{extension}";
-        File.Copy(source, Path.Combine(directory, fileName), overwrite: true);
-
-        var previous = settings.UiBackgroundFile;
-        var updated = theme.SetBackground(type, fileName);
-        if (!string.IsNullOrWhiteSpace(previous)
-            && !string.Equals(previous, fileName, StringComparison.OrdinalIgnoreCase)
-            && SoufflePaths.ResolveBackgroundFile(previous) is { } previousPath)
+        var destination = Path.Combine(directory, fileName);
+        File.Copy(source, destination, overwrite: true);
+        // File.Copy 会保留源文件的修改时间与只读属性：只读副本会让后续刷新时间戳/删除失败，
+        // 旧时间则会让壁纸库按修改时间倒序排列时把新添加的壁纸排到中间甚至末尾
+        try
         {
-            try { File.Delete(previousPath); } catch { /* 删除失败不影响替换 */ }
+            var attributes = File.GetAttributes(destination);
+            if ((attributes & FileAttributes.ReadOnly) != 0)
+                File.SetAttributes(destination, attributes & ~FileAttributes.ReadOnly);
+            File.SetLastWriteTimeUtc(destination, DateTime.UtcNow);
         }
-        return updated;
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            /* 属性/时间戳刷新失败不影响添加 */
+        }
+        return theme.SetBackground(type, fileName);
     }
 
     private object ClearBackground()
     {
-        var previous = settings.UiBackgroundFile;
-        var updated = theme.ClearBackground();
-        if (SoufflePaths.ResolveBackgroundFile(previous) is { } previousPath)
-        {
-            try { File.Delete(previousPath); } catch { /* ignore */ }
-        }
-        return updated;
+        // 只取消选用，backgrounds/ 里的文件保留在壁纸库中供下次切换
+        return theme.ClearBackground();
     }
 
     // ===== 通用设置 =====

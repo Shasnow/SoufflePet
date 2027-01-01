@@ -8,6 +8,7 @@
 
 import type {
   AppSnapshotDto,
+  BackgroundEntryDto,
   ChatModelDto,
   ChatOp,
   ChatSnapshotDto,
@@ -444,6 +445,9 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
     backgroundOpacity: 0.55,
     backgroundBlur: 0,
   }
+  // mock 的壁纸库：只存占位地址，够验证外观面板的列表/切换/删除分支
+  const backgroundLibrary: BackgroundEntryDto[] = []
+  let backgroundSeq = 1
   const DEFAULT_PERSONA_PROMPT =
     '你是「舒芙蕾」，一个性格活泼、温柔、有点黏人的女孩，住在用户的电脑桌面上。' +
     '请用简短、口语化的中文回复，一般不超过三句话。不要使用颜文字或emoji。'
@@ -2000,19 +2004,51 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
             response(id, null)
             return
           }
+          case 'settings.appearance.listBackgrounds': {
+            response(id, { backgrounds: backgroundLibrary.map((entry) => ({ ...entry })) })
+            return
+          }
           case 'settings.appearance.pickBackground': {
             const kind = payload.kind === 'video' ? 'video' : 'image'
-            // mock 没有真实文件：给一个占位地址，足以验证渲染分支
-            theme = {
-              ...theme,
-              backgroundType: kind,
-              backgroundUrl: `mock-background.${kind === 'video' ? 'mp4' : 'png'}`,
-            }
+            const fileName = `mock-background-${backgroundSeq++}.${kind === 'video' ? 'mp4' : 'png'}`
+            const url = `mock-background.${kind === 'video' ? 'mp4' : 'png'}`
+            for (const entry of backgroundLibrary) entry.active = false
+            backgroundLibrary.unshift({ fileName, type: kind, url, active: true })
+            theme = { ...theme, backgroundType: kind, backgroundUrl: url }
             emitEvent('host.theme', { ...theme })
             response(id, theme)
             return
           }
+          case 'settings.appearance.setBackground': {
+            const fileName = String(payload.fileName ?? '')
+            const entry = backgroundLibrary.find((item) => item.fileName === fileName)
+            if (!entry) {
+              fail(id, 'not_found', `背景文件不存在：${fileName}`)
+              return
+            }
+            for (const item of backgroundLibrary) item.active = item === entry
+            theme = { ...theme, backgroundType: entry.type, backgroundUrl: entry.url }
+            emitEvent('host.theme', { ...theme })
+            response(id, theme)
+            return
+          }
+          case 'settings.appearance.removeBackground': {
+            const fileName = String(payload.fileName ?? '')
+            const index = backgroundLibrary.findIndex((item) => item.fileName === fileName)
+            if (index < 0) {
+              fail(id, 'not_found', `背景文件不存在：${fileName}`)
+              return
+            }
+            const [removed] = backgroundLibrary.splice(index, 1)
+            if (removed.active) {
+              theme = { ...theme, backgroundType: 'none', backgroundUrl: null }
+              emitEvent('host.theme', { ...theme })
+            }
+            response(id, theme)
+            return
+          }
           case 'settings.appearance.clearBackground': {
+            for (const entry of backgroundLibrary) entry.active = false
             theme = { ...theme, backgroundType: 'none', backgroundUrl: null }
             emitEvent('host.theme', { ...theme })
             response(id, theme)

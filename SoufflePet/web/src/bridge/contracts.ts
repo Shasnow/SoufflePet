@@ -263,6 +263,16 @@ export interface ThemeDto {
   backgroundBlur: number
 }
 
+/** 壁纸库中的一张壁纸（backgrounds/ 下的文件）。 */
+export interface BackgroundEntryDto {
+  fileName: string
+  type: 'image' | 'video'
+  /** 可直接用于 <img>/<video> 的本地地址（/local-file?token=…） */
+  url: string
+  /** 是否为当前选用的壁纸 */
+  active: boolean
+}
+
 export interface GlobalUsageDto {
   inputTokens: number
   outputTokens: number

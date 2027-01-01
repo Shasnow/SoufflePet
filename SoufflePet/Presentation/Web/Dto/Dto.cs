@@ -28,6 +28,9 @@ public sealed record ThemeDto(
     double BackgroundOpacity,
     double BackgroundBlur);
 
+/// <summary>壁纸库中的一张壁纸（backgrounds/ 下的文件，类型由扩展名决定）。</summary>
+public sealed record BackgroundEntryDto(string FileName, string Type, string Url, bool Active);
+
 public sealed record GlobalUsageDto(
     long InputTokens,
     long OutputTokens,

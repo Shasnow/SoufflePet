@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-import { Ban, Check, Film, Image as ImageIcon, Monitor, Moon, Palette, RotateCcw, Sun } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { Ban, Check, Film, Monitor, Moon, Palette, Plus, RotateCcw, Sun, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@/bridge/client'
-import type { ThemeModePreference } from '@/bridge/contracts'
+import type { BackgroundEntryDto, ThemeModePreference } from '@/bridge/contracts'
 import { useThemeStore } from '@/stores/themeStore'
 import { ACCENT_PRESETS } from '@/theme/presets'
 import { hexToOklch, harmonizeAccent, oklchToHex } from '@/theme/oklch'
@@ -27,6 +27,7 @@ export function AppearanceSettings() {
   const opacityTimer = useRef<number | null>(null)
   const [blur, setBlur] = useState(theme.backgroundBlur)
   const blurTimer = useRef<number | null>(null)
+  const [backgrounds, setBackgrounds] = useState<BackgroundEntryDto[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -96,16 +97,63 @@ export function AppearanceSettings() {
     }
   }
 
+  const loadBackgrounds = async () => {
+    try {
+      const data = await invoke<{ backgrounds: BackgroundEntryDto[] }>('settings.appearance.listBackgrounds')
+      setBackgrounds(data.backgrounds)
+    } catch (listError) {
+      setError(`读取壁纸库失败：${errorMessage(listError)}`)
+    }
+  }
+
+  // 当前壁纸地址变化（新增/切换/取消选用，或宿主推送 host.theme）时刷新壁纸库：
+  // 即使选择文件的 RPC 超时或由宿主侧异步完成，列表也能立刻跟上。
+  useEffect(() => {
+    void loadBackgrounds()
+  }, [theme.backgroundUrl])
+
   const pickBackground = async (kind: 'image' | 'video') => {
     setBusy(true)
     setError(null)
     try {
-      const updated = await invoke<typeof theme>('settings.appearance.pickBackground', { kind })
+      // 文件选择框是模态的，用户可能浏览很久，不能套用默认 30 秒超时
+      const updated = await invoke<typeof theme>('settings.appearance.pickBackground', { kind }, 0)
       setTheme(updated)
       setOpacity(updated.backgroundOpacity)
       setBlur(updated.backgroundBlur)
+      await loadBackgrounds()
     } catch (pickError) {
-      setError(`设置背景失败：${errorMessage(pickError)}`)
+      setError(`添加背景失败：${errorMessage(pickError)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const selectBackground = async (fileName: string) => {
+    setBusy(true)
+    setError(null)
+    try {
+      const updated = await invoke<typeof theme>('settings.appearance.setBackground', { fileName })
+      setTheme(updated)
+      setOpacity(updated.backgroundOpacity)
+      setBlur(updated.backgroundBlur)
+      await loadBackgrounds()
+    } catch (selectError) {
+      setError(`切换背景失败：${errorMessage(selectError)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const removeBackground = async (fileName: string) => {
+    setBusy(true)
+    setError(null)
+    try {
+      const updated = await invoke<typeof theme>('settings.appearance.removeBackground', { fileName })
+      setTheme(updated)
+      await loadBackgrounds()
+    } catch (removeError) {
+      setError(`删除背景失败：${errorMessage(removeError)}`)
     } finally {
       setBusy(false)
     }
@@ -117,6 +165,7 @@ export function AppearanceSettings() {
     try {
       const updated = await invoke<typeof theme>('settings.appearance.clearBackground')
       setTheme(updated)
+      await loadBackgrounds()
     } catch (clearError) {
       setError(`清除背景失败：${errorMessage(clearError)}`)
     } finally {
@@ -194,53 +243,91 @@ export function AppearanceSettings() {
 
       <SettingsCard
         title="背景"
-        desc="给主窗口加一张壁纸：静态图片或动态视频（mp4/webm，循环静音）。壁纸直接铺在界面底层、不叠加遮罩，强度 100% 时显示原图。"
+        desc="给主窗口加一张壁纸：静态图片或动态视频（mp4/webm，循环静音）。添加后的壁纸会保存在壁纸库中，可随时点击切换或删除；壁纸直接铺在界面底层、不叠加遮罩，强度 100% 时显示原图。"
       >
-        <div className="settings-mode-group mb-3 grid grid-cols-3 gap-[7px]" role="group" aria-label="背景类型">
-          {([
-            { id: 'none' as const, label: '无', icon: Ban },
-            { id: 'image' as const, label: '静态图片', icon: ImageIcon },
-            { id: 'video' as const, label: '动态视频', icon: Film },
-          ]).map(({ id, label, icon: Icon }) => {
-            const active = theme.backgroundType === id
-            return (
-              <button
-                key={id}
-                type="button"
-                className={`inline-flex h-[34px] items-center justify-center gap-1.5 rounded-sm border px-2.5 text-[12px] disabled:text-text-disabled ${
-                  active
-                    ? 'border-accent bg-accent-soft text-text-1'
-                    : 'border-line bg-surface-1 text-text-2 enabled:hover:border-line-strong enabled:hover:text-text-1'
-                }`}
-                data-active={active.toString()}
-                aria-pressed={active}
-                disabled={busy}
-                onClick={() => void (id === 'none' ? clearBackground() : pickBackground(id))}
-              >
-                <Icon size={14} />
-                <span>{label}</span>
-              </button>
-            )
-          })}
+        <div className="mb-3 flex flex-wrap items-center gap-[7px]">
+          <button
+            type="button"
+            className={`inline-flex h-[34px] items-center justify-center gap-1.5 rounded-sm border px-2.5 text-[12px] disabled:text-text-disabled ${
+              theme.backgroundType === 'none'
+                ? 'border-accent bg-accent-soft text-text-1'
+                : 'border-line bg-surface-1 text-text-2 enabled:hover:border-line-strong enabled:hover:text-text-1'
+            }`}
+            data-active={(theme.backgroundType === 'none').toString()}
+            aria-pressed={theme.backgroundType === 'none'}
+            disabled={busy}
+            onClick={() => void clearBackground()}
+          >
+            <Ban size={14} />
+            <span>无背景</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={busy}
+            onClick={() => void pickBackground('image')}
+          >
+            <Plus size={13} /> 添加图片
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={busy}
+            onClick={() => void pickBackground('video')}
+          >
+            <Plus size={13} /> 添加视频
+          </button>
         </div>
 
-        {theme.backgroundUrl ? (
-          theme.backgroundType === 'video' ? (
-            <div className="mb-3 flex h-[72px] items-center justify-center gap-2 rounded-sm border border-line bg-surface-2 px-3 text-[12px] text-text-2">
-              <Film size={16} />
-              <span>当前为动态视频背景（在主窗口实时播放，此处不重复解码）</span>
-            </div>
-          ) : (
-            <div className="mb-3 overflow-hidden rounded-sm border border-line">
-              <img
-                key={theme.backgroundUrl}
-                src={theme.backgroundUrl}
-                alt="当前背景预览"
-                className="block h-[120px] w-full object-cover"
-              />
-            </div>
-          )
-        ) : null}
+        {backgrounds.length > 0 ? (
+          <div className="settings-presets mb-3 grid grid-cols-4 gap-[7px] @max-[899px]:grid-cols-2">
+            {backgrounds.map((entry) => (
+              <div
+                key={entry.fileName}
+                className={`group relative h-[78px] overflow-hidden rounded-sm border ${
+                  entry.active ? 'border-accent' : 'border-line'
+                }`}
+              >
+                <button
+                  type="button"
+                  className="block h-full w-full disabled:cursor-default"
+                  title={entry.active ? '当前使用的背景' : '切换到此背景'}
+                  aria-label={entry.active ? '当前使用的背景' : '切换到此背景'}
+                  aria-pressed={entry.active}
+                  disabled={busy || entry.active}
+                  onClick={() => void selectBackground(entry.fileName)}
+                >
+                  {entry.type === 'video' ? (
+                    <span className="flex h-full w-full items-center justify-center gap-1 bg-surface-2 text-[11.5px] text-text-2">
+                      <Film size={15} /> 动态视频
+                    </span>
+                  ) : (
+                    <img src={entry.url} alt="" className="block h-full w-full object-cover" />
+                  )}
+                </button>
+                {entry.active ? (
+                  <span className="pointer-events-none absolute top-1 left-1 rounded-full bg-accent px-1.5 py-0.5 text-[10px] text-on-accent">
+                    使用中
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  className="absolute top-1 right-1 grid h-5 w-5 place-items-center rounded-full border border-line bg-surface-2 text-text-2 opacity-0 transition-opacity duration-[120ms] ease-[ease] group-hover:opacity-100 hover:text-danger focus-visible:opacity-100"
+                  aria-label="从壁纸库删除"
+                  title="从壁纸库删除"
+                  disabled={busy}
+                  onClick={() => void removeBackground(entry.fileName)}
+                >
+                  <Trash2 size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="field-hint mb-3">
+            还没有添加壁纸，点击上方「添加图片」或「添加视频」把文件加入壁纸库。
+          </div>
+        )}
 
         <label className="settings-slider-row grid grid-cols-[62px_minmax(0,1fr)_52px] items-center gap-2.5 text-[12px] text-text-2">
           <span>壁纸强度</span>

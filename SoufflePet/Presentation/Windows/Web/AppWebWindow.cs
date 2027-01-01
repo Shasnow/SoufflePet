@@ -534,12 +534,28 @@ public sealed partial class AppWebWindow : Window, IAppWindowCommands
 
     private void OnThemeChanged(object? sender, ThemeDto e)
     {
+        // 主题变化可能来自线程池（如 pickBackground 在文件对话框之后接着执行），
+        // 改窗口画刷必须回到 UI 线程，否则抛跨线程异常并连带丢掉 host.theme 推送。
+        if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => OnThemeChanged(sender, e));
+            return;
+        }
+
         try
         {
             Background = new SolidColorBrush(e.Mode == ThemeModes.Light
                 ? Color.FromRgb(0xF4, 0xF4, 0xF5)
                 : Color.FromRgb(0x1B, 0x1C, 0x1E));
             _view.Background = Background;
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning(ex, "apply theme background failed");
+        }
+
+        try
+        {
             _bridge.PublishTheme(e);
         }
         catch (Exception ex)

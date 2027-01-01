@@ -96,7 +96,7 @@ public sealed partial class ThemeService : IDisposable
         SyncSystemTimer();
     }
 
-    /// <summary>主题变化（强调色 / 外观模式 / 系统配色）。事件在 UI 线程触发。</summary>
+    /// <summary>主题变化（强调色 / 外观模式 / 系统配色 / 壁纸）。事件可能在 UI 线程或线程池线程触发，订阅方需自行切回 UI 线程。</summary>
     public event EventHandler<ThemeDto>? Changed;
 
     public ThemeDto GetTheme()
@@ -182,7 +182,7 @@ public sealed partial class ThemeService : IDisposable
         return theme;
     }
 
-    /// <summary>清除壁纸（不影响已拷入 backgrounds/ 的文件，由调用方负责删除）。</summary>
+    /// <summary>取消选用壁纸（backgrounds/ 里的文件保留在壁纸库中，不删除）。</summary>
     public ThemeDto ClearBackground()
     {
         _settings.UiBackgroundType = "none";
