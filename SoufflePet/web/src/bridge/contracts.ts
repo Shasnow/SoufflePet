@@ -112,8 +112,6 @@ export interface PluginUiNode {
   description?: string
   selected?: boolean
   icon?: string
-  /** button 提交后是否保持所属弹层打开（默认 false）。 */
-  keepOpen?: boolean
 }
 
 export interface PluginUiView {

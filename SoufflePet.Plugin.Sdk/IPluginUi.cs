@@ -28,7 +28,6 @@ namespace SoufflePet.Plugin.Sdk;
 /// <param name="Description">button 的补充说明；设置后按菜单项样式渲染。</param>
 /// <param name="Selected">button 是否处于选中态（选中时右侧显示勾选标记）。</param>
 /// <param name="Icon">可选的图标名（如 shield-check / shield-alert / settings / sliders / lock / zap / check）；未知图标名忽略。</param>
-/// <param name="KeepOpen">button 被点击提交后是否保持所属弹层打开（默认 false）。</param>
 public sealed record PluginUiNode(
     string Type,
     string? Text = null,
@@ -45,8 +44,7 @@ public sealed record PluginUiNode(
     IReadOnlyList<PluginUiNode>? Children = null,
     string? Description = null,
     bool? Selected = null,
-    string? Icon = null,
-    bool? KeepOpen = null);
+    string? Icon = null);
 
 /// <summary>插件提交给宿主渲染的界面：标题、可选说明与组件树。</summary>
 /// <param name="Title">卡片标题；null 时不显示标题栏文字。注册到 <see cref="PluginUiSlots.SidebarPage" /> 时作为左侧导航文案。</param>
@@ -155,20 +153,6 @@ public static class PluginUi
 
     public static PluginUiNode Button(string actionId, string label, string? tone = null, bool disabled = false) =>
         new("button", Text: label, ActionId: actionId, Tone: tone, Disabled: disabled ? true : null);
-
-    /// <summary>提交后保持所属弹层打开的按钮，适合需要原地刷新内容的多步操作。</summary>
-    public static PluginUiNode ButtonKeepOpen(
-        string actionId,
-        string label,
-        string? tone = null,
-        bool disabled = false) =>
-        new(
-            "button",
-            Text: label,
-            ActionId: actionId,
-            Tone: tone,
-            Disabled: disabled ? true : null,
-            KeepOpen: true);
 
     /// <summary>菜单项样式的按钮：左侧可选图标，中间标题与说明，选中时右侧显示勾选标记。</summary>
     public static PluginUiNode MenuItem(

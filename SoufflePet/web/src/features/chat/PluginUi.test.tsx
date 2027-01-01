@@ -151,7 +151,7 @@ describe('PluginUi', () => {
     })
   })
 
-  it('renders an inline image node and keeps the popover open when keepOpen is set', async () => {
+  it('renders an inline image node and closes the popover after a button action', async () => {
     const entry: PluginUiSlotDto = {
       entryId: 'qqbot:composer.leading:connect',
       pluginId: 'qqbot',
@@ -168,7 +168,7 @@ describe('PluginUi', () => {
               text: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=',
               description: '扫码连接二维码',
             },
-            { type: 'button', actionId: 'qr-connect', text: '扫码连接', keepOpen: true },
+            { type: 'button', actionId: 'qr-connect', text: '扫码连接' },
           ],
         },
       },
@@ -187,7 +187,9 @@ describe('PluginUi', () => {
         values: {},
       })
     })
-    expect(screen.getByRole('button', { name: '扫码连接' })).toBeTruthy()
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: '扫码连接' })).toBeNull()
+    })
   })
 
   it('renders image data URLs with an uppercase scheme prefix', () => {

@@ -203,7 +203,6 @@ if (result?.ActionId == "allow")
 - 节点白名单：`stack`、`row`、`text`、`code`、`image`、`divider`、`input`、`textarea`、`select`、`checkbox`、`button`、`popover`；宿主只按白名单渲染并套用现有主题样式，不执行任意 HTML/JS。节点数量、嵌套深度与文本长度有上限，超限时请求被拒绝并返回 `null`。
 - `image` 节点渲染内联图片（`PluginUi.Image(dataUrl, alt)`）：`text` 必须是 `data:image/...;base64,` 开头的 SVG / PNG / JPEG / WebP / GIF，拒绝外部 URL，长度上限 200000 字符，`description` 作为替代文本。二维码等图片内容由插件自行生成。
 - `button` 必须提供 `actionId`；`input` / `textarea` / `select` / `checkbox` 的 `field` 作为 `PluginUiResult.Values` 的键（checkbox 为 `"true"` / `"false"`）。
-- `PluginUi.ButtonKeepOpen(actionId, label, tone, disabled)` 生成提交后保持所属弹层打开的按钮，适合需要原地刷新内容的多步操作。
 - `PluginUi.MenuItem(actionId, label, description, selected, icon)` 生成菜单项样式的按钮（标题 + 说明 + 选中勾选），适合放在 `popover` 内容里。
 - `PluginUi.Popover(label, icon, children...)` 生成弹出层节点：`label` 为触发按钮文案，`icon` 为可选图标名（`shield-check` / `shield-alert` / `settings` / `sliders` / `lock` / `zap` / `check` / `blocks`，未知图标忽略），子节点在点击后弹出。
 - `PluginUiView.Dismissible`（默认 `true`）控制卡片是否显示关闭按钮；关闭时 `ShowAsync` 返回 `null`。

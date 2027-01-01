@@ -27,7 +27,7 @@ interface RenderContext {
   values: Record<string, FieldValue>
   setValue: (field: string, value: FieldValue) => void
   disabled: boolean
-  submit: (actionId: string, keepOpen?: boolean) => Promise<boolean>
+  submit: (actionId: string) => Promise<boolean>
 }
 
 function collectValues(node: PluginUiNode, out: Record<string, FieldValue>): void {
@@ -87,9 +87,9 @@ function PopoverNode({ node, ctx }: { node: PluginUiNode; ctx: RenderContext }) 
   const childCtx: RenderContext = {
     ...ctx,
     variant: 'popover',
-    submit: async (actionId, keepOpen) => {
-      const ok = await ctx.submit(actionId, keepOpen)
-      if (ok && !keepOpen) setOpen(false)
+    submit: async (actionId) => {
+      const ok = await ctx.submit(actionId)
+      if (ok) setOpen(false)
       return ok
     },
   }
@@ -220,7 +220,7 @@ function NodeView({ node, ctx }: { node: PluginUiNode; ctx: RenderContext }) {
             style={{ alignItems: 'flex-start' }}
             data-active={node.selected ? 'true' : 'false'}
             disabled={disabled}
-            onClick={() => node.actionId && void ctx.submit(node.actionId, node.keepOpen === true)}
+            onClick={() => node.actionId && void ctx.submit(node.actionId)}
           >
             <PluginIcon name={node.icon} />
             <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-left">
@@ -242,7 +242,7 @@ function NodeView({ node, ctx }: { node: PluginUiNode; ctx: RenderContext }) {
           type="button"
           className={toneClass}
           disabled={disabled}
-          onClick={() => node.actionId && void ctx.submit(node.actionId, node.keepOpen === true)}
+          onClick={() => node.actionId && void ctx.submit(node.actionId)}
         >
           <PluginIcon name={node.icon} size={14} />
           {node.text ?? ''}
