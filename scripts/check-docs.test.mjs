@@ -89,6 +89,14 @@ const cases = [
     },
     expect: '插件不得把宿主共享的契约 dll 复制到输出目录',
   },
+  {
+    name: '嵌套 git 仓库（worktree）不参与检查',
+    files: {
+      '.cindy-worktrees/old/.git': 'gitdir: D:/repo/.git/worktrees/old\n',
+      '.cindy-worktrees/old/SoufflePet.Core/Chat/Bad.cs': 'namespace Wrong;\n',
+    },
+    expect: null,
+  },
 ]
 
 function run(files) {

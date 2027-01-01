@@ -63,8 +63,13 @@ function* walk(dir) {
   for (const entry of readdirSync(dir)) {
     if (SKIP_DIRS.has(entry)) continue
     const path = join(dir, entry)
-    if (statSync(path).isDirectory()) yield* walk(path)
-    else yield path
+    if (!statSync(path).isDirectory()) {
+      yield path
+      continue
+    }
+    // 嵌套的 git 仓库（worktree、子模块等）：不是本仓库源码，整体跳过
+    if (existsSync(join(path, '.git'))) continue
+    yield* walk(path)
   }
 }
 
