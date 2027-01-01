@@ -58,6 +58,14 @@ internal static class JsonRpcArgs
             ? number
             : throw new BridgeRpcException("invalid_argument", $"缺少参数 {name}");
 
+    internal static double GetDouble(JsonElement parameters, string name) =>
+        parameters.ValueKind == JsonValueKind.Object
+        && parameters.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.Number
+        && value.TryGetDouble(out var number)
+            ? number
+            : throw new BridgeRpcException("invalid_argument", $"缺少参数 {name}");
+
     internal static IReadOnlyList<string>? GetStringArray(JsonElement parameters, string name)
     {
         if (parameters.ValueKind != JsonValueKind.Object

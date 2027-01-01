@@ -439,6 +439,9 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
     accentC: DEFAULT_ACCENT.c,
     accentH: DEFAULT_ACCENT.h,
     followSystem: false,
+    backgroundType: 'none',
+    backgroundUrl: null,
+    backgroundOpacity: 0.55,
   }
   const DEFAULT_PERSONA_PROMPT =
     '你是「舒芙蕾」，一个性格活泼、温柔、有点黏人的女孩，住在用户的电脑桌面上。' +
@@ -1994,6 +1997,31 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
           }
           case 'settings.appearance.setSidebarCollapsed': {
             response(id, null)
+            return
+          }
+          case 'settings.appearance.pickBackground': {
+            const kind = payload.kind === 'video' ? 'video' : 'image'
+            // mock 没有真实文件：给一个占位地址，足以验证渲染分支
+            theme = {
+              ...theme,
+              backgroundType: kind,
+              backgroundUrl: `mock-background.${kind === 'video' ? 'mp4' : 'png'}`,
+            }
+            emitEvent('host.theme', { ...theme })
+            response(id, theme)
+            return
+          }
+          case 'settings.appearance.clearBackground': {
+            theme = { ...theme, backgroundType: 'none', backgroundUrl: null }
+            emitEvent('host.theme', { ...theme })
+            response(id, theme)
+            return
+          }
+          case 'settings.appearance.setBackgroundOpacity': {
+            const opacity = Number(payload.opacity)
+            theme = { ...theme, backgroundOpacity: Number.isFinite(opacity) ? opacity : theme.backgroundOpacity }
+            emitEvent('host.theme', { ...theme })
+            response(id, theme)
             return
           }
           case 'settings.general.get': {

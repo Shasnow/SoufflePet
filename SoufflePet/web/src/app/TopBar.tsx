@@ -7,6 +7,7 @@ import { invoke } from '@/bridge/client'
 import type { SessionSummaryDto, WindowStateDto } from '@/bridge/contracts'
 import { useAppStore } from '@/stores/appStore'
 import { ancestorsOf, useSessionStore } from '@/stores/sessionStore'
+import { useThemeStore } from '@/stores/themeStore'
 import { useUiStore } from '@/stores/uiStore'
 import { formatRelative } from '@/ui/format'
 import { Popover } from '@/ui/Popover'
@@ -93,6 +94,9 @@ function SubagentMenu({ parentId, sessions }: { parentId: string; sessions: Sess
 
 export function TopBar() {
   const pet = useAppStore((state) => state.pet)
+  const wallpaperActive = useThemeStore(
+    (state) => state.theme.backgroundType !== 'none' && Boolean(state.theme.backgroundUrl),
+  )
   const sessions = useSessionStore((state) => state.sessions)
   const activeId = useSessionStore((state) => state.activeId)
   const maximized = useUiStore((state) => state.maximized)
@@ -164,7 +168,7 @@ export function TopBar() {
   }
 
   return (
-    <header className="flex h-(--topbar-h) flex-none items-center gap-2 border-b border-line bg-surface-0 pl-2.5 pr-1.5 select-none">
+    <header className={`flex h-(--topbar-h) flex-none items-center gap-2 border-b border-line pl-2.5 pr-1.5 select-none ${wallpaperActive ? 'app-topbar-wallpaper' : 'bg-surface-0'}`}>
       <button
         type="button"
         className="inline-flex h-8 w-8 flex-none items-center justify-center rounded-sm border-0 bg-transparent text-text-2 transition-colors duration-[120ms] ease-[ease] hover:bg-surface-2 hover:text-text-1"

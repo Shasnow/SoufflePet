@@ -10,6 +10,9 @@ const base = {
   accentC: 0.17,
   accentH: 35,
   followSystem: false,
+  backgroundType: 'none' as const,
+  backgroundUrl: null,
+  backgroundOpacity: 0.55,
 }
 
 describe('applyTheme', () => {
@@ -22,7 +25,7 @@ describe('applyTheme', () => {
   })
 
   it('预览强调色时保留当前外观模式', () => {
-    const applied = previewAccent('#3366CC', 'light', 'system')
+    const applied = previewAccent({ ...base, mode: 'light', modePreference: 'system' }, '#3366CC')
     expect(applied?.mode).toBe('light')
     expect(applied?.modePreference).toBe('system')
     expect(document.documentElement.dataset.mode).toBe('light')

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-import type { ThemeDto, ThemeMode, ThemeModePreference } from '@/bridge/contracts'
+import type { ThemeDto } from '@/bridge/contracts'
 import { hexToOklch, harmonizeAccent, onAccentCss } from './oklch'
 
 /** 把宿主/首帧的主题写进 :root。返回实际采用的（可能被夹过的）主题。 */
@@ -29,21 +29,15 @@ export function applyTheme(theme: ThemeDto): ThemeDto {
   }
 }
 
-/** 只用于外观面板的实时预览：不落盘，不改 followSystem / modePreference。 */
-export function previewAccent(
-  accent: string,
-  mode: ThemeMode = 'dark',
-  modePreference: ThemeModePreference = mode,
-): ThemeDto | null {
+/** 只用于外观面板的实时预览：不落盘，不改 followSystem / modePreference / 壁纸，仅替换强调色。 */
+export function previewAccent(base: ThemeDto, accent: string): ThemeDto | null {
   const parsed = hexToOklch(accent)
   if (!parsed) return null
   return applyTheme({
-    mode,
-    modePreference,
+    ...base,
     accent,
     accentL: parsed.l,
     accentC: parsed.c,
     accentH: parsed.h,
-    followSystem: false,
   })
 }

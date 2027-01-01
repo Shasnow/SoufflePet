@@ -12,6 +12,8 @@
 @layer components {
   .app-shell {
     container-type: inline-size;
+    position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -148,5 +150,46 @@
     width: 8px;
     height: 8px;
     cursor: nwse-resize;
+  }
+
+  /* ===== 壁纸层 =====
+   * .app-background 用负 z-index 沉到 app-shell 自身底色之上、内容之下；
+   * 内容表面在壁纸模式下改用 veil 半透明，让壁纸透出，遮罩保证文字可读。 */
+  .app-background {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .app-background-media {
+    position: absolute;
+    inset: 0;
+    transition: opacity 160ms ease;
+  }
+
+  .app-background-media img,
+  .app-background-media video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .app-background-scrim {
+    position: absolute;
+    inset: 0;
+    background: var(--wallpaper-scrim);
+  }
+
+  .app-main-wallpaper {
+    background: var(--surface-1-veil);
+    backdrop-filter: blur(var(--glass-blur));
+  }
+
+  .app-topbar-wallpaper {
+    background: var(--surface-0-veil);
+    backdrop-filter: blur(var(--glass-blur));
   }
 }

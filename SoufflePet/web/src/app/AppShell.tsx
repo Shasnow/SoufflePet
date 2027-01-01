@@ -3,7 +3,9 @@
 
 import type { ReactNode } from 'react'
 import { useEffect } from 'react'
+import { useThemeStore } from '@/stores/themeStore'
 import { useUiStore } from '@/stores/uiStore'
+import { AppBackground } from './AppBackground'
 import { useRoute } from './router'
 import { Sidebar } from './Sidebar'
 import { TopBar } from './TopBar'
@@ -13,6 +15,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const collapsed = useUiStore((state) => state.sidebarCollapsed)
   const drawerOpen = useUiStore((state) => state.drawerOpen)
   const setDrawerOpen = useUiStore((state) => state.setDrawerOpen)
+  const wallpaperActive = useThemeStore(
+    (state) => state.theme.backgroundType !== 'none' && Boolean(state.theme.backgroundUrl),
+  )
   const route = useRoute()
   const routeKey =
     route.kind === 'chat'
@@ -36,11 +41,15 @@ export function AppShell({ children }: { children: ReactNode }) {
       className="app-shell"
       data-sidebar-collapsed={collapsed ? 'true' : 'false'}
       data-drawer-open={drawerOpen ? 'true' : 'false'}
+      data-wallpaper={wallpaperActive ? 'true' : 'false'}
     >
+      <AppBackground />
       <TopBar />
       <div className="relative flex min-h-0 flex-1">
         <Sidebar />
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface-1">{children}</main>
+        <main className={`flex min-h-0 min-w-0 flex-1 flex-col ${wallpaperActive ? 'app-main-wallpaper' : 'bg-surface-1'}`}>
+          {children}
+        </main>
       </div>
       <div
         className="sidebar-scrim"

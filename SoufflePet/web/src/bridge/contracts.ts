@@ -253,6 +253,12 @@ export interface ThemeDto {
   accentC: number
   accentH: number
   followSystem: boolean
+  /** 壁纸类型：none 无背景 / image 静态图片 / video 动态视频 */
+  backgroundType: 'none' | 'image' | 'video'
+  /** 壁纸的本地访问地址（/local-file?token=…）；未设置或文件丢失时为 null */
+  backgroundUrl: string | null
+  /** 壁纸不透明度（0–1）：媒体层显示强度 */
+  backgroundOpacity: number
 }
 
 export interface GlobalUsageDto {

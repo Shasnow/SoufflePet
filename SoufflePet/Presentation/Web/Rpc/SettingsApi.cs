@@ -40,6 +40,10 @@ public sealed class SettingsApi(
 {
     private static readonly ILogger Logger = Log.ForContext<SettingsApi>();
 
+    /// <summary>壁纸文件白名单：对话框过滤只是提示，复制前仍按此校验扩展名与类型。</summary>
+    private static readonly string[] BackgroundImageExtensions = [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"];
+    private static readonly string[] BackgroundVideoExtensions = [".mp4", ".webm"];
+
     public async Task<object?> HandleAsync(string method, JsonElement parameters, CancellationToken cancellationToken)
     {
         try
@@ -105,6 +109,9 @@ public sealed class SettingsApi(
                 "settings.appearance.reset" => theme.Reset(),
                 "settings.appearance.preview" => theme.Preview(RequireString(parameters, "accent")),
                 "settings.appearance.setSidebarCollapsed" => SetSidebarCollapsed(GetBool(parameters, "collapsed")),
+                "settings.appearance.pickBackground" => await PickBackgroundAsync(parameters, cancellationToken),
+                "settings.appearance.clearBackground" => ClearBackground(),
+                "settings.appearance.setBackgroundOpacity" => theme.SetBackgroundOpacity(GetDouble(parameters, "opacity")),
 
                 "settings.general.get" => GeneralGet(),
                 "settings.general.save" => GeneralSave(parameters),
@@ -1095,6 +1102,53 @@ public sealed class SettingsApi(
         settings.UiSidebarCollapsed = collapsed;
         settings.Save();
         return null;
+    }
+
+    /// <summary>选择壁纸文件（图片或视频），复制到 backgrounds/ 后设为背景；用户取消时原样返回当前主题。</summary>
+    private async Task<object?> PickBackgroundAsync(JsonElement parameters, CancellationToken cancellationToken)
+    {
+        var kind = (GetString(parameters, "kind") ?? "image").Trim().ToLowerInvariant();
+        var (title, extensions) = kind == "video"
+            ? ("选择动态背景视频", (IReadOnlyList<string>)BackgroundVideoExtensions)
+            : ("选择背景图片", (IReadOnlyList<string>)BackgroundImageExtensions);
+
+        var source = await window.PickFileAsync(title, extensions).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(source)) return theme.GetTheme();
+
+        // 对话框过滤不是安全边界：按白名单再次校验，不支持的扩展名直接拒绝
+        var extension = Path.GetExtension(source).ToLowerInvariant();
+        var isVideo = BackgroundVideoExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase);
+        if (!isVideo && !BackgroundImageExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
+            throw new BridgeRpcException("invalid_argument", $"不支持的背景文件类型：{extension}");
+        var type = isVideo ? "video" : "image";
+
+        var directory = SoufflePaths.Backgrounds;
+        Directory.CreateDirectory(directory);
+
+        // 用 guid 名避免中文/撞名；旧文件在成功切换后删除，避免换图泄漏
+        var fileName = $"{Guid.NewGuid():N}{extension}";
+        File.Copy(source, Path.Combine(directory, fileName), overwrite: true);
+
+        var previous = settings.UiBackgroundFile;
+        var updated = theme.SetBackground(type, fileName);
+        if (!string.IsNullOrWhiteSpace(previous)
+            && !string.Equals(previous, fileName, StringComparison.OrdinalIgnoreCase)
+            && SoufflePaths.ResolveBackgroundFile(previous) is { } previousPath)
+        {
+            try { File.Delete(previousPath); } catch { /* 删除失败不影响替换 */ }
+        }
+        return updated;
+    }
+
+    private object ClearBackground()
+    {
+        var previous = settings.UiBackgroundFile;
+        var updated = theme.ClearBackground();
+        if (SoufflePaths.ResolveBackgroundFile(previous) is { } previousPath)
+        {
+            try { File.Delete(previousPath); } catch { /* ignore */ }
+        }
+        return updated;
     }
 
     // ===== 通用设置 =====

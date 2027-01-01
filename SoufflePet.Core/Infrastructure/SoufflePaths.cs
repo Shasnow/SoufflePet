@@ -67,6 +67,38 @@ public static class SoufflePaths
     /// <summary>附件根目录。</summary>
     public static string Attachments => Path.Combine(Root, "attachments");
 
+    /// <summary>React UI 壁纸根目录（静态图片 / 动态视频都拷到这里，随数据根目录一起备份）。</summary>
+    public static string Backgrounds => Path.Combine(Root, "backgrounds");
+
+    /// <summary>
+    /// 把壁纸文件名解析成 backgrounds/ 下的完整路径：只接受单段文件名，
+    /// 拒绝目录分隔符、根路径、盘符与 . / ..；任何逃出 backgrounds/ 的输入都返回 null。
+    /// </summary>
+    public static string? ResolveBackgroundFile(string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName)) return null;
+
+        var name = fileName.Trim();
+        if (name is "." or "..") return null;
+        if (Path.IsPathRooted(name)) return null;
+        if (name.IndexOfAny(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }) >= 0) return null;
+        if (!string.Equals(Path.GetFileName(name), name, StringComparison.Ordinal)) return null;
+
+        try
+        {
+            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Backgrounds));
+            var full = Path.GetFullPath(Path.Combine(root, name));
+            return full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                ? full
+                : null;
+        }
+        catch (Exception)
+        {
+            // 非法路径字符 / 超长路径：一律视作无效文件名
+            return null;
+        }
+    }
+
     /// <summary>Live2D 模型根目录。</summary>
     public static string Models => Path.Combine(Root, "models");
 

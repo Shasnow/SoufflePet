@@ -14,7 +14,9 @@ public sealed class PluginUiService
 {
     private static readonly ILogger Logger = Log.ForContext<PluginUiService>();
 
-    private static readonly TimeSpan UiTimeout = TimeSpan.FromMinutes(10);
+    // 与插件工具超时上限（PluginService 将 Manifest.TimeoutSeconds 夹到 1–3600 秒）对齐，
+    // 否则声明 3600 秒的插件（如 ask-user）其 UI 会在 10 分钟时被提前取消。
+    private static readonly TimeSpan UiTimeout = TimeSpan.FromMinutes(60);
 
     private const int MaxDepth = 12;
     private const int MaxNodes = 200;

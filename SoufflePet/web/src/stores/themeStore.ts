@@ -29,6 +29,9 @@ const initialTheme: ThemeDto = {
   accentC: initialOklch.c,
   accentH: initialOklch.h,
   followSystem: false,
+  backgroundType: 'none',
+  backgroundUrl: null,
+  backgroundOpacity: 0.55,
 }
 
 applyTheme(initialTheme)

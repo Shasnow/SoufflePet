@@ -39,6 +39,11 @@
   /* 行内代码底色：比所在气泡（surface-2）再亮一档，而不是沉到底色 surface-0 */
   --inline-code-bg: oklch(from var(--surface-2) calc(l + 0.07) c h);
 
+  /* 壁纸模式：半透明表面让壁纸透出，同时保留约八成底色保证文字可读；遮罩压暗壁纸 */
+  --surface-0-veil: color-mix(in srgb, var(--surface-0) 80%, transparent);
+  --surface-1-veil: color-mix(in srgb, var(--surface-1) 80%, transparent);
+  --wallpaper-scrim: oklch(0.12 0.005 var(--accent-h) / 0.34);
+
   /* 文字 */
   --text-1: oklch(0.94 0.005 var(--accent-h));
   --text-2: oklch(0.74 0.008 var(--accent-h));
@@ -102,6 +107,11 @@
   --surface-active: oklch(from var(--surface-2) calc(l - 0.05) c h);
   /* 浅色主题下行内代码比气泡稍暗一档，避免白底白块看不出边界 */
   --inline-code-bg: oklch(from var(--surface-2) calc(l - 0.05) c h);
+
+  /* 壁纸模式（浅色）：奶白遮罩压淡壁纸，保证深色文字可读 */
+  --surface-0-veil: color-mix(in srgb, var(--surface-0) 82%, transparent);
+  --surface-1-veil: color-mix(in srgb, var(--surface-1) 82%, transparent);
+  --wallpaper-scrim: oklch(0.95 0.004 var(--accent-h) / 0.42);
 
   --text-1: oklch(0.2 0.008 var(--accent-h));
   --text-2: oklch(0.38 0.01 var(--accent-h));

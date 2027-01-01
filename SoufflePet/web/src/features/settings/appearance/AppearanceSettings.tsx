@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-import { Check, Monitor, Moon, Palette, RotateCcw, Sun } from 'lucide-react'
-import { useState } from 'react'
+import { Ban, Check, Film, Image as ImageIcon, Monitor, Moon, Palette, RotateCcw, Sun } from 'lucide-react'
+import { useRef, useState } from 'react'
 import { invoke } from '@/bridge/client'
 import type { ThemeModePreference } from '@/bridge/contracts'
 import { useThemeStore } from '@/stores/themeStore'
@@ -23,6 +23,8 @@ export function AppearanceSettings() {
   const setTheme = useThemeStore((state) => state.setTheme)
   const pushToast = useToastStore((state) => state.push)
   const [accent, setAccent] = useState(theme.accent)
+  const [opacity, setOpacity] = useState(theme.backgroundOpacity)
+  const opacityTimer = useRef<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -32,7 +34,7 @@ export function AppearanceSettings() {
 
   const preview = (hex: string) => {
     setAccent(hex)
-    const applied = previewAccent(hex, theme.mode, theme.modePreference)
+    const applied = previewAccent(theme, hex)
     if (applied) setTheme(applied)
   }
 
@@ -92,6 +94,48 @@ export function AppearanceSettings() {
     }
   }
 
+  const pickBackground = async (kind: 'image' | 'video') => {
+    setBusy(true)
+    setError(null)
+    try {
+      const updated = await invoke<typeof theme>('settings.appearance.pickBackground', { kind })
+      setTheme(updated)
+      setOpacity(updated.backgroundOpacity)
+    } catch (pickError) {
+      setError(`设置背景失败：${errorMessage(pickError)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const clearBackground = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const updated = await invoke<typeof theme>('settings.appearance.clearBackground')
+      setTheme(updated)
+    } catch (clearError) {
+      setError(`清除背景失败：${errorMessage(clearError)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const commitOpacity = async (value: number) => {
+    try {
+      const updated = await invoke<typeof theme>('settings.appearance.setBackgroundOpacity', { opacity: value })
+      setTheme(updated)
+    } catch (opacityError) {
+      setError(`调整壁纸不透明度失败：${errorMessage(opacityError)}`)
+    }
+  }
+
+  const changeOpacity = (value: number) => {
+    setOpacity(value)
+    if (opacityTimer.current !== null) window.clearTimeout(opacityTimer.current)
+    opacityTimer.current = window.setTimeout(() => void commitOpacity(value), 180)
+  }
+
   return (
     <div className="settings-stack">
       <SettingsError message={error} />
@@ -123,6 +167,78 @@ export function AppearanceSettings() {
         <div className="field-hint">
           当前实际外观：{theme.mode === 'light' ? '浅色' : '深色'}
           {theme.modePreference === 'system' ? '（跟随 Windows 应用主题）' : ''}。
+        </div>
+      </SettingsCard>
+
+      <SettingsCard
+        title="背景"
+        desc="给主窗口加一张壁纸：静态图片或动态视频（mp4/webm，循环静音）。壁纸上会盖一层跟随明暗的遮罩，可用下方滑杆调节壁纸强度。"
+      >
+        <div className="settings-mode-group mb-3 grid grid-cols-3 gap-[7px]" role="group" aria-label="背景类型">
+          {([
+            { id: 'none' as const, label: '无', icon: Ban },
+            { id: 'image' as const, label: '静态图片', icon: ImageIcon },
+            { id: 'video' as const, label: '动态视频', icon: Film },
+          ]).map(({ id, label, icon: Icon }) => {
+            const active = theme.backgroundType === id
+            return (
+              <button
+                key={id}
+                type="button"
+                className={`inline-flex h-[34px] items-center justify-center gap-1.5 rounded-sm border px-2.5 text-[12px] disabled:text-text-disabled ${
+                  active
+                    ? 'border-accent bg-accent-soft text-text-1'
+                    : 'border-line bg-surface-1 text-text-2 enabled:hover:border-line-strong enabled:hover:text-text-1'
+                }`}
+                data-active={active.toString()}
+                aria-pressed={active}
+                disabled={busy}
+                onClick={() => void (id === 'none' ? clearBackground() : pickBackground(id))}
+              >
+                <Icon size={14} />
+                <span>{label}</span>
+              </button>
+            )
+          })}
+        </div>
+
+        {theme.backgroundUrl ? (
+          theme.backgroundType === 'video' ? (
+            <div className="mb-3 flex h-[72px] items-center justify-center gap-2 rounded-sm border border-line bg-surface-2 px-3 text-[12px] text-text-2">
+              <Film size={16} />
+              <span>当前为动态视频背景（在主窗口实时播放，此处不重复解码）</span>
+            </div>
+          ) : (
+            <div className="mb-3 overflow-hidden rounded-sm border border-line">
+              <img
+                key={theme.backgroundUrl}
+                src={theme.backgroundUrl}
+                alt="当前背景预览"
+                className="block h-[120px] w-full object-cover"
+              />
+            </div>
+          )
+        ) : null}
+
+        <label className="settings-slider-row grid grid-cols-[62px_minmax(0,1fr)_52px] items-center gap-2.5 text-[12px] text-text-2">
+          <span>壁纸强度</span>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.01}
+            value={opacity}
+            disabled={busy || theme.backgroundType === 'none'}
+            aria-label="壁纸不透明度"
+            onChange={(event) => changeOpacity(Number(event.target.value))}
+          />
+          <span className="settings-slider-value text-right text-[11.5px] text-text-3 tabular-nums">
+            {Math.round(opacity * 100)}%
+          </span>
+        </label>
+
+        <div className="field-hint">
+          支持 PNG / JPG / WebP / GIF / BMP 与 MP4 / WebM；窗口最小化或切到后台时视频会自动暂停。
         </div>
       </SettingsCard>
 

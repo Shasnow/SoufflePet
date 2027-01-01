@@ -338,6 +338,116 @@ public sealed class SettingsSaveTests
         Assert.False(document.RootElement.TryGetProperty("ChatModels", out _));
         Assert.False(document.RootElement.TryGetProperty("ActiveLive2DModel", out _));
     }
+
+    [Fact]
+    public void NormalizesBackgroundSettingsOnLoad()
+    {
+        // 壁纸文件不存在 → 类型回退 none；opacity 超界被夹取（坏类型经小写归一后仍是 video，但文件丢失同样回退）
+        File.WriteAllText(SouffleSettings.SettingsFilePath, """
+        {
+          "PetName": "test",
+          "UiBackgroundType": "Video",
+          "UiBackgroundFile": "missing-file.mp4",
+          "UiBackgroundOpacity": 3.5
+        }
+        """);
+
+        var loaded = SouffleSettings.Load();
+
+        Assert.Equal("none", loaded.UiBackgroundType);
+        Assert.Equal(string.Empty, loaded.UiBackgroundFile);
+        Assert.Equal(1d, loaded.UiBackgroundOpacity);
+    }
+
+    [Fact]
+    public void KeepsBackgroundWhenFileExists()
+    {
+        var directory = SoufflePaths.Backgrounds;
+        Directory.CreateDirectory(directory);
+        var fileName = $"test-bg-{Guid.NewGuid():N}.png";
+        File.WriteAllBytes(Path.Combine(directory, fileName), [1, 2, 3]);
+        try
+        {
+            File.WriteAllText(SouffleSettings.SettingsFilePath, $$"""
+            {
+              "PetName": "test",
+              "UiBackgroundType": "image",
+              "UiBackgroundFile": "{{fileName}}",
+              "UiBackgroundOpacity": 0.4
+            }
+            """);
+
+            var loaded = SouffleSettings.Load();
+
+            Assert.Equal("image", loaded.UiBackgroundType);
+            Assert.Equal(fileName, loaded.UiBackgroundFile);
+            Assert.Equal(0.4d, loaded.UiBackgroundOpacity);
+        }
+        finally
+        {
+            try { File.Delete(Path.Combine(directory, fileName)); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
+    public void NormalizeRejectsEscapingBackgroundFile()
+    {
+        // 配置被篡改指向 backgrounds 外部：加载时必须回退 none 并清空文件名
+        var outside = Path.Combine(Path.GetTempPath(), $"soufflepet-outside-{Guid.NewGuid():N}.png");
+        File.WriteAllBytes(outside, [1, 2, 3]);
+        try
+        {
+            var escaped = outside.Replace('\\', '/');
+            File.WriteAllText(SouffleSettings.SettingsFilePath, $$"""
+            {
+              "PetName": "test",
+              "UiBackgroundType": "image",
+              "UiBackgroundFile": "{{escaped}}",
+              "UiBackgroundOpacity": 0.5
+            }
+            """);
+
+            var loaded = SouffleSettings.Load();
+
+            Assert.Equal("none", loaded.UiBackgroundType);
+            Assert.Equal(string.Empty, loaded.UiBackgroundFile);
+        }
+        finally
+        {
+            try { File.Delete(outside); } catch { /* ignore */ }
+        }
+    }
+}
+
+public sealed class BackgroundPathTests
+{
+    [Theory]
+    [InlineData("../escape.png")]
+    [InlineData("sub/dir.png")]
+    [InlineData("/etc/passwd")]
+    [InlineData("..")]
+    [InlineData(".")]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void RejectsEscapingNames(string name) =>
+        Assert.Null(SoufflePaths.ResolveBackgroundFile(name));
+
+    [Fact]
+    public void AcceptsSingleSegmentName()
+    {
+        var resolved = SoufflePaths.ResolveBackgroundFile("bg.png");
+        Assert.NotNull(resolved);
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(SoufflePaths.Backgrounds));
+        Assert.StartsWith(root + Path.DirectorySeparatorChar, resolved, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void RejectsWindowsAbsoluteAndBackslashPaths()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        Assert.Null(SoufflePaths.ResolveBackgroundFile(@"C:\Windows\win.ini"));
+        Assert.Null(SoufflePaths.ResolveBackgroundFile(@"..\escape.png"));
+    }
 }
 
 public sealed class FileTokenStoreTests
@@ -424,6 +534,14 @@ public sealed class FileTokenStoreTests
             try { File.Delete(file); } catch { /* ignore */ }
         }
     }
+
+    [Theory]
+    [InlineData("a.mp4", "video/mp4")]
+    [InlineData("a.webm", "video/webm")]
+    [InlineData("a.bmp", "image/bmp")]
+    [InlineData("a.PNG", "image/png")]
+    public void MapsContentTypesForWallpaperFiles(string name, string expected) =>
+        Assert.Equal(expected, FileTokenStore.ContentTypeFor(name));
 }
 
 public sealed class PluginManifestTests

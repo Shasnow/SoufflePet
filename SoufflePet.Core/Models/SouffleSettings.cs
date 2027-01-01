@@ -292,6 +292,21 @@ public partial class SouffleSettings : ObservableValidator
     [Description("React UI 外观模式：dark / light / system（system 跟随 Windows 应用主题）")]
     public partial string UiThemeMode { get; set; } = "dark";
 
+    /// <summary>壁纸默认不透明度：越低主题底色越占主导，越高壁纸越明显。</summary>
+    public const double DefaultBackgroundOpacity = 0.55;
+
+    [ObservableProperty]
+    [Description("React UI 壁纸类型：none / image（静态图片）/ video（动态视频），由所选文件扩展名决定")]
+    public partial string UiBackgroundType { get; set; } = "none";
+
+    [ObservableProperty]
+    [Description("React UI 壁纸文件名：用户数据目录 backgrounds/ 下的文件名（不含路径），为空表示未设置")]
+    public partial string UiBackgroundFile { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    [Description("React UI 壁纸不透明度（0–1）：壁纸媒体层的显示强度，越低越被主题遮罩压暗")]
+    public partial double UiBackgroundOpacity { get; set; } = DefaultBackgroundOpacity;
+
     [ObservableProperty]
     [Description("React UI 侧栏是否手动收起（跨断点时页面自行决定抽屉/常驻）")]
     public partial bool UiSidebarCollapsed { get; set; }
@@ -333,6 +348,21 @@ public partial class SouffleSettings : ObservableValidator
         // 外观模式只认三个值，判定口径与 ThemeService.ParseMode 一致（忽略大小写与首尾空白）；坏值回到深色
         var themeMode = (UiThemeMode ?? string.Empty).Trim().ToLowerInvariant();
         UiThemeMode = themeMode is "dark" or "light" or "system" ? themeMode : "dark";
+        // 壁纸类型只认三值；不透明度夹到 0–1；文件名须为 backgrounds/ 下的单段名称，
+        // 越界或文件丢失时回退为不设背景，避免页面拿到 404 或把外部路径登记成 token
+        var backgroundType = (UiBackgroundType ?? string.Empty).Trim().ToLowerInvariant();
+        UiBackgroundType = backgroundType is "image" or "video" ? backgroundType : "none";
+        UiBackgroundOpacity = Math.Clamp(UiBackgroundOpacity, 0d, 1d);
+        if (UiBackgroundType == "none")
+        {
+            UiBackgroundFile = string.Empty;
+        }
+        else if (SoufflePaths.ResolveBackgroundFile(UiBackgroundFile) is not { } backgroundFile
+                 || !File.Exists(backgroundFile))
+        {
+            UiBackgroundType = "none";
+            UiBackgroundFile = string.Empty;
+        }
         // 压缩失败的兜底：至少要保留 1 轮，否则丢弃后请求里连提问都没有
         if (HistoryKeepTurns < 1) HistoryKeepTurns = 1;
         // 推理强度只认三档，坏值与旧配置回落到默认的「高」

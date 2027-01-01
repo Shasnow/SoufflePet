@@ -176,32 +176,151 @@ public sealed class LocalFileServer : ILocalFileServer
             return;
         }
 
-        byte[] bytes;
-        if (entry.Bytes is { } memory)
+        try
         {
-            bytes = memory;
+            if (entry.Bytes is { } memory)
+            {
+                await ServeBytesAsync(ctx, memory, entry.ContentType).ConfigureAwait(false);
+            }
+            else if (entry.FilePath is { } filePath && File.Exists(filePath))
+            {
+                // 流式发送：动态壁纸视频可能很大，不能整文件读进内存；同时支持 Range 以便拖动/跳转
+                await ServeFileAsync(ctx, filePath, entry.ContentType).ConfigureAwait(false);
+            }
+            else
+            {
+                ctx.Response.StatusCode = 404;
+                ctx.Response.Close();
+            }
         }
-        else if (entry.FilePath is { } filePath && File.Exists(filePath))
+        finally
         {
-            bytes = await File.ReadAllBytesAsync(filePath).ConfigureAwait(false);
+            // /state 是快照/事件的短期载体；读走即可释放，/local-file 允许页面重复取图。
+            if (path.StartsWith("/state", StringComparison.OrdinalIgnoreCase)) _tokens.Consume(token!);
         }
-        else
+    }
+
+    private static async Task ServeBytesAsync(HttpListenerContext ctx, byte[] bytes, string contentType)
+    {
+        var head = IsHeadRequest(ctx);
+        ctx.Response.StatusCode = 200;
+        ctx.Response.ContentType = contentType;
+        ApplyCommonHeaders(ctx.Response);
+        ctx.Response.ContentLength64 = bytes.Length;
+        if (!head) await ctx.Response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
+        ctx.Response.Close();
+    }
+
+    private static async Task ServeFileAsync(HttpListenerContext ctx, string filePath, string contentType)
+    {
+        var response = ctx.Response;
+        await using var stream = new FileStream(
+            filePath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete,
+            bufferSize: 64 * 1024,
+            useAsync: true);
+        var total = stream.Length;
+
+        var start = 0L;
+        var end = total - 1;
+        var rangeState = ResolveRange(ctx.Request.Headers["Range"], total, ref start, ref end);
+        if (rangeState == RangeState.Unsatisfiable)
         {
-            ctx.Response.StatusCode = 404;
-            ctx.Response.Close();
+            response.StatusCode = 416;
+            response.Headers["Content-Range"] = $"bytes */{total}";
+            response.Headers["Accept-Ranges"] = "bytes";
+            ApplyCommonHeaders(response);
+            response.ContentLength64 = 0;
+            response.Close();
             return;
         }
 
-        ctx.Response.StatusCode = 200;
-        ctx.Response.ContentType = entry.ContentType;
-        ApplyCommonHeaders(ctx.Response);
-        ctx.Response.ContentLength64 = bytes.Length;
-        await ctx.Response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
-        ctx.Response.Close();
+        long length;
+        if (rangeState == RangeState.Partial)
+        {
+            response.StatusCode = 206;
+            response.Headers["Content-Range"] = $"bytes {start}-{end}/{total}";
+            length = end - start + 1;
+        }
+        else
+        {
+            start = 0;
+            response.StatusCode = 200;
+            length = total;
+        }
 
-        // /state 是快照/事件的短期载体；读走即可释放，/local-file 允许页面重复取图。
-        if (path.StartsWith("/state", StringComparison.OrdinalIgnoreCase)) _tokens.Consume(token!);
+        response.ContentType = contentType;
+        response.Headers["Accept-Ranges"] = "bytes";
+        ApplyCommonHeaders(response);
+        response.ContentLength64 = length;
+
+        if (IsHeadRequest(ctx))
+        {
+            response.Close();
+            return;
+        }
+
+        if (start > 0) stream.Seek(start, SeekOrigin.Begin);
+        var buffer = new byte[64 * 1024];
+        var remaining = length;
+        while (remaining > 0)
+        {
+            var toRead = (int)Math.Min(buffer.Length, remaining);
+            var read = await stream.ReadAsync(buffer.AsMemory(0, toRead)).ConfigureAwait(false);
+            if (read <= 0) break;
+            await response.OutputStream.WriteAsync(buffer.AsMemory(0, read)).ConfigureAwait(false);
+            remaining -= read;
+        }
+
+        response.Close();
     }
+
+    private enum RangeState
+    {
+        None,
+        Partial,
+        Unsatisfiable,
+    }
+
+    /// <summary>解析单个 bytes 区间；多段或非法写法按无 Range 处理（整文件 200）。</summary>
+    private static RangeState ResolveRange(string? header, long total, ref long start, ref long end)
+    {
+        if (string.IsNullOrWhiteSpace(header)) return RangeState.None;
+        var value = header.Trim();
+        const string prefix = "bytes=";
+        if (!value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return RangeState.None;
+
+        var spec = value[prefix.Length..].Trim();
+        if (spec.Length == 0 || spec.IndexOf(',') >= 0) return RangeState.None;
+        var dash = spec.IndexOf('-');
+        if (dash < 0) return RangeState.None;
+
+        var fromPart = spec[..dash].Trim();
+        var toPart = spec[(dash + 1)..].Trim();
+        if (fromPart.Length == 0)
+        {
+            // 后缀区间：bytes=-N 表示最后 N 字节
+            if (!long.TryParse(toPart, out var suffix) || suffix <= 0) return RangeState.None;
+            if (total <= 0) return RangeState.Unsatisfiable;
+            start = Math.Max(0, total - suffix);
+            end = total - 1;
+            return RangeState.Partial;
+        }
+
+        if (!long.TryParse(fromPart, out var from) || from < 0) return RangeState.None;
+        if (toPart.Length > 0 && (!long.TryParse(toPart, out var to) || to < from)) return RangeState.None;
+
+        if (from >= total) return RangeState.Unsatisfiable;
+        start = from;
+        end = toPart.Length > 0 ? Math.Min(long.Parse(toPart), total - 1) : total - 1;
+        if (end < start) return RangeState.Unsatisfiable;
+        return RangeState.Partial;
+    }
+
+    private static bool IsHeadRequest(HttpListenerContext ctx) =>
+        string.Equals(ctx.Request.HttpMethod, "HEAD", StringComparison.OrdinalIgnoreCase);
 
     private static void ApplyCommonHeaders(HttpListenerResponse response)
     {

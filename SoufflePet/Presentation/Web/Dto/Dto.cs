@@ -22,7 +22,10 @@ public sealed record ThemeDto(
     double AccentL,
     double AccentC,
     double AccentH,
-    bool FollowSystem);
+    bool FollowSystem,
+    string BackgroundType,
+    string? BackgroundUrl,
+    double BackgroundOpacity);
 
 public sealed record GlobalUsageDto(
     long InputTokens,

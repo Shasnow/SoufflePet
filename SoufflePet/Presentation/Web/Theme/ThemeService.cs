@@ -79,14 +79,16 @@ public sealed partial class ThemeService : IDisposable
     private static readonly ILogger Logger = Log.ForContext<ThemeService>();
 
     private readonly SouffleSettings _settings;
+    private readonly ILocalFileServer _files;
     private readonly DispatcherTimer _systemTimer;
     private string _lastSystemAccent = string.Empty;
     private string _lastSystemMode = ThemeModes.Dark;
     private bool _disposed;
 
-    public ThemeService(SouffleSettings settings)
+    public ThemeService(SouffleSettings settings, ILocalFileServer files)
     {
         _settings = settings;
+        _files = files;
         _systemTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _systemTimer.Tick += (_, _) => PollSystemPreference();
 
@@ -169,6 +171,38 @@ public sealed partial class ThemeService : IDisposable
         return Build(normalized, false);
     }
 
+    /// <summary>设置壁纸（类型 image/video + backgrounds/ 下的文件名）；调用方负责先准备好文件。</summary>
+    public ThemeDto SetBackground(string type, string fileName)
+    {
+        _settings.UiBackgroundType = type;
+        _settings.UiBackgroundFile = fileName;
+        _settings.Save();
+        var theme = GetTheme();
+        Raise(theme);
+        return theme;
+    }
+
+    /// <summary>清除壁纸（不影响已拷入 backgrounds/ 的文件，由调用方负责删除）。</summary>
+    public ThemeDto ClearBackground()
+    {
+        _settings.UiBackgroundType = "none";
+        _settings.UiBackgroundFile = string.Empty;
+        _settings.Save();
+        var theme = GetTheme();
+        Raise(theme);
+        return theme;
+    }
+
+    /// <summary>只调壁纸不透明度（0–1），不改类型与文件。</summary>
+    public ThemeDto SetBackgroundOpacity(double opacity)
+    {
+        _settings.UiBackgroundOpacity = System.Math.Clamp(opacity, 0d, 1d);
+        _settings.Save();
+        var theme = GetTheme();
+        Raise(theme);
+        return theme;
+    }
+
     private ThemeDto Build(string accent, bool followSystem)
     {
         var preference = ParseMode(_settings.UiThemeMode) ?? ThemeModes.Dark;
@@ -176,7 +210,22 @@ public sealed partial class ThemeService : IDisposable
             ? (ReadSystemLightTheme() ? ThemeModes.Light : ThemeModes.Dark)
             : preference;
         var oklch = ThemeColor.FromHex(accent);
-        return new ThemeDto(mode, preference, accent, oklch.L, oklch.C, oklch.H, followSystem);
+        var (backgroundUrl, backgroundType) = ResolveBackground();
+        return new ThemeDto(
+            mode, preference, accent, oklch.L, oklch.C, oklch.H, followSystem,
+            backgroundType, backgroundUrl, _settings.UiBackgroundOpacity);
+    }
+
+    /// <summary>解析壁纸：文件存在才登记 /local-file token；否则回退 none。</summary>
+    private (string? Url, string Type) ResolveBackground()
+    {
+        var type = _settings.UiBackgroundType;
+        if (type is not ("image" or "video") || string.IsNullOrWhiteSpace(_settings.UiBackgroundFile))
+            return (null, "none");
+
+        var full = SoufflePaths.ResolveBackgroundFile(_settings.UiBackgroundFile);
+        if (full is null || !System.IO.File.Exists(full)) return (null, "none");
+        return ($"/local-file?token={_files.RegisterFile(full)}", type);
     }
 
     /// <summary>把任意输入夹成三个合法值；不认识时返回 null（调用方决定回退还是报错）。</summary>
