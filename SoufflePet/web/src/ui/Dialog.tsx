@@ -36,7 +36,7 @@ export function Dialog({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="dialog-overlay fixed inset-0 z-[80] bg-[var(--scrim)]" />
         <DialogPrimitive.Content
-          className={`dialog fixed top-1/2 left-1/2 z-[90] max-h-[calc(100vh-48px)] ${widthClass} -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-surface-2 p-[18px] shadow-3 ${
+          className={`dialog fixed top-1/2 left-1/2 z-[90] max-h-[calc(100vh-48px)] ${widthClass} -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line p-[18px] shadow-3 ${
             footer ? 'flex flex-col overflow-hidden' : 'overflow-auto'
           } ${className}`}
           aria-describedby={undefined}

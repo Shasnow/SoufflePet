@@ -95,20 +95,19 @@
     padding: 6px;
     border: 1px solid var(--line);
     border-radius: var(--radius-md);
-    background: var(--surface-2);
+    background: var(--surface-2-base);
     box-shadow: var(--shadow-2);
     backdrop-filter: blur(var(--glass-blur));
     -webkit-backdrop-filter: blur(var(--glass-blur));
     z-index: 50;
   }
 
-  /* 弹窗与其它浮层：半透明表面会透出下方文字，统一加背景模糊避免重叠干扰 */
+  /* 弹窗与其它浮层使用不透明表面（surface-2-base），避免透出下方文字造成重叠 */
   .dialog,
   .mention-popover,
   .slash-popover,
   .toast {
-    backdrop-filter: blur(var(--glass-blur));
-    -webkit-backdrop-filter: blur(var(--glass-blur));
+    background: var(--surface-2-base);
   }
 
   /* Radix 的 Popover / DropdownMenu 会给内容挂上 data-state；关闭态靠退出动画让 Presence 等动画播完再卸载 */

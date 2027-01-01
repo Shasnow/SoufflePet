@@ -440,7 +440,7 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
       {rewindTarget ? (
         <div className="fixed inset-0 z-[80] flex animate-[fade-in_120ms_ease] items-center justify-center bg-[color-mix(in_oklch,var(--surface-0)_60%,transparent)] p-6 backdrop-blur-[2px]">
           <div
-            className="dialog w-full max-w-[380px] animate-[pop-in_140ms_ease] rounded-lg border border-line bg-surface-2 p-4 text-text-1 shadow-2"
+            className="dialog w-full max-w-[380px] animate-[pop-in_140ms_ease] rounded-lg border border-line p-4 text-text-1 shadow-2"
             role="dialog"
             aria-modal="true"
             aria-labelledby="rewind-title"
