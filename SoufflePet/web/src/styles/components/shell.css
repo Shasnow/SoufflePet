@@ -154,8 +154,9 @@
 
   /* ===== 壁纸层 =====
    * .app-background 用负 z-index 沉到 app-shell 自身底色之上、内容之下；
-   * 壁纸不叠加遮罩，模糊直接作用在媒体层（不放在 main/sidebar 上，避免 backdrop-filter
-   * 给 fixed 后代建立包含块）；界面表面沿用 --surface-*（壁纸模式下为 70% 半透明），
+   * 壁纸不叠加遮罩：外壳（主区/顶栏/侧栏）在壁纸模式下完全透明、不铺任何底色，
+   * 只有气泡/卡片/输入框等组件表面用 --surface-* 的半透明色；
+   * 模糊直接作用在媒体层（不放在 main/sidebar 上，避免 backdrop-filter 给 fixed 后代建立包含块）；
    * 壁纸强度 100% 时媒体完全不透明，强度降低时与底层主题底色融合。 */
   .app-background {
     position: absolute;
@@ -182,11 +183,12 @@
     object-fit: cover;
   }
 
+  /* 壁纸模式下主区与顶栏不铺底色，壁纸直接透出（与侧栏一致）；组件表面仍用半透明 --surface-* */
   .app-main-wallpaper {
-    background: var(--surface-1);
+    background: transparent;
   }
 
   .app-topbar-wallpaper {
-    background: var(--surface-0);
+    background: transparent;
   }
 }

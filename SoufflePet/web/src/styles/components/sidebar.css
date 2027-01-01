@@ -28,7 +28,11 @@
     z-index: 30;
   }
 
-  /* 壁纸模式下 --surface-0 自动变为半透明（见 tokens.css），侧栏无需另写规则 */
+  /* 壁纸模式：侧栏不铺任何底色，不遮挡壁纸 */
+  .app-shell[data-wallpaper='true'] .sidebar {
+    background: transparent;
+  }
+
   .sidebar-resizer {
     position: absolute;
     top: 0;
