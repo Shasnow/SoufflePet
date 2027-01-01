@@ -104,10 +104,21 @@
 
   .nav-item:hover,
   .session-item:hover,
-  .session-item[data-active='true'],
   .account-chip:hover {
     background: var(--surface-2);
     color: var(--text-1);
+  }
+
+  /* 选中会话：强调色底 + 高亮描边，与普通 hover 拉开层次 */
+  .session-item[data-active='true'] {
+    background: var(--accent-soft);
+    color: var(--text-1);
+    box-shadow: inset 0 0 0 1px var(--accent-line);
+  }
+
+  .session-item[data-active='true']:hover {
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--accent-line), var(--shadow-1);
   }
 
   .nav-item[data-active='true'] {
@@ -194,7 +205,7 @@
     background: transparent;
     color: var(--text-2);
     text-align: left;
-    transition: background-color 120ms ease, color 120ms ease;
+    transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
   }
 
   /* 定时任务 / 平台消息的专用会话：标题左侧的类型图标 */
