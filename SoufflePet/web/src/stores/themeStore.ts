@@ -32,6 +32,7 @@ const initialTheme: ThemeDto = {
   backgroundType: 'none',
   backgroundUrl: null,
   backgroundOpacity: 0.55,
+  backgroundBlur: 0,
 }
 
 applyTheme(initialTheme)

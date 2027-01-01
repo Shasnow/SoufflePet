@@ -307,6 +307,16 @@ public partial class SouffleSettings : ObservableValidator
     [Description("React UI 壁纸不透明度（0–1）：壁纸媒体层的显示强度，越低越被主题遮罩压暗")]
     public partial double UiBackgroundOpacity { get; set; } = DefaultBackgroundOpacity;
 
+    /// <summary>壁纸背景模糊默认值（px）：默认不模糊，壁纸直接由半透明表面透出。</summary>
+    public const double DefaultBackgroundBlur = 0d;
+
+    /// <summary>壁纸背景模糊上限（px）：过大时壁纸会完全糊掉，限制到 40。</summary>
+    public const double MaxBackgroundBlur = 40d;
+
+    [ObservableProperty]
+    [Description("React UI 壁纸背景模糊半径（px，0–40）：作用在半透明表面的背景模糊，0 表示不模糊")]
+    public partial double UiBackgroundBlur { get; set; } = DefaultBackgroundBlur;
+
     [ObservableProperty]
     [Description("React UI 侧栏是否手动收起（跨断点时页面自行决定抽屉/常驻）")]
     public partial bool UiSidebarCollapsed { get; set; }
@@ -353,6 +363,7 @@ public partial class SouffleSettings : ObservableValidator
         var backgroundType = (UiBackgroundType ?? string.Empty).Trim().ToLowerInvariant();
         UiBackgroundType = backgroundType is "image" or "video" ? backgroundType : "none";
         UiBackgroundOpacity = Math.Clamp(UiBackgroundOpacity, 0d, 1d);
+        UiBackgroundBlur = Math.Clamp(UiBackgroundBlur, 0d, MaxBackgroundBlur);
         if (UiBackgroundType == "none")
         {
             UiBackgroundFile = string.Empty;

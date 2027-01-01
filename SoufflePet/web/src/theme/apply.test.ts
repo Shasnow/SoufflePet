@@ -13,6 +13,7 @@ const base = {
   backgroundType: 'none' as const,
   backgroundUrl: null,
   backgroundOpacity: 0.55,
+  backgroundBlur: 0,
 }
 
 describe('applyTheme', () => {

@@ -25,6 +25,8 @@ export function AppearanceSettings() {
   const [accent, setAccent] = useState(theme.accent)
   const [opacity, setOpacity] = useState(theme.backgroundOpacity)
   const opacityTimer = useRef<number | null>(null)
+  const [blur, setBlur] = useState(theme.backgroundBlur)
+  const blurTimer = useRef<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -101,6 +103,7 @@ export function AppearanceSettings() {
       const updated = await invoke<typeof theme>('settings.appearance.pickBackground', { kind })
       setTheme(updated)
       setOpacity(updated.backgroundOpacity)
+      setBlur(updated.backgroundBlur)
     } catch (pickError) {
       setError(`设置背景失败：${errorMessage(pickError)}`)
     } finally {
@@ -134,6 +137,23 @@ export function AppearanceSettings() {
     setOpacity(value)
     if (opacityTimer.current !== null) window.clearTimeout(opacityTimer.current)
     opacityTimer.current = window.setTimeout(() => void commitOpacity(value), 180)
+  }
+
+  const commitBlur = async (value: number) => {
+    try {
+      const updated = await invoke<typeof theme>('settings.appearance.setBackgroundBlur', { blur: value })
+      setTheme(updated)
+    } catch (blurError) {
+      setError(`调整背景模糊失败：${errorMessage(blurError)}`)
+    }
+  }
+
+  const changeBlur = (value: number) => {
+    setBlur(value)
+    // 先即时写 CSS 变量，拖动时就能看到模糊变化；随后 debounce 落盘并由 host.theme 确认
+    document.documentElement.style.setProperty('--wallpaper-blur', `${Math.min(40, Math.max(0, value))}px`)
+    if (blurTimer.current !== null) window.clearTimeout(blurTimer.current)
+    blurTimer.current = window.setTimeout(() => void commitBlur(value), 180)
   }
 
   return (
@@ -234,6 +254,23 @@ export function AppearanceSettings() {
           />
           <span className="settings-slider-value text-right text-[11.5px] text-text-3 tabular-nums">
             {Math.round(opacity * 100)}%
+          </span>
+        </label>
+
+        <label className="settings-slider-row grid grid-cols-[62px_minmax(0,1fr)_52px] items-center gap-2.5 text-[12px] text-text-2">
+          <span>背景模糊</span>
+          <input
+            type="range"
+            min={0}
+            max={40}
+            step={1}
+            value={blur}
+            disabled={busy || theme.backgroundType === 'none'}
+            aria-label="背景模糊半径"
+            onChange={(event) => changeBlur(Number(event.target.value))}
+          />
+          <span className="settings-slider-value text-right text-[11.5px] text-text-3 tabular-nums">
+            {Math.round(blur)}px
           </span>
         </label>
 

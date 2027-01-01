@@ -31,7 +31,7 @@
   /* 壁纸模式：侧栏改半透明 + 玻璃模糊，让壁纸透出 */
   .app-shell[data-wallpaper='true'] .sidebar {
     background: var(--surface-0-veil);
-    backdrop-filter: blur(var(--glass-blur));
+    backdrop-filter: blur(var(--wallpaper-blur));
   }
 
   .sidebar-resizer {

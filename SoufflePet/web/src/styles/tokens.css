@@ -43,6 +43,8 @@
   --surface-0-veil: color-mix(in srgb, var(--surface-0) 80%, transparent);
   --surface-1-veil: color-mix(in srgb, var(--surface-1) 80%, transparent);
   --wallpaper-scrim: oklch(0.12 0.005 var(--accent-h) / 0.34);
+  /* 壁纸背景模糊半径（px）：由 theme/apply.ts 写入，默认 0 不模糊 */
+  --wallpaper-blur: 0px;
 
   /* 文字 */
   --text-1: oklch(0.94 0.005 var(--accent-h));

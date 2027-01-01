@@ -112,6 +112,7 @@ public sealed class SettingsApi(
                 "settings.appearance.pickBackground" => await PickBackgroundAsync(parameters, cancellationToken),
                 "settings.appearance.clearBackground" => ClearBackground(),
                 "settings.appearance.setBackgroundOpacity" => theme.SetBackgroundOpacity(GetDouble(parameters, "opacity")),
+                "settings.appearance.setBackgroundBlur" => theme.SetBackgroundBlur(GetDouble(parameters, "blur")),
 
                 "settings.general.get" => GeneralGet(),
                 "settings.general.save" => GeneralSave(parameters),

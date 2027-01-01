@@ -185,11 +185,11 @@
 
   .app-main-wallpaper {
     background: var(--surface-1-veil);
-    backdrop-filter: blur(var(--glass-blur));
+    backdrop-filter: blur(var(--wallpaper-blur));
   }
 
   .app-topbar-wallpaper {
     background: var(--surface-0-veil);
-    backdrop-filter: blur(var(--glass-blur));
+    backdrop-filter: blur(var(--wallpaper-blur));
   }
 }

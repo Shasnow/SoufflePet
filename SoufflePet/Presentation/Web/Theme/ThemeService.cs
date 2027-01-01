@@ -203,6 +203,16 @@ public sealed partial class ThemeService : IDisposable
         return theme;
     }
 
+    /// <summary>只调壁纸背景模糊半径（px，0–40），0 表示不模糊。</summary>
+    public ThemeDto SetBackgroundBlur(double blur)
+    {
+        _settings.UiBackgroundBlur = System.Math.Clamp(blur, 0d, SouffleSettings.MaxBackgroundBlur);
+        _settings.Save();
+        var theme = GetTheme();
+        Raise(theme);
+        return theme;
+    }
+
     private ThemeDto Build(string accent, bool followSystem)
     {
         var preference = ParseMode(_settings.UiThemeMode) ?? ThemeModes.Dark;
@@ -213,7 +223,7 @@ public sealed partial class ThemeService : IDisposable
         var (backgroundUrl, backgroundType) = ResolveBackground();
         return new ThemeDto(
             mode, preference, accent, oklch.L, oklch.C, oklch.H, followSystem,
-            backgroundType, backgroundUrl, _settings.UiBackgroundOpacity);
+            backgroundType, backgroundUrl, _settings.UiBackgroundOpacity, _settings.UiBackgroundBlur);
     }
 
     /// <summary>解析壁纸：文件存在才登记 /local-file token；否则回退 none。</summary>

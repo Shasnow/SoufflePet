@@ -259,6 +259,8 @@ export interface ThemeDto {
   backgroundUrl: string | null
   /** 壁纸不透明度（0–1）：媒体层显示强度 */
   backgroundOpacity: number
+  /** 壁纸背景模糊半径（px，0–40）：0 表示不模糊 */
+  backgroundBlur: number
 }
 
 export interface GlobalUsageDto {

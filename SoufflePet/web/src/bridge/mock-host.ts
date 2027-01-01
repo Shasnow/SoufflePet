@@ -442,6 +442,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
     backgroundType: 'none',
     backgroundUrl: null,
     backgroundOpacity: 0.55,
+    backgroundBlur: 0,
   }
   const DEFAULT_PERSONA_PROMPT =
     '你是「舒芙蕾」，一个性格活泼、温柔、有点黏人的女孩，住在用户的电脑桌面上。' +
@@ -2020,6 +2021,16 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
           case 'settings.appearance.setBackgroundOpacity': {
             const opacity = Number(payload.opacity)
             theme = { ...theme, backgroundOpacity: Number.isFinite(opacity) ? opacity : theme.backgroundOpacity }
+            emitEvent('host.theme', { ...theme })
+            response(id, theme)
+            return
+          }
+          case 'settings.appearance.setBackgroundBlur': {
+            const blur = Number(payload.blur)
+            theme = {
+              ...theme,
+              backgroundBlur: Number.isFinite(blur) ? Math.min(40, Math.max(0, blur)) : theme.backgroundBlur,
+            }
             emitEvent('host.theme', { ...theme })
             response(id, theme)
             return

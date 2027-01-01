@@ -123,6 +123,7 @@ const METHODS = [
   'settings.appearance.pickBackground',
   'settings.appearance.clearBackground',
   'settings.appearance.setBackgroundOpacity',
+  'settings.appearance.setBackgroundBlur',
   'settings.general.get',
   'settings.general.save',
   'settings.data.export',

@@ -25,7 +25,8 @@ public sealed record ThemeDto(
     bool FollowSystem,
     string BackgroundType,
     string? BackgroundUrl,
-    double BackgroundOpacity);
+    double BackgroundOpacity,
+    double BackgroundBlur);
 
 public sealed record GlobalUsageDto(
     long InputTokens,
