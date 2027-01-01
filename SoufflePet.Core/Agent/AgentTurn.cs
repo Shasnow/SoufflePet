@@ -99,8 +99,8 @@ public sealed partial class AgentTurn(
     }
 
     /// <summary>
-    /// 上下文压缩：把完整对话历史原样发给模型，再追加一条压缩指令；不注入任何工具，也不跑工具循环。
-    /// 只转发文本增量与（可用时的）用量事件，调用方自行累积成摘要。
+    /// 文本生成（上下文压缩摘要 / 会话标题）：把完整对话历史原样发给模型，再追加一条指令；
+    /// 不注入任何工具，也不跑工具循环。只转发文本增量与（可用时的）用量事件，调用方自行累积成结果。
     /// </summary>
     public async IAsyncEnumerable<LlmStreamEvent> SummarizeAsync(
         ChatModelConfig model,
@@ -119,7 +119,7 @@ public sealed partial class AgentTurn(
         // 系统提示 + 原样历史 + 压缩指令：不在客户端做转录，模型直接读真实对话
         var messages = new List<ChatMessage>(history.Count + 2)
         {
-            new(ChatRole.System, "你是对话摘要助手。请阅读完整对话，按用户给出的结构输出 Markdown 摘要，不要调用任何工具。"),
+            new(ChatRole.System, "你是对话处理助手。请阅读完整对话，严格按用户给出的指令输出所需内容（结构化摘要或简短标题），不要调用任何工具，也不要输出指令以外的内容。"),
         };
         messages.AddRange(history);
         messages.Add(new ChatMessage(ChatRole.User, instruction));

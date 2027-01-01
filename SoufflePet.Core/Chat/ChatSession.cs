@@ -79,6 +79,12 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
     private readonly ConversationStateStore _state;
 
     private string _title;
+    /// <summary>自动设置的截断标题（首条消息）；用于判断生成标题时用户是否已手动改名。</summary>
+    private string? _autoTitle;
+    /// <summary>是否已尝试用辅助模型生成标题：每个会话实例最多尝试一次。</summary>
+    private bool _titleGenerationAttempted;
+    /// <summary>后台标题生成任务（测试等待用）；未发起过时为 null。</summary>
+    private Task? _titleTask;
     private string? _workspacePath;
     private string? _selectedModelKey;
     private string _draft = string.Empty;

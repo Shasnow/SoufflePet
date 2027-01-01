@@ -764,6 +764,8 @@ public sealed partial class ChatSession
         // 首条消息恰好是后台收件箱标题时保留默认标题，避免普通会话被平台消息误认领
         if (DedicatedSessionTitles.IsReserved(line)) return;
         _title = line.Length <= TitleLength ? line : line[..TitleLength] + "…";
+        // 记下这次自动截断的值：生成标题时据此判断用户是否已手动改名
+        _autoTitle = _title;
     }
 
     private void RaiseSummary()

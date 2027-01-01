@@ -37,7 +37,12 @@ public static class CoreServiceCollectionExtensions
         services.AddSingleton<SystemPromptBuilder>();
         services.AddSingleton<ToolsetBuilder>();
         services.AddSingleton<AgentTurn>();
-        services.AddSingleton<ILlmChatService, LlmChatService>();
+        services.AddSingleton<LlmChatService>();
+        // 辅助模型回退包在真实服务外面：主模型不可用时按配置顺序改用辅助模型。
+        // 用工厂注入具体实现，避免 FallbackChatService 构造参数是 ILlmChatService 时解析到自己。
+        services.AddSingleton<ILlmChatService>(sp => new FallbackChatService(
+            sp.GetRequiredService<LlmChatService>(),
+            sp.GetRequiredService<SouffleSettings>()));
         services.AddSingleton<ILlmModelCatalog, LlmModelCatalog>();
         services.AddSingleton<IScheduledTaskService, ScheduledTaskService>();
         services.AddSingleton<ILive2DModelService, Live2DModelService>();

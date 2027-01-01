@@ -93,6 +93,7 @@ public sealed partial class ChatSession
         }
 
         var projector = new TurnProjector(this, model, turnTime, reply);
+        var completed = false;
         try
         {
             // 本轮对话内的相对路径、AGENTS.md、技能目录、命令工作目录都按本会话的工作区解析；
@@ -116,6 +117,7 @@ public sealed partial class ChatSession
                 projector.Consume(evt);
 
             projector.FinishStream();
+            completed = true;
         }
         catch (OperationCanceledException)
         {
@@ -141,6 +143,8 @@ public sealed partial class ChatSession
             RaiseSummary();
             CompleteIdleIfIdle();
             StartPendingTurns();
+            // 首轮成功后按需用辅助模型补一个更贴切的标题（后台进行，不阻塞回合）
+            if (completed) KickOffTitleGeneration();
         }
     }
 

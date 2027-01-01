@@ -30,8 +30,16 @@ vi.mock('@/bridge/client', () => ({
             name: 'DeepSeek-V3.2-Exp',
             modelId: 'deepseek-ai/DeepSeek-V3.2-Exp',
           },
+          {
+            key: 'deepseek/deepseek-chat',
+            provider: 'deepseek',
+            name: 'DeepSeek Chat',
+            modelId: 'deepseek-chat',
+          },
         ],
         defaultKey: 'deepseek/deepseek-ai/DeepSeek-V3.2-Exp',
+        auxiliaryModelKeys: [],
+        titleGenerationEnabled: true,
       }
     }
     if (method === 'settings.llm.saveProvider') return params ?? null
@@ -109,5 +117,56 @@ describe('LlmSettings', () => {
       expect(ids).toContain(LONG_ID)
       expect(ids).toContain('deepseek-new')
     })
+  })
+
+  it('辅助模型卡片渲染三个下拉和标题生成开关', async () => {
+    render(<LlmSettings />)
+
+    const slot1 = (await screen.findByLabelText('辅助模型 1')) as HTMLSelectElement
+    expect(slot1).toBeTruthy()
+    expect(screen.getByLabelText('辅助模型 2')).toBeTruthy()
+    expect(screen.getByLabelText('辅助模型 3')).toBeTruthy()
+    const toggle = screen.getByRole('checkbox', { name: '用辅助模型自动生成会话标题' }) as HTMLInputElement
+    expect(toggle.checked).toBe(true)
+  })
+
+  it('保存辅助模型按槽位顺序提交并过滤空值', async () => {
+    render(<LlmSettings />)
+
+    const slot1 = (await screen.findByLabelText('辅助模型 1')) as HTMLSelectElement
+    const slot2 = screen.getByLabelText('辅助模型 2') as HTMLSelectElement
+    fireEvent.change(slot1, { target: { value: 'deepseek/deepseek-chat' } })
+    fireEvent.change(slot2, { target: { value: 'deepseek/deepseek-ai/DeepSeek-V3.2-Exp' } })
+
+    fireEvent.click(screen.getByRole('button', { name: '保存辅助模型' }))
+    await waitFor(() => {
+      const call = vi
+        .mocked(invoke)
+        .mock.calls.find(([method]) => method === 'settings.llm.setAuxiliary')
+      expect(call?.[1]).toEqual({
+        keys: ['deepseek/deepseek-chat', 'deepseek/deepseek-ai/DeepSeek-V3.2-Exp'],
+      })
+    })
+  })
+
+  it('切换标题生成开关调用后端并在失败时回滚', async () => {
+    render(<LlmSettings />)
+
+    const toggle = (await screen.findByRole('checkbox', {
+      name: '用辅助模型自动生成会话标题',
+    })) as HTMLInputElement
+    expect(toggle.checked).toBe(true)
+
+    fireEvent.click(toggle)
+    await waitFor(() => {
+      const call = vi.mocked(invoke).mock.calls.find(([method]) => method === 'settings.llm.setTitleGeneration')
+      expect(call?.[1]).toEqual({ enabled: false })
+    })
+    expect(toggle.checked).toBe(false)
+
+    // 后端失败时开关回滚到点击前的状态
+    vi.mocked(invoke).mockRejectedValueOnce(new Error('boom'))
+    fireEvent.click(toggle)
+    await waitFor(() => expect(toggle.checked).toBe(false))
   })
 })

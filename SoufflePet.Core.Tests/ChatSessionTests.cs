@@ -1348,6 +1348,113 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AuxiliaryModelGeneratesSessionTitleAfterFirstTurn()
+    {
+        // 配置辅助模型并开启标题生成：首轮结束后由辅助模型（FakeLlm.SummarizeAsync）补一个标题
+        _settings.AuxiliaryModelKeys = [_settings.ChatModels[0].Key];
+        _settings.TitleGenerationEnabled = true;
+        var manager = CreateManager(new FakeLlm((_, _, _) => Streams(new LlmTextDelta("好的"))));
+        var session = manager.ActiveSession!;
+
+        await session.SendAsync("帮我写个抓网页的脚本", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.NotNull(session.TitleTask);
+        await session.TitleTask!.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal("已压缩的对话摘要", session.Title);
+    }
+
+    [Fact]
+    public async Task TitleGenerationKeepsDefaultWhenNoAuxiliaryModel()
+    {
+        // 未配置辅助模型：标题仍是首条消息的截断值，不触发额外的模型调用
+        var manager = CreateManager(new FakeLlm((_, _, _) => Streams(new LlmTextDelta("好的"))));
+        var session = manager.ActiveSession!;
+
+        await session.SendAsync("旧会话第一条", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Null(session.TitleTask);
+        Assert.Equal("旧会话第一条", session.Title);
+    }
+
+    [Fact]
+    public async Task GeneratedTitleCannotOccupyReservedInboxTitle()
+    {
+        // 后台收件箱的标题即身份：辅助模型生成「平台消息」时不能占用，保留原截断标题
+        _settings.AuxiliaryModelKeys = [_settings.ChatModels[0].Key];
+        _settings.TitleGenerationEnabled = true;
+        var manager = CreateManager(new FakeLlm(
+            (_, _, _) => Streams(new LlmTextDelta("好的")), summary: "平台消息"));
+        var session = manager.ActiveSession!;
+
+        await session.SendAsync("平台相关的问题", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.NotNull(session.TitleTask);
+        await session.TitleTask!.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal("平台相关的问题", session.Title);
+    }
+
+    [Fact]
+    public async Task ManualRenameDuringTurnIsNotOverwrittenByGeneratedTitle()
+    {
+        _settings.AuxiliaryModelKeys = [_settings.ChatModels[0].Key];
+        _settings.TitleGenerationEnabled = true;
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var summarizeCalls = 0;
+        var llm = new FakeLlm(
+            (_, _, _) => GatedStreamAsync(gate.Task),
+            onSummarize: _ => Interlocked.Increment(ref summarizeCalls));
+
+        async IAsyncEnumerable<LlmStreamEvent> GatedStreamAsync(Task wait)
+        {
+            await wait.ConfigureAwait(false);
+            yield return new LlmTextDelta("好的");
+        }
+
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+        await session.SendAsync("帮我写个抓网页的脚本", null, CancellationToken.None);
+
+        // 首轮尚未结束时手动改名：本轮结束后不应再生成标题
+        await manager.RenameAsync(session.Id, "手动标题", CancellationToken.None);
+        gate.SetResult();
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Null(session.TitleTask);
+        Assert.Equal("手动标题", session.Title);
+        Assert.Equal(0, summarizeCalls);
+    }
+
+    [Fact]
+    public async Task ManualRenameWhileTitleGeneratingIsNotOverwritten()
+    {
+        _settings.AuxiliaryModelKeys = [_settings.ChatModels[0].Key];
+        _settings.TitleGenerationEnabled = true;
+        var summarizeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var summarizeGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var llm = new FakeLlm(
+            (_, _, _) => Streams(new LlmTextDelta("好的")),
+            onSummarize: _ => summarizeStarted.TrySetResult(),
+            summarizeDelay: _ => summarizeGate.Task);
+
+        var manager = CreateManager(llm);
+        var session = manager.ActiveSession!;
+        await session.SendAsync("帮我写个抓网页的脚本", null, CancellationToken.None);
+        await session.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await summarizeStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // 标题仍在生成时用户手动改名：生成完成后不得覆盖
+        await manager.RenameAsync(session.Id, "手动标题", CancellationToken.None);
+        summarizeGate.SetResult();
+        Assert.NotNull(session.TitleTask);
+        await session.TitleTask!.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal("手动标题", session.Title);
+    }
+
+    [Fact]
     public async Task ParentLinkSharesStateFileWithWindowAndContext()
     {
         var manager = CreateManager(new FakeLlm((_, _, _) => Streams(new LlmTextDelta("ok"))));

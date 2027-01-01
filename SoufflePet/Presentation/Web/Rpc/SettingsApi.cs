@@ -52,6 +52,8 @@ public sealed class SettingsApi(
                 "settings.llm.fetchModels" => await LlmFetchModelsAsync(parameters, cancellationToken),
                 "settings.llm.setEnabled" => LlmSetEnabled(parameters),
                 "settings.llm.setDefault" => LlmSetDefault(RequireString(parameters, "key")),
+                "settings.llm.setAuxiliary" => LlmSetAuxiliary(parameters),
+                "settings.llm.setTitleGeneration" => LlmSetTitleGeneration(GetBool(parameters, "enabled")),
 
                 "settings.persona.get" => PersonaGet(),
                 "settings.persona.save" => PersonaSave(Read<PersonaInputDto>(parameters)),
@@ -127,6 +129,8 @@ public sealed class SettingsApi(
         enabledModels = settings.ChatModels.Select(model =>
             new ChatModelDto(model.Key, model.Provider, model.Name, model.ModelId)).ToList(),
         defaultKey = string.IsNullOrWhiteSpace(settings.ChatModelKey) ? null : settings.ChatModelKey,
+        auxiliaryModelKeys = settings.AuxiliaryModelKeys.ToList(),
+        titleGenerationEnabled = settings.TitleGenerationEnabled,
     };
 
     private ProviderDto LlmSaveProvider(ProviderInputDto input)
@@ -167,7 +171,8 @@ public sealed class SettingsApi(
                         SouffleSettings.MinContextWindowTokens, SouffleSettings.MaxContextWindowTokens),
             })];
 
-        settings.ChatModelKey = ChatModelConfig.RenameProvider(settings.ChatModelKey, previousName, name);
+        // 当前选中模型与辅助模型键里都嵌着提供商名：跟着改名，否则重命名后回退与标题生成会静默失效
+        settings.RenameProvider(previousName, name);
         settings.RebuildChatModels();
         settings.Save();
         return MapProvider(previous);
@@ -235,6 +240,29 @@ public sealed class SettingsApi(
         settings.ChatModelKey = key;
         settings.Save();
         return null;
+    }
+
+    /// <summary>保存辅助模型键列表（顺序即回退优先级）：校验只接受已启用的模型，去重、最多 3 个。</summary>
+    private object LlmSetAuxiliary(JsonElement parameters)
+    {
+        if (!parameters.TryGetProperty("keys", out var keysElement) || keysElement.ValueKind != JsonValueKind.Array)
+            throw new BridgeRpcException("invalid_argument", "缺少参数 keys");
+
+        var keys = keysElement.EnumerateArray()
+            .Select(item => item.ValueKind == JsonValueKind.String ? item.GetString() ?? string.Empty : string.Empty)
+            .ToList();
+        if (settings.TrySetAuxiliaryModels(keys) is { } error)
+            throw new BridgeRpcException("invalid_argument", error);
+
+        settings.Save();
+        return new { auxiliaryModelKeys = settings.AuxiliaryModelKeys.ToList() };
+    }
+
+    private object LlmSetTitleGeneration(bool enabled)
+    {
+        settings.TitleGenerationEnabled = enabled;
+        settings.Save();
+        return new { titleGenerationEnabled = settings.TitleGenerationEnabled };
     }
 
     private static ProviderDto MapProvider(ChatProviderConfig provider) => new(

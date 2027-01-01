@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Shasnow
 
 import { Check, Copy, Eye, EyeOff, Plus, RefreshCw, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@/bridge/client'
 import type { ChatModelDto, ProviderDto } from '@/bridge/contracts'
 import { useToastStore } from '@/stores/toastStore'
@@ -13,6 +13,8 @@ interface LlmListPayload {
   providers: ProviderDto[]
   enabledModels: ChatModelDto[]
   defaultKey: string | null
+  auxiliaryModelKeys?: string[]
+  titleGenerationEnabled?: boolean
 }
 
 function cloneProvider(provider: ProviderDto): ProviderDto {
@@ -26,6 +28,11 @@ export function LlmSettings() {
   const [fetchStatus, setFetchStatus] = useState('')
   const [showKey, setShowKey] = useState(false)
   const [keyCopied, setKeyCopied] = useState(false)
+  // 辅助模型：三个槽位（顺序即回退优先级）+ 标题生成开关
+  const [auxKeys, setAuxKeys] = useState<string[]>(['', '', ''])
+  const [titleEnabled, setTitleEnabled] = useState(true)
+  const [auxBusy, setAuxBusy] = useState(false)
+  const auxInitialized = useRef(false)
 
   // 切换/新建提供商时清掉面板内的临时状态：提示、待添加的模型、密钥可见性与复制反馈
   const resetTransient = () => {
@@ -66,6 +73,15 @@ export function LlmSettings() {
     loadError: '读取对话模型失败',
     onSync: resetTransient,
   })
+
+  // 首次拿到后端数据时，把辅助模型与标题生成开关灌进本地状态（之后不再覆盖，避免冲掉未保存的编辑）
+  useEffect(() => {
+    if (!data || auxInitialized.current) return
+    auxInitialized.current = true
+    const keys = data.auxiliaryModelKeys ?? []
+    setAuxKeys([keys[0] ?? '', keys[1] ?? '', keys[2] ?? ''])
+    setTitleEnabled(data.titleGenerationEnabled ?? true)
+  }, [data])
 
   const fetchModels = async () => {
     if (!draft || fetching) return
@@ -127,6 +143,30 @@ export function LlmSettings() {
 
   const activeCount = draft?.models.filter((model) => model.isActive).length ?? 0
 
+  const saveAuxiliary = async () => {
+    if (!data) return
+    setAuxBusy(true)
+    try {
+      const keys = auxKeys.map((key) => key.trim()).filter((key) => key.length > 0)
+      await invoke('settings.llm.setAuxiliary', { keys })
+      pushToast({ level: 'success', text: '已保存辅助模型设置' })
+    } catch (auxError) {
+      setError(`保存辅助模型失败：${errorMessage(auxError)}`)
+    } finally {
+      setAuxBusy(false)
+    }
+  }
+
+  const setTitleGeneration = async (enabled: boolean) => {
+    setTitleEnabled(enabled)
+    try {
+      await invoke('settings.llm.setTitleGeneration', { enabled })
+    } catch (titleError) {
+      setTitleEnabled(!enabled)
+      setError(`保存标题生成开关失败：${errorMessage(titleError)}`)
+    }
+  }
+
   return (
     <div className="settings-stack">
       <SettingsError message={error} />
@@ -153,6 +193,54 @@ export function LlmSettings() {
             </option>
           ))}
         </select>
+      </SettingsCard>
+
+      <SettingsCard
+        title="辅助模型"
+        desc="主模型不可用时按顺序回退；也可以用来自动生成会话标题（最多 3 个）。"
+      >
+        <div className="settings-form">
+          {[0, 1, 2].map((slot) => (
+            <div className="field" key={slot}>
+              <label className="field-label" htmlFor={`llm-aux-${slot}`}>
+                辅助模型 {slot + 1}
+              </label>
+              <select
+                id={`llm-aux-${slot}`}
+                className="select"
+                disabled={!data || data.enabledModels.length === 0}
+                value={auxKeys[slot] ?? ''}
+                onChange={(event) => {
+                  const next = [...auxKeys]
+                  next[slot] = event.target.value
+                  setAuxKeys(next)
+                }}
+              >
+                <option value="">（不使用）</option>
+                {data?.enabledModels.map((model) => (
+                  <option key={model.key} value={model.key}>
+                    {model.provider} · {model.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ))}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="field-hint">顺序即回退优先级；未选择的位置会被忽略</span>
+            <button type="button" className="btn btn-sm" disabled={auxBusy || !data} onClick={() => void saveAuxiliary()}>
+              {auxBusy ? '保存中…' : '保存辅助模型'}
+            </button>
+          </div>
+          <label className="settings-inline cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              className="checkbox"
+              checked={titleEnabled}
+              onChange={(event) => void setTitleGeneration(event.target.checked)}
+            />
+            <span className="text-[13px] text-text-1">用辅助模型自动生成会话标题</span>
+          </label>
+        </div>
       </SettingsCard>
 
       <div className="settings-split">

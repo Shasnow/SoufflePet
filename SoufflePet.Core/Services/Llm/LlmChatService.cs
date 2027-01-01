@@ -63,8 +63,8 @@ public interface ILlmChatService
         IChatSession? session = null);
 
     /// <summary>
-    /// 上下文压缩专用：把完整对话历史原样带上，追加一条压缩指令；不注入工具、无工具循环，
-    /// 只产出文本增量（以及服务端回报的用量）。
+    /// 文本生成专用（上下文压缩摘要 / 会话标题）：把完整对话历史原样带上，追加一条指令；
+    /// 不注入工具、无工具循环，只产出文本增量（以及服务端回报的用量）。
     /// </summary>
     IAsyncEnumerable<LlmStreamEvent> SummarizeAsync(
         ChatModelConfig model,

@@ -2057,6 +2057,8 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
               providers,
               enabledModels: MODELS,
               defaultKey: MODELS[0].key,
+              auxiliaryModelKeys: [],
+              titleGenerationEnabled: true,
             })
             return
           }
@@ -2088,6 +2090,14 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
           }
           case 'settings.llm.setDefault': {
             response(id, null)
+            return
+          }
+          case 'settings.llm.setAuxiliary': {
+            response(id, { auxiliaryModelKeys: (payload.keys as string[]) ?? [] })
+            return
+          }
+          case 'settings.llm.setTitleGeneration': {
+            response(id, { titleGenerationEnabled: payload.enabled === true })
             return
           }
           case 'settings.mcp.list': {

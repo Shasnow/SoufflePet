@@ -140,6 +140,22 @@ public partial class SouffleSettings : ObservableValidator
     [Description("当前选择的对话模型：提供商/模型标识，为空表示未选择")]
     public partial string ChatModelKey { get; set; } = string.Empty;
 
+    /// <summary>辅助模型最多可配置的个数。</summary>
+    public const int MaxAuxiliaryModels = 3;
+
+    /// <summary>
+    /// 辅助模型键列表（引用 <see cref="ChatModels" /> 里已启用的模型）：主模型不可用时按顺序回退，
+    /// 也作为自动生成会话标题的模型；顺序即优先级。最多 <see cref="MaxAuxiliaryModels" /> 个。
+    /// </summary>
+    [ObservableProperty]
+    [Description("辅助模型键列表（最多 3 个，主模型不可用时按顺序回退，也用于生成会话标题）")]
+    public partial List<string> AuxiliaryModelKeys { get; set; } = [];
+
+    /// <summary>是否用辅助模型自动生成会话标题（需要先配置至少一个辅助模型）。</summary>
+    [ObservableProperty]
+    [Description("是否用辅助模型自动生成会话标题（需要先配置至少一个辅助模型）")]
+    public partial bool TitleGenerationEnabled { get; set; } = true;
+
     /// <summary>默认人设：首次启动写入设置文件，之后可直接改 SoufflePet.json 调整。</summary>
     public static readonly string DefaultChatSystemPrompt = BuildDefaultChatSystemPrompt(DefaultPetName);
 
@@ -282,7 +298,7 @@ public partial class SouffleSettings : ObservableValidator
     }
 
     /// <summary>修正旧配置：称呼为空时回退默认值；仍是默认人设时让其中的称呼跟随 PetName。</summary>
-    private void Normalize()
+    internal void Normalize()
     {
         if (string.IsNullOrWhiteSpace(PetName)) PetName = DefaultPetName;
         if (ChatSystemPrompt == BuildDefaultChatSystemPrompt(DefaultPetName) && PetName != DefaultPetName)
@@ -309,6 +325,13 @@ public partial class SouffleSettings : ObservableValidator
                 model.ContextWindowTokens = Math.Clamp(
                     model.ContextWindowTokens, MinContextWindowTokens, MaxContextWindowTokens);
         }
+        // 辅助模型键：去空、去重、去掉首尾空白，最多保留 MaxAuxiliaryModels 个（顺序即回退优先级）
+        // 配置里写成 null 时按空列表处理，避免 Normalize 抛错导致整份设置被回退成默认值
+        AuxiliaryModelKeys = [.. (AuxiliaryModelKeys ?? [])
+            .Where(key => !string.IsNullOrWhiteSpace(key))
+            .Select(key => key.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .Take(MaxAuxiliaryModels)];
         // 对话模型：按提供商配置展开成对话窗口用的列表
         RebuildChatModels();
     }
@@ -361,6 +384,45 @@ public partial class SouffleSettings : ObservableValidator
         }
 
         while (ChatModels.Count > desired.Count) ChatModels.RemoveAt(ChatModels.Count - 1);
+
+        // 辅助模型只能引用当前已启用的模型：提供商改名/删除或模型停用后剔除失效的键
+        var validKeys = desired.Select(model => model.Key).ToHashSet(StringComparer.Ordinal);
+        AuxiliaryModelKeys = [.. (AuxiliaryModelKeys ?? [])
+            .Where(validKeys.Contains)
+            .Distinct(StringComparer.Ordinal)
+            .Take(MaxAuxiliaryModels)];
+    }
+
+    /// <summary>
+    /// 校验并写入辅助模型键列表：只接受已启用的模型，去重，最多 <see cref="MaxAuxiliaryModels" /> 个。
+    /// 成功返回 null；失败返回给用户看的原因，且不修改现有配置。
+    /// </summary>
+    public string? TrySetAuxiliaryModels(IEnumerable<string>? keys)
+    {
+        var desired = new List<string>();
+        foreach (var raw in keys ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            var key = raw.Trim();
+            if (ChatModels.All(model => !string.Equals(model.Key, key, StringComparison.Ordinal)))
+                return "辅助模型必须是已启用的对话模型";
+            if (desired.Contains(key)) continue;
+            if (desired.Count >= MaxAuxiliaryModels)
+                return $"辅助模型最多 {MaxAuxiliaryModels} 个";
+            desired.Add(key);
+        }
+
+        AuxiliaryModelKeys = desired;
+        return null;
+    }
+
+    /// <summary>提供商改名后同步引用它的模型键：当前选中模型与辅助模型列表都跟着换前缀。</summary>
+    public void RenameProvider(string previousName, string provider)
+    {
+        ChatModelKey = ChatModelConfig.RenameProvider(ChatModelKey, previousName, provider);
+        AuxiliaryModelKeys = [.. (AuxiliaryModelKeys ?? [])
+            .Select(key => ChatModelConfig.RenameProvider(key, previousName, provider))
+            .Distinct(StringComparer.Ordinal)];
     }
 
     /// <summary>模型在对话窗口里的显示名：优先取自定义名称，留空时用模型标识。</summary>

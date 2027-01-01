@@ -81,6 +81,8 @@ const METHODS = [
   'settings.llm.fetchModels',
   'settings.llm.setEnabled',
   'settings.llm.setDefault',
+  'settings.llm.setAuxiliary',
+  'settings.llm.setTitleGeneration',
   'settings.mcp.list',
   'settings.mcp.save',
   'settings.mcp.delete',
