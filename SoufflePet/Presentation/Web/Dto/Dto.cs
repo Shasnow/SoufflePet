@@ -48,7 +48,12 @@ public sealed record UsageDto(
     string? Model = null,
     string? Time = null);
 
-public sealed record ChatModelDto(string Key, string Provider, string Name, string ModelId);
+public sealed record ChatModelDto(
+    string Key,
+    string Provider,
+    string Name,
+    string ModelId,
+    bool SupportsReasoning = false);
 
 public sealed record DataExportResultDto(bool Cancelled, string? FileName = null);
 
@@ -137,6 +142,7 @@ public sealed record ChatSnapshotDto(
     bool Generating,
     IReadOnlyList<ChatModelDto> Models,
     string? SelectedModelKey,
+    string ReasoningEffort,
     WorkspaceDto? Workspace,
     IReadOnlyList<WorkspaceDto> Workspaces,
     UsageDto? Usage,

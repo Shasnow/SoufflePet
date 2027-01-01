@@ -275,6 +275,40 @@ public sealed class SubagentServiceTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task SpawnFallsBackToEnabledModelWhenRequestedModelIsDisabled()
+    {
+        _settings.ChatProviders.Add(new ChatProviderConfig
+        {
+            Name = "p2",
+            BaseUrl = "https://example.test/v2",
+            ApiKey = "k2",
+            Models = [new ChatProviderModel { ModelId = "model2", Name = "模型2", IsActive = true }],
+        });
+        _settings.RebuildChatModels();
+        var disabledKey = _settings.ChatModels[0].Key;
+        _settings.ChatProviders[0].IsEnabled = false;
+        _settings.RebuildChatModels();
+
+        CreateManager(new FakeLlm((_, _, _) => StreamVirtualAsync()));
+        var service = new SubagentService(_settings, () => _manager);
+        var parent = _manager.ActiveSession!;
+        using var sessionScope = ToolInvocationContext.EnterSession(parent.Id);
+
+        var result = await service.SpawnAsync(
+            new SubagentRequest("CHILD task", "调研", ModelKey: disabledKey),
+            CancellationToken.None);
+
+        Assert.Contains("\"status\":\"started\"", result);
+        Assert.Single(_manager.ChildSessions(parent.Id));
+
+        static async IAsyncEnumerable<LlmStreamEvent> StreamVirtualAsync()
+        {
+            await Task.Yield();
+            yield return new LlmTextDelta("ok");
+        }
+    }
+
     private void CreateManager(FakeLlm llm)
     {
         _factory = new ChatSessionFactory(_settings, llm, _pluginUi, _files, new FakeStatistics());

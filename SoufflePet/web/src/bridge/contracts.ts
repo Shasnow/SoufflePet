@@ -40,6 +40,8 @@ export interface ChatModelDto {
   provider: string
   name: string
   modelId: string
+  /** 是否已在提供商模型清单中勾选支持推理强度；未勾选时请求不携带 reasoning_effort。 */
+  supportsReasoning: boolean
 }
 
 export interface WorkspaceDto {
@@ -157,6 +159,9 @@ export interface ChatMessageDto {
   rawText?: string
 }
 
+/** 推理强度三档：low=低、high=高、max=最高。 */
+export type ReasoningEffortDto = 'low' | 'high' | 'max'
+
 export interface ChatSnapshotDto {
   sessionId: string
   messages: ChatMessageDto[]
@@ -165,6 +170,7 @@ export interface ChatSnapshotDto {
   generating: boolean
   models: ChatModelDto[]
   selectedModelKey: string | null
+  reasoningEffort: ReasoningEffortDto
   /** 未绑定工作区时为 null；宿主省略 null 字段，运行时可能收到 undefined，store 会归一为 null。 */
   workspace: WorkspaceDto | null
   workspaces: WorkspaceDto[]
@@ -305,6 +311,8 @@ export interface ChatProviderModelDto {
   isActive: boolean
   /** 上下文窗口长度（token）；0 或省略表示未设置，使用全局默认值。 */
   contextWindowTokens?: number
+  /** 是否支持推理强度；勾选后对话请求才会发送 reasoning_effort。 */
+  supportsReasoning?: boolean
 }
 
 export interface ProviderDto {
@@ -312,6 +320,8 @@ export interface ProviderDto {
   baseUrl: string
   apiKey: string
   models: ChatProviderModelDto[]
+  /** 是否启用该提供商；禁用后其模型不会出现在模型选择器，也不会被会话使用。 */
+  enabled: boolean
   /** 可选：重命名提供商时的旧名称（仅 saveProvider 入参）。 */
   previousName?: string
 }
@@ -514,6 +524,7 @@ export type ChatOp =
   | { op: 'attachments'; attachments: AttachmentDto[] }
   | { op: 'workspace'; workspace: WorkspaceDto | null; workspaces: WorkspaceDto[] }
   | { op: 'models'; models: ChatModelDto[]; selectedModelKey: string | null }
+  | { op: 'reasoning'; effort: ReasoningEffortDto }
   | { op: 'usage'; usage: UsageDto | null }
   | { op: 'context'; contextUsage: ContextUsageDto | null }
   | {

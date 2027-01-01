@@ -6,19 +6,26 @@ using System.Collections.Generic;
 namespace SoufflePet.Presentation.Web.Dto;
 
 /// <summary>设置面板的 v1 DTO（与 web/src/bridge/contracts.ts 对齐）。</summary>
-public sealed record ChatProviderModelDto(string ModelId, string? Name, bool IsActive, int ContextWindowTokens = 0);
+public sealed record ChatProviderModelDto(
+    string ModelId,
+    string? Name,
+    bool IsActive,
+    int ContextWindowTokens = 0,
+    bool SupportsReasoning = false);
 
 public sealed record ProviderDto(
     string Name,
     string BaseUrl,
     string ApiKey,
-    IReadOnlyList<ChatProviderModelDto> Models);
+    IReadOnlyList<ChatProviderModelDto> Models,
+    bool Enabled = true);
 
 public sealed record ProviderInputDto(
     string Name,
     string BaseUrl,
     string ApiKey,
     IReadOnlyList<ChatProviderModelDto> Models,
+    bool Enabled = true,
     string? PreviousName = null);
 
 /// <summary>人设面板：桌宠称呼与系统提示词；default* 由宿主生成，供前端恢复默认。</summary>

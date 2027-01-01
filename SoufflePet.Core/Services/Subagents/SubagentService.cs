@@ -224,7 +224,10 @@ public sealed class SubagentService(SouffleSettings settings, Func<ChatSessionMa
     private ChatModelConfig? ResolveModel(string? modelKey)
     {
         var key = string.IsNullOrWhiteSpace(modelKey) ? settings.ChatModelKey : modelKey.Trim();
-        var model = settings.ChatModels.FirstOrDefault(m => string.Equals(m.Key, key, StringComparison.Ordinal));
+        // 指定模型或默认模型被禁用/删除时回落到第一个可用模型，避免还有可用提供商却整体不可用
+        var model = settings.ChatModels.FirstOrDefault(m => string.Equals(m.Key, key, StringComparison.Ordinal))
+            ?? settings.ChatModels.FirstOrDefault(m => string.Equals(m.Key, settings.ChatModelKey, StringComparison.Ordinal))
+            ?? settings.ChatModels.FirstOrDefault();
         if (model is null || string.IsNullOrWhiteSpace(model.ModelId)
             || !Uri.TryCreate(model.BaseUrl.Trim(), UriKind.Absolute, out _)) return null;
         return model;

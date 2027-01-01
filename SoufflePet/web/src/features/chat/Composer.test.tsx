@@ -57,9 +57,10 @@ const snapshot: ChatSnapshotDto = {
   attachments: [],
   generating: false,
   models: [
-    { key: 'p/m', provider: 'p', name: 'm', modelId: 'm' },
+    { key: 'p/m', provider: 'p', name: 'm', modelId: 'm', supportsReasoning: false },
   ],
   selectedModelKey: 'p/m',
+  reasoningEffort: 'high',
   workspace: { path: 'D:/w', name: 'w' },
   workspaces: [{ path: 'D:/w', name: 'w' }],
   usage: null,
@@ -304,7 +305,7 @@ describe('Composer', () => {
       (node) => node.getAttribute('aria-label') ?? node.className,
     )
     expect(labels.slice(0, 2)).toEqual(['添加附件', '命令'])
-    expect(labels.slice(-2)).toEqual(['选择对话模型', '发送'])
+    expect(labels.slice(-3)).toEqual(['选择对话模型', '推理强度：高', '发送'])
   })
 
   describe('命令', () => {
@@ -723,8 +724,8 @@ describe('Composer', () => {
             ...snapshot,
             draft: '',
             models: [
-              { key: 'p/m1', provider: 'p', name: 'm1', modelId: 'm1' },
-              { key: 'p/m2', provider: 'p', name: 'm2', modelId: 'm2' },
+              { key: 'p/m1', provider: 'p', name: 'm1', modelId: 'm1', supportsReasoning: false },
+              { key: 'p/m2', provider: 'p', name: 'm2', modelId: 'm2', supportsReasoning: false },
             ],
             selectedModelKey: 'p/m2',
           },

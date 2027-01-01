@@ -23,6 +23,7 @@ import type {
   PluginDto,
   PluginUiSlotDto,
   ProviderDto,
+  ReasoningEffortDto,
   ScheduledTaskLogDto,
   SessionSummaryDto,
   SkillDto,
@@ -90,18 +91,21 @@ const MODELS: ChatModelDto[] = [
     provider: 'deepseek',
     name: 'DeepSeek Chat',
     modelId: 'deepseek-chat',
+    supportsReasoning: false,
   },
   {
     key: 'deepseek/deepseek-reasoner',
     provider: 'deepseek',
     name: 'DeepSeek Reasoner',
     modelId: 'deepseek-reasoner',
+    supportsReasoning: true,
   },
   {
     key: 'openai/gpt-4.1',
     provider: 'openai',
     name: 'GPT-4.1',
     modelId: 'gpt-4.1',
+    supportsReasoning: false,
   },
 ]
 
@@ -484,18 +488,20 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
       name: 'deepseek',
       baseUrl: 'https://api.deepseek.com',
       apiKey: 'sk-mock',
+      enabled: true,
       models: [
-        { modelId: 'deepseek-chat', name: 'DeepSeek Chat', isActive: true, contextWindowTokens: 0 },
-        { modelId: 'deepseek-reasoner', name: 'DeepSeek Reasoner', isActive: true, contextWindowTokens: 0 },
+        { modelId: 'deepseek-chat', name: 'DeepSeek Chat', isActive: true, contextWindowTokens: 0, supportsReasoning: false },
+        { modelId: 'deepseek-reasoner', name: 'DeepSeek Reasoner', isActive: true, contextWindowTokens: 0, supportsReasoning: true },
         // 长标识用于验证设置页模型清单的换行显示
-        { modelId: 'deepseek-ai/DeepSeek-V3.2-Exp', isActive: false, contextWindowTokens: 0 },
+        { modelId: 'deepseek-ai/DeepSeek-V3.2-Exp', isActive: false, contextWindowTokens: 0, supportsReasoning: false },
       ],
     },
     {
       name: 'openai',
       baseUrl: 'https://api.openai.com/v1',
       apiKey: 'sk-mock',
-      models: [{ modelId: 'gpt-4.1', name: 'GPT-4.1', isActive: true, contextWindowTokens: 0 }],
+      enabled: true,
+      models: [{ modelId: 'gpt-4.1', name: 'GPT-4.1', isActive: true, contextWindowTokens: 0, supportsReasoning: false }],
     },
   ]
 
@@ -643,6 +649,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
   ]
 
   const sessions: MockSessionData[] = []
+  let reasoningEffort: ReasoningEffortDto = 'high'
   // 草稿会话：真实宿主在发出第一条消息前不落盘、不进侧栏列表，mock 保持一致
   let draft: MockSessionData | null = null
   const streamTimers = new Map<string, number>()
@@ -681,6 +688,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
       generating: false,
       models: MODELS,
       selectedModelKey: MODELS[0].key,
+      reasoningEffort,
       workspace,
       workspaces: [WORKSPACE, NOTES_WORKSPACE],
       usage: null,
@@ -1684,6 +1692,21 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
             }
             chat.selectedModelKey = key
             emitOps(sessionId!, [{ op: 'models', models: MODELS, selectedModelKey: key }])
+            response(id, null)
+            return
+          }
+          case 'chat.reasoning.set': {
+            const effort = String(payload.effort ?? '')
+            if (effort !== 'low' && effort !== 'high' && effort !== 'max') {
+              fail(id, 'invalid_argument', '推理强度只能是 low、high 或 max')
+              return
+            }
+            reasoningEffort = effort
+            const targets = draft ? [...sessions, draft] : sessions
+            for (const session of targets) {
+              session.chat.reasoningEffort = reasoningEffort
+              emitOps(session.summary.id, [{ op: 'reasoning', effort: reasoningEffort }])
+            }
             response(id, null)
             return
           }

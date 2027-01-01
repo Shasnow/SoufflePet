@@ -131,7 +131,7 @@ public sealed partial class ChatSession : IAsyncDisposable, IChatSession
         _directoryResolver = directoryResolver;
         _title = string.IsNullOrWhiteSpace(title) ? DefaultTitle : title;
         _workspacePath = workspacePath;
-        _selectedModelKey = string.IsNullOrWhiteSpace(modelKey) ? settings.ChatModelKey : modelKey;
+        _selectedModelKey = settings.ResolveChatModelKey(modelKey);
         _settings = settings;
         _llm = llm;
         _pluginUi = pluginUi;

@@ -2020,6 +2020,74 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task DisabledProviderRemovesModelsAndRestoresAfterReenable()
+    {
+        var manager = CreateManager(new FakeLlm((_, _, _) => Streams(new LlmTextDelta("ok"))));
+        var session = manager.ActiveSession!;
+        await session.SelectModelAsync(_settings.ChatModels[0].Key);
+        Assert.Single(session.Snapshot.Models);
+
+        _settings.ChatProviders[0].IsEnabled = false;
+        _settings.RebuildChatModels();
+        session.RefreshModels();
+
+        Assert.Empty(session.Snapshot.Models);
+        Assert.Null(session.Snapshot.SelectedModelKey);
+
+        _settings.ChatProviders[0].IsEnabled = true;
+        _settings.RebuildChatModels();
+        session.RefreshModels();
+
+        Assert.Single(session.Snapshot.Models);
+        Assert.Equal(_settings.ChatModels[0].Key, session.Snapshot.SelectedModelKey);
+    }
+
+    [Fact]
+    public async Task DisablingDefaultProviderFallsBackToOtherEnabledModel()
+    {
+        _settings.ChatProviders.Add(new ChatProviderConfig
+        {
+            Name = "p2",
+            BaseUrl = "https://example.test/v2",
+            ApiKey = "k2",
+            Models = [new ChatProviderModel { ModelId = "model2", Name = "模型2", IsActive = true }],
+        });
+        _settings.RebuildChatModels();
+        var first = _settings.ChatModels[0].Key;
+        var second = _settings.ChatModels[1].Key;
+
+        var manager = CreateManager(new FakeLlm((_, _, _) => Streams(new LlmTextDelta("ok"))));
+        var session = manager.ActiveSession!;
+        await session.SelectModelAsync(first);
+
+        _settings.ChatProviders[0].IsEnabled = false;
+        _settings.RebuildChatModels();
+        session.RefreshModels();
+
+        Assert.Equal(second, _settings.ChatModelKey);
+        Assert.Equal(second, _settings.ResolveChatModelKey(first));
+        Assert.Equal(second, session.Snapshot.SelectedModelKey);
+    }
+
+    [Fact]
+    public async Task ReasoningEffortUpdatesSnapshotAndPublishesOp()
+    {
+        var manager = CreateManager(new FakeLlm((_, _, _) => Streams(new LlmTextDelta("ok"))));
+        var session = manager.ActiveSession!;
+        Assert.Equal(ReasoningEffortLevels.High, session.Snapshot.ReasoningEffort);
+
+        var published = new List<ChatOp>();
+        session.OpsProduced += batch => published.AddRange(batch.Ops);
+
+        _settings.ChatReasoningEffort = ReasoningEffortLevels.Max;
+        session.RefreshReasoning();
+
+        Assert.Equal(ReasoningEffortLevels.Max, session.Snapshot.ReasoningEffort);
+        var op = Assert.IsType<ChatOpReasoningEffort>(Assert.Single(published));
+        Assert.Equal(ReasoningEffortLevels.Max, op.Effort);
+    }
+
+    [Fact]
     public void OpsSerializeWithContractDiscriminator()
     {
         var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -2032,6 +2100,11 @@ public sealed class ChatSessionTests : IAsyncLifetime
             new ChatOpSessionReset("draft", [], null, null), options);
         Assert.Contains("\"op\":\"session:reset\"", resetJson);
         Assert.Contains("\"draft\":\"draft\"", resetJson);
+
+        var reasoningJson = JsonSerializer.Serialize<ChatOp>(
+            new ChatOpReasoningEffort(ReasoningEffortLevels.Low), options);
+        Assert.Contains("\"op\":\"reasoning\"", reasoningJson);
+        Assert.Contains("\"effort\":\"low\"", reasoningJson);
     }
 
     [Fact]

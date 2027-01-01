@@ -135,6 +135,7 @@ public sealed partial class AgentTurn
         public DateTimeOffset Timestamp { get; init; }
         public string Endpoint { get; init; } = string.Empty;
         public string Model { get; init; } = string.Empty;
+        public string? ReasoningEffort { get; init; }
         public List<LlmTraceRound> Rounds { get; } = [];
     }
 

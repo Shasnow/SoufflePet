@@ -127,8 +127,8 @@ public sealed class SettingsApi(
     {
         providers = settings.ChatProviders.Select(MapProvider).ToList(),
         enabledModels = settings.ChatModels.Select(model =>
-            new ChatModelDto(model.Key, model.Provider, model.Name, model.ModelId)).ToList(),
-        defaultKey = string.IsNullOrWhiteSpace(settings.ChatModelKey) ? null : settings.ChatModelKey,
+            new ChatModelDto(model.Key, model.Provider, model.Name, model.ModelId, model.SupportsReasoning)).ToList(),
+        defaultKey = settings.ResolveChatModelKey(),
         auxiliaryModelKeys = settings.AuxiliaryModelKeys.ToList(),
         titleGenerationEnabled = settings.TitleGenerationEnabled,
     };
@@ -157,6 +157,7 @@ public sealed class SettingsApi(
         previous.Name = name;
         previous.BaseUrl = input.BaseUrl.Trim();
         previous.ApiKey = input.ApiKey.Trim();
+        previous.IsEnabled = input.Enabled;
         previous.Models = [.. input.Models
             .Where(model => !string.IsNullOrWhiteSpace(model.ModelId))
             .Select(model => new ChatProviderModel
@@ -169,6 +170,7 @@ public sealed class SettingsApi(
                     ? 0
                     : Math.Clamp(model.ContextWindowTokens,
                         SouffleSettings.MinContextWindowTokens, SouffleSettings.MaxContextWindowTokens),
+                SupportsReasoning = model.SupportsReasoning,
             })];
 
         // 当前选中模型与辅助模型键里都嵌着提供商名：跟着改名，否则重命名后回退与标题生成会静默失效
@@ -273,7 +275,9 @@ public sealed class SettingsApi(
             model.ModelId,
             string.IsNullOrWhiteSpace(model.Name) ? null : model.Name,
             model.IsActive,
-            model.ContextWindowTokens))]);
+            model.ContextWindowTokens,
+            model.SupportsReasoning))],
+        provider.IsEnabled);
 
     // ===== 人设 =====
 

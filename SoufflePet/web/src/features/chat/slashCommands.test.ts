@@ -53,15 +53,17 @@ const chat: ChatSnapshotDto = {
   attachments: [],
   generating: false,
   models: [
-    { key: 'deepseek/deepseek-chat', provider: 'deepseek', name: 'DeepSeek Chat', modelId: 'deepseek-chat' },
+    { key: 'deepseek/deepseek-chat', provider: 'deepseek', name: 'DeepSeek Chat', modelId: 'deepseek-chat', supportsReasoning: false },
     {
       key: 'deepseek/deepseek-reasoner',
       provider: 'deepseek',
       name: 'DeepSeek Reasoner',
       modelId: 'deepseek-reasoner',
+      supportsReasoning: true,
     },
   ],
   selectedModelKey: 'deepseek/deepseek-chat',
+  reasoningEffort: 'high',
   workspace: null,
   workspaces: [],
   usage: null,

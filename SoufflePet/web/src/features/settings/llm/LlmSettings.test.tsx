@@ -17,9 +17,10 @@ vi.mock('@/bridge/client', () => ({
             name: 'deepseek',
             baseUrl: 'https://api.deepseek.com',
             apiKey: 'sk-test',
+            enabled: true,
             models: [
-              { modelId: 'deepseek-ai/DeepSeek-V3.2-Exp', isActive: true, contextWindowTokens: 0 },
-              { modelId: 'deepseek-chat', name: 'DeepSeek Chat', isActive: false, contextWindowTokens: 0 },
+              { modelId: 'deepseek-ai/DeepSeek-V3.2-Exp', isActive: true, contextWindowTokens: 0, supportsReasoning: false },
+              { modelId: 'deepseek-chat', name: 'DeepSeek Chat', isActive: false, contextWindowTokens: 0, supportsReasoning: false },
             ],
           },
         ],
@@ -29,6 +30,7 @@ vi.mock('@/bridge/client', () => ({
             provider: 'deepseek',
             name: 'DeepSeek-V3.2-Exp',
             modelId: 'deepseek-ai/DeepSeek-V3.2-Exp',
+            supportsReasoning: false,
           },
           {
             key: 'deepseek/deepseek-chat',
@@ -63,6 +65,28 @@ describe('LlmSettings', () => {
     expect(screen.getByText('模型标识')).toBeTruthy()
     expect(screen.getByText('显示名称')).toBeTruthy()
     expect(screen.getByText('上下文窗口 (tokens)')).toBeTruthy()
+    expect(screen.getByText('支持推理')).toBeTruthy()
+  })
+
+  it('勾选支持推理后保存会提交 supportsReasoning=true', async () => {
+    render(<LlmSettings />)
+    await waitFor(() => {
+      expect(screen.getByText(LONG_ID)).toBeTruthy()
+    })
+
+    const reasoning = screen.getByLabelText(`${LONG_ID} 支持推理强度`) as HTMLInputElement
+    expect(reasoning.checked).toBe(false)
+    fireEvent.click(reasoning)
+
+    fireEvent.click(screen.getByRole('button', { name: '保存配置' }))
+    await waitFor(() => {
+      const call = vi
+        .mocked(invoke)
+        .mock.calls.find(([method]) => method === 'settings.llm.saveProvider')
+      expect(call).toBeTruthy()
+      const payload = call?.[1] as ProviderDto
+      expect(payload.models.find((model) => model.modelId === LONG_ID)?.supportsReasoning).toBe(true)
+    })
   })
 
   it('显示名称与上下文窗口输入可按键名定位', async () => {
@@ -92,6 +116,28 @@ describe('LlmSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: '隐藏 API 密钥' }))
     expect(keyInput.type).toBe('password')
     writeText.mockRestore()
+  })
+
+  it('禁用提供商后保存会把 enabled=false 一起提交', async () => {
+    render(<LlmSettings />)
+    await waitFor(() => {
+      expect(screen.getByText(LONG_ID)).toBeTruthy()
+    })
+
+    const toggle = screen.getByLabelText('启用此提供商') as HTMLInputElement
+    expect(toggle.checked).toBe(true)
+    fireEvent.click(toggle)
+    expect(toggle.checked).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: '保存配置' }))
+    await waitFor(() => {
+      const call = vi
+        .mocked(invoke)
+        .mock.calls.find(([method]) => method === 'settings.llm.saveProvider')
+      expect(call).toBeTruthy()
+      const payload = call?.[1] as ProviderDto
+      expect(payload.enabled).toBe(false)
+    })
   })
 
   it('手动添加模型后保存会把新模型一起提交', async () => {

@@ -76,6 +76,10 @@ export function reduceChatOps(session: ChatSnapshotDto, ops: ChatOp[]): ChatSnap
         next = { ...next, models: op.models, selectedModelKey: op.selectedModelKey }
         break
       }
+      case 'reasoning': {
+        next = { ...next, reasoningEffort: op.effort }
+        break
+      }
       case 'usage': {
         next = { ...next, usage: op.usage }
         break
@@ -114,8 +118,12 @@ export function reduceChatOps(session: ChatSnapshotDto, ops: ChatOp[]): ChatSnap
  * 否则「workspace === null」这类判空在真实宿主下恒为 false。
  */
 export function normalizeChatSession(session: ChatSnapshotDto): ChatSnapshotDto {
-  if (session.workspace !== undefined) return session
-  return { ...session, workspace: null }
+  if (session.workspace !== undefined && session.reasoningEffort !== undefined) return session
+  return {
+    ...session,
+    workspace: session.workspace ?? null,
+    reasoningEffort: session.reasoningEffort ?? 'high',
+  }
 }
 
 /**

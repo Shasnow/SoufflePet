@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@/bridge/client'
 import type { ChatModelDto, ProviderDto } from '@/bridge/contracts'
 import { useToastStore } from '@/stores/toastStore'
-import { ConfirmDeleteDialog, errorMessage, SettingsCard, SettingsEmpty, SettingsError } from '../shared/SettingsShared'
+import { ConfirmDeleteDialog, errorMessage, SettingsCard, SettingsEmpty, SettingsError, Toggle } from '../shared/SettingsShared'
 import { useNamedListEditor } from '../shared/useNamedListEditor'
 
 interface LlmListPayload {
@@ -64,7 +64,7 @@ export function LlmSettings() {
     items: (payload) => payload.providers,
     nameOf: (provider) => provider.name,
     sync: (provider) => (provider ? cloneProvider(provider) : null),
-    create: (name) => ({ name, baseUrl: '', apiKey: '', models: [] }),
+    create: (name) => ({ name, baseUrl: '', apiKey: '', models: [], enabled: true }),
     newNameBase: '新提供商',
     saveMethod: 'settings.llm.saveProvider',
     deleteMethod: 'settings.llm.deleteProvider',
@@ -101,7 +101,8 @@ export function LlmSettings() {
       const upstream = new Set(result.modelIds.map((id) => id.toLowerCase()))
       const existing = new Map(draft.models.map((model) => [model.modelId.toLowerCase(), model]))
       const models = result.modelIds.map(
-        (modelId) => existing.get(modelId.toLowerCase()) ?? { modelId, isActive: false },
+        (modelId) =>
+          existing.get(modelId.toLowerCase()) ?? { modelId, isActive: false, supportsReasoning: false },
       )
       const additions = result.modelIds.filter((id) => !existing.has(id.toLowerCase())).length
       const removed = draft.models.filter((model) => !upstream.has(model.modelId.toLowerCase())).length
@@ -126,7 +127,7 @@ export function LlmSettings() {
       return
     }
 
-    setDraft({ ...draft, models: [...draft.models, { modelId, isActive: true }] })
+    setDraft({ ...draft, models: [...draft.models, { modelId, isActive: true, supportsReasoning: false }] })
     setNewModel('')
   }
 
@@ -265,7 +266,10 @@ export function LlmSettings() {
                   setSelected(provider.name)
                 }}
               >
-                <span className="settings-list-title" title={provider.name}>{provider.name}</span>
+                <span className="settings-list-title" title={provider.name}>
+                  {provider.name}
+                  {provider.enabled === false ? <span className="settings-badge">已禁用</span> : null}
+                </span>
                 <span className="settings-list-desc" title={provider.baseUrl}>{provider.baseUrl}</span>
               </button>
             ))
@@ -306,6 +310,14 @@ export function LlmSettings() {
                     value={draft.baseUrl}
                     onChange={(event) => setDraft({ ...draft, baseUrl: event.target.value })}
                   />
+                </div>
+                <div className="field">
+                  <Toggle
+                    checked={draft.enabled !== false}
+                    onChange={(enabled) => setDraft({ ...draft, enabled })}
+                    label="启用此提供商"
+                  />
+                  <span className="field-hint">禁用后该提供商的所有模型都会从模型选择器移除，保存后生效。</span>
                 </div>
                 <div className="field">
                   <label className="field-label" htmlFor="llm-key">API 密钥</label>
@@ -365,6 +377,7 @@ export function LlmSettings() {
                 <span>模型标识</span>
                 <span>显示名称</span>
                 <span>上下文窗口 (tokens)</span>
+                <span>支持推理</span>
                 <span>操作</span>
               </div>
               <div className="settings-model-scroll">
@@ -418,6 +431,26 @@ export function LlmSettings() {
                           }}
                           aria-label={`${model.modelId} 的上下文长度（token）`}
                         />
+                        <label
+                          className="settings-model-reasoning inline-flex items-center gap-1 text-[11.5px] text-text-2"
+                          title="勾选后，该模型的对话请求会携带推理强度参数（reasoning_effort）"
+                        >
+                          <input
+                            className="checkbox"
+                            type="checkbox"
+                            checked={model.supportsReasoning === true}
+                            onChange={(event) => {
+                              const models = draft.models.map((item, itemIndex) =>
+                                itemIndex === index
+                                  ? { ...item, supportsReasoning: event.target.checked }
+                                  : item,
+                              )
+                              setDraft({ ...draft, models })
+                            }}
+                            aria-label={`${model.modelId} 支持推理强度`}
+                          />
+                          推理
+                        </label>
                         <button
                           type="button"
                           className="icon-btn settings-model-remove"

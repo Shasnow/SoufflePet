@@ -12,6 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Serilog;
 using SoufflePet.Core.Chat;
+using SoufflePet.Core.Models;
 using static SoufflePet.Presentation.Web.Rpc.JsonRpcArgs;
 
 using SoufflePet.Core.Conversation;
@@ -386,6 +387,14 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
                     await session.SelectModelAsync(RequireString(parameters, "key")).ConfigureAwait(false);
                     return null;
                 }
+                case "chat.reasoning.set":
+                {
+                    if (!_settings.TrySetChatReasoningEffort(RequireString(parameters, "effort")))
+                        throw new BridgeRpcException("invalid_argument", "推理强度只能是 low、high 或 max");
+                    _settings.Save();
+                    foreach (var session in _sessions.OpenSessions) session.RefreshReasoning();
+                    return null;
+                }
                 case "chat.command.list":
                     return new { commands = MapSlashCommands() };
                 case "chat.skill.list":
@@ -607,9 +616,11 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         snapshot.Draft,
         MapAttachments(snapshot.Attachments),
         snapshot.Generating,
-        snapshot.Models.Select(model => new ChatModelDto(model.Key, model.Provider, model.Name, model.ModelId))
+        snapshot.Models.Select(model => new ChatModelDto(
+                model.Key, model.Provider, model.Name, model.ModelId, model.SupportsReasoning))
             .ToList(),
         snapshot.SelectedModelKey,
+        snapshot.ReasoningEffort,
         MapWorkspace(snapshot.Workspace),
         MapWorkspaces(snapshot.Workspaces),
         MapUsage(snapshot.Usage),
@@ -795,9 +806,10 @@ public sealed class ChatRpc : IWebRpcHandler, IDisposable
         {
             op = "models",
             models = models.Models.Select(model => new ChatModelDto(model.Key, model.Provider, model.Name,
-                model.ModelId)).ToList(),
+                model.ModelId, model.SupportsReasoning)).ToList(),
             selectedModelKey = models.SelectedModelKey,
         },
+        ChatOpReasoningEffort reasoning => new { op = "reasoning", effort = reasoning.Effort },
         ChatOpUsage usage => new { op = "usage", usage = MapUsage(usage.Usage) },
         ChatOpContextUsage context => new { op = "context", contextUsage = MapContextUsage(context.ContextUsage) },
         ChatOpSessionReset reset => new

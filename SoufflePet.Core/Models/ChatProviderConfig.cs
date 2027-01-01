@@ -26,6 +26,10 @@ public partial class ChatProviderConfig : ObservableObject
     [Description("API 密钥（该提供商下的模型共用）")]
     public partial string ApiKey { get; set; } = string.Empty;
 
+    [ObservableProperty]
+    [Description("是否启用该提供商；禁用后其模型不会出现在模型选择列表，也不会被会话使用")]
+    public partial bool IsEnabled { get; set; } = true;
+
     [Description("该提供商下的模型清单：从接口获取或手动添加，勾选的才会出现在对话窗口")]
     public List<ChatProviderModel> Models { get; set; } = [];
 }
@@ -44,4 +48,7 @@ public class ChatProviderModel
 
     [Description("上下文窗口长度（token）；0 表示未设置，使用全局默认值")]
     public int ContextWindowTokens { get; set; }
+
+    [Description("是否支持推理强度（勾选后对话请求才会发送 reasoning_effort；不支持的模型保持不发送）")]
+    public bool SupportsReasoning { get; set; }
 }

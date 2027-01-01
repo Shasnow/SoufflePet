@@ -156,6 +156,30 @@ public partial class SouffleSettings : ObservableValidator
     [Description("是否用辅助模型自动生成会话标题（需要先配置至少一个辅助模型）")]
     public partial bool TitleGenerationEnabled { get; set; } = true;
 
+    [ObservableProperty]
+    [Description("对话模型的推理强度：low=低、high=高、max=最高；仅对勾选支持推理的模型随请求发送")]
+    public partial string ChatReasoningEffort { get; set; } = ReasoningEffortLevels.Default;
+
+    /// <summary>校验并写入推理强度：只接受 low/high/max，非法值返回 false 且不改动设置。</summary>
+    public bool TrySetChatReasoningEffort(string? value)
+    {
+        if (!ReasoningEffortLevels.IsValid(value)) return false;
+        ChatReasoningEffort = ReasoningEffortLevels.Normalize(value);
+        return true;
+    }
+
+    /// <summary>
+    /// 解析一个可用的对话模型键：优先使用传入的键，其次全局默认，最后回落到第一个可用模型；
+    /// 没有任何可用模型时返回 null。禁用提供商或删除模型后统一用它避免悬空引用。
+    /// </summary>
+    public string? ResolveChatModelKey(string? preferred = null)
+    {
+        var key = string.IsNullOrWhiteSpace(preferred) ? ChatModelKey : preferred.Trim();
+        if (ChatModels.Any(model => model.Key == key)) return key;
+        if (ChatModels.Any(model => model.Key == ChatModelKey)) return ChatModelKey;
+        return ChatModels.FirstOrDefault()?.Key;
+    }
+
     /// <summary>默认人设：首次启动写入设置文件，之后可直接改 SoufflePet.json 调整。</summary>
     public static readonly string DefaultChatSystemPrompt = BuildDefaultChatSystemPrompt(DefaultPetName);
 
@@ -311,6 +335,8 @@ public partial class SouffleSettings : ObservableValidator
         UiThemeMode = themeMode is "dark" or "light" or "system" ? themeMode : "dark";
         // 压缩失败的兜底：至少要保留 1 轮，否则丢弃后请求里连提问都没有
         if (HistoryKeepTurns < 1) HistoryKeepTurns = 1;
+        // 推理强度只认三档，坏值与旧配置回落到默认的「高」
+        ChatReasoningEffort = ReasoningEffortLevels.Normalize(ChatReasoningEffort);
         // 上下文窗口：太小会让压缩每次请求都触发，太大则可能超出实际模型能力
         DefaultContextWindowTokens = Math.Clamp(
             DefaultContextWindowTokens, MinContextWindowTokens, MaxContextWindowTokens);
@@ -345,6 +371,7 @@ public partial class SouffleSettings : ObservableValidator
         var desired = new List<ChatModelConfig>();
         foreach (var provider in ChatProviders)
         {
+            if (!provider.IsEnabled) continue;
             foreach (var model in provider.Models)
             {
                 if (!model.IsActive || string.IsNullOrWhiteSpace(model.ModelId)) continue;
@@ -359,7 +386,8 @@ public partial class SouffleSettings : ObservableValidator
                     ModelId = model.ModelId,
                     BaseUrl = provider.BaseUrl,
                     ApiKey = provider.ApiKey,
-                    ContextWindowTokens = model.ContextWindowTokens
+                    ContextWindowTokens = model.ContextWindowTokens,
+                    SupportsReasoning = model.SupportsReasoning
                 });
             }
         }
@@ -381,9 +409,14 @@ public partial class SouffleSettings : ObservableValidator
             existing.BaseUrl = target.BaseUrl;
             existing.ApiKey = target.ApiKey;
             existing.ContextWindowTokens = target.ContextWindowTokens;
+            existing.SupportsReasoning = target.SupportsReasoning;
         }
 
         while (ChatModels.Count > desired.Count) ChatModels.RemoveAt(ChatModels.Count - 1);
+
+        // 默认模型失效（例如所属提供商被禁用或删除）时落到第一个可用模型，避免留下悬空键
+        if (ChatModels.All(model => model.Key != ChatModelKey))
+            ChatModelKey = ChatModels.FirstOrDefault()?.Key ?? string.Empty;
 
         // 辅助模型只能引用当前已启用的模型：提供商改名/删除或模型停用后剔除失效的键
         var validKeys = desired.Select(model => model.Key).ToHashSet(StringComparer.Ordinal);

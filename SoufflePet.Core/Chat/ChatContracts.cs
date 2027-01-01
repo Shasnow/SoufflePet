@@ -45,7 +45,12 @@ public sealed record ChatUsageState(
     DateTimeOffset? Time = null);
 
 /// <summary>模型选择项。</summary>
-public sealed record ChatModelState(string Key, string Provider, string Name, string ModelId);
+public sealed record ChatModelState(
+    string Key,
+    string Provider,
+    string Name,
+    string ModelId,
+    bool SupportsReasoning = false);
 
 /// <summary>
 /// 当前上下文占用：服务端最近一次响应报告的实际输入 token 数（系统提示词 + 工具定义 + 历史）、
@@ -105,6 +110,7 @@ public sealed record ChatSessionSnapshot(
     bool Generating,
     IReadOnlyList<ChatModelState> Models,
     string? SelectedModelKey,
+    string ReasoningEffort,
     ChatWorkspaceState? Workspace,
     IReadOnlyList<ChatWorkspaceState> Workspaces,
     ChatUsageState? Usage,
@@ -176,6 +182,7 @@ public sealed record ChatMessagePatch(
 [JsonDerivedType(typeof(ChatOpAttachments), "attachments")]
 [JsonDerivedType(typeof(ChatOpWorkspace), "workspace")]
 [JsonDerivedType(typeof(ChatOpModels), "models")]
+[JsonDerivedType(typeof(ChatOpReasoningEffort), "reasoning")]
 [JsonDerivedType(typeof(ChatOpUsage), "usage")]
 [JsonDerivedType(typeof(ChatOpContextUsage), "context")]
 [JsonDerivedType(typeof(ChatOpSessionReset), "session:reset")]
@@ -202,6 +209,9 @@ public sealed record ChatOpAttachments(IReadOnlyList<ChatAttachmentState> Attach
 public sealed record ChatOpWorkspace(ChatWorkspaceState? Workspace, IReadOnlyList<ChatWorkspaceState> Workspaces) : ChatOp;
 
 public sealed record ChatOpModels(IReadOnlyList<ChatModelState> Models, string? SelectedModelKey) : ChatOp;
+
+/// <summary>推理强度变化（设置页或输入区滑块调整后推给所有已打开会话）。</summary>
+public sealed record ChatOpReasoningEffort(string Effort) : ChatOp;
 
 public sealed record ChatOpUsage(ChatUsageState? Usage) : ChatOp;
 

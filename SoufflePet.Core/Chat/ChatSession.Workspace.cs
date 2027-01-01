@@ -140,14 +140,19 @@ public sealed partial class ChatSession
         {
             var models = SnapshotModelsLocked();
             if (models.All(model => model.Key != _selectedModelKey))
-            {
-                _selectedModelKey = models.Any(model => model.Key == _settings.ChatModelKey)
-                    ? _settings.ChatModelKey
-                    : null;
-            }
+                _selectedModelKey = _settings.ResolveChatModelKey();
 
             EmitLocked(new ChatOpModels(models, _selectedModelKey));
             EmitContextUsageLocked();
+        }
+    }
+
+    /// <summary>推理强度变化后把新档位推给对话页（全局设置，所有已打开会话一起刷新）。</summary>
+    public void RefreshReasoning()
+    {
+        lock (_gate)
+        {
+            EmitLocked(new ChatOpReasoningEffort(ReasoningEffortLevels.Normalize(_settings.ChatReasoningEffort)));
         }
     }
 

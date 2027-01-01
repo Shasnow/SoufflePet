@@ -19,6 +19,7 @@ function snapshot(): ChatSnapshotDto {
     generating: false,
     models: [],
     selectedModelKey: null,
+    reasoningEffort: 'high',
     workspace: null,
     workspaces: [],
     usage: null,
@@ -69,9 +70,10 @@ describe('chat op reducer', () => {
       { op: 'workspace', workspace: { path: 'C:/w', name: 'w' }, workspaces: [] },
       {
         op: 'models',
-        models: [{ key: 'p/m', provider: 'p', name: 'm', modelId: 'm' }],
+        models: [{ key: 'p/m', provider: 'p', name: 'm', modelId: 'm', supportsReasoning: false }],
         selectedModelKey: 'p/m',
       },
+      { op: 'reasoning', effort: 'max' },
       { op: 'usage', usage: { inputTokens: 1, outputTokens: 2, cachedInputTokens: 0 } },
     ])
 
@@ -79,6 +81,7 @@ describe('chat op reducer', () => {
     expect(state.attachments).toHaveLength(1)
     expect(state.workspace?.name).toBe('w')
     expect(state.selectedModelKey).toBe('p/m')
+    expect(state.reasoningEffort).toBe('max')
     expect(state.usage?.outputTokens).toBe(2)
   })
 

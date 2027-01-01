@@ -18,6 +18,7 @@ import { useToastStore } from '@/stores/toastStore'
 import { MentionPicker, mentionOptionId, type MentionEntry } from './MentionPicker'
 import { ModelPicker } from './ModelPicker'
 import { PluginUi, PluginUiSlot } from './PluginUi'
+import { ReasoningPicker } from './ReasoningPicker'
 import { slashOptionId, SlashCommandMenu } from './SlashCommandMenu'
 import {
   argumentView,
@@ -767,6 +768,7 @@ export function Composer({ chat, hero = false }: ComposerProps) {
             </span>
           ) : null}
           <ModelPicker chat={chat} />
+          <ReasoningPicker chat={chat} />
           <button
             type="button"
             className={`grid h-8.5 w-8.5 flex-none place-items-center rounded-[10px] text-on-accent [transition:background-color_120ms_ease,transform_80ms_ease] enabled:active:scale-[0.96] disabled:bg-surface-3 disabled:text-text-disabled ${

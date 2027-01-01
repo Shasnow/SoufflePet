@@ -689,6 +689,7 @@ public sealed partial class ChatSession
         _phase == SessionPhase.Turn,
         SnapshotModelsLocked(),
         _selectedModelKey,
+        ReasoningEffortLevels.Normalize(_settings.ChatReasoningEffort),
         ToWorkspace(_workspacePath),
         SnapshotWorkspacesLocked(),
         _usage,
@@ -727,7 +728,7 @@ public sealed partial class ChatSession
 
     private IReadOnlyList<ChatModelState> SnapshotModelsLocked() =>
         [.. _settings.ChatModels.Select(model => new ChatModelState(
-            model.Key, model.Provider, model.Name, model.ModelId))];
+            model.Key, model.Provider, model.Name, model.ModelId, model.SupportsReasoning))];
 
     private IReadOnlyList<ChatAttachmentState> SnapshotAttachmentsLocked() =>
         [.. _attachments.Select(entry => entry.ToState())];

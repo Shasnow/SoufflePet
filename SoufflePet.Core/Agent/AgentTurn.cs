@@ -99,6 +99,33 @@ public sealed partial class AgentTurn(
     }
 
     /// <summary>
+    /// 组装一次对话请求的选项：只有模型显式勾选支持推理强度时才设置 <see cref="ChatOptions.Reasoning" />，
+    /// 避免对不支持 <c>reasoning_effort</c> 的模型强制发送字段导致请求失败。
+    /// </summary>
+    /// <param name="appliedEffort">实际发送的推理强度；未发送时为 null。</param>
+    internal static ChatOptions BuildChatOptions(
+        ChatModelConfig model,
+        IReadOnlyList<AITool> tools,
+        string? configuredEffort,
+        out string? appliedEffort)
+    {
+        var options = new ChatOptions
+        {
+            ModelId = model.ModelId,
+            Tools = [.. tools]
+        };
+        if (!model.SupportsReasoning)
+        {
+            appliedEffort = null;
+            return options;
+        }
+
+        appliedEffort = ReasoningEffortLevels.Normalize(configuredEffort);
+        options.Reasoning = new ReasoningOptions { Effort = ReasoningEffortLevels.ToSdk(appliedEffort) };
+        return options;
+    }
+
+    /// <summary>
     /// 文本生成（上下文压缩摘要 / 会话标题）：把完整对话历史原样发给模型，再追加一条指令；
     /// 不注入任何工具，也不跑工具循环。只转发文本增量与（可用时的）用量事件，调用方自行累积成结果。
     /// </summary>
@@ -180,19 +207,15 @@ public sealed partial class AgentTurn(
 
         // 发送前把请求摘要写入运行日志；完整内容另存 JSON（按会话隔离，见 Trace 分部）。
         LogRequest(endpoint, model, messages, tools);
+        var chatOptions = BuildChatOptions(model, tools, settings.ChatReasoningEffort, out var reasoningEffort);
         var trace = new LlmTraceDocument
         {
             Timestamp = DateTimeOffset.Now,
             Endpoint = endpoint,
-            Model = model.ModelId
+            Model = model.ModelId,
+            ReasoningEffort = reasoningEffort
         };
         var tracePath = BuildTracePath(session);
-
-        var chatOptions = new ChatOptions
-        {
-            ModelId = model.ModelId,
-            Tools = [.. tools]
-        };
 
         // 带工具调用时一轮回复会发出多次请求，每次都单独计费：逐轮累加，最后统一上报
         var inputTokens = 0L;

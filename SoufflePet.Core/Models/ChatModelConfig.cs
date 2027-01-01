@@ -30,6 +30,9 @@ public class ChatModelConfig
     [Description("上下文窗口长度（token）；0 表示未设置，使用全局默认值")]
     public int ContextWindowTokens { get; set; }
 
+    [Description("是否支持推理强度：只有支持的模型才会在请求中携带 reasoning_effort")]
+    public bool SupportsReasoning { get; set; }
+
     /// <summary>实际使用的上下文窗口：模型单独设置时用它，否则回落到全局默认值。</summary>
     public int EffectiveContextWindow(int fallback) => ContextWindowTokens > 0 ? ContextWindowTokens : fallback;
 
