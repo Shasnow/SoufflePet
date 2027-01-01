@@ -217,7 +217,7 @@ if (result?.ActionId == "allow")
 | --- | --- |
 | `PluginUiSlots.ComposerLeading`（`"composer.leading"`） | 对话输入框左下角操作区（附件按钮右侧，与旧版审批模式选择器相同的位置） |
 | `PluginUiSlots.SidebarPage`（`"sidebar.page"`） | 左侧导航栏页面入口：`Title` 为导航文案（必填，≤ 80 字符）、`Icon` 为可选导航图标、`Description` 为页面说明、`Content` 为页面主体，点击进入 `#/plugin/<pluginId>/<pageId>` |
-| `PluginUiSlots.ComposerPanel`（`"composer.panel"`） | 一次性请求面板：设置在 `PluginUiView.Slot` 上，由 `ShowAsync` 发起，内联在输入卡上方，不占消息流位置（内置 `ask-user` 插件即以此展示提问面板） |
+| `PluginUiSlots.ComposerPanel`（`"composer.panel"`） | 一次性请求面板：设置在 `PluginUiView.Slot` 上，由 `ShowAsync` 发起，内联在输入卡上方，不占消息流位置（内置 `ask-user` 插件即以此展示提问面板），标题栏可最小化为单行标题、再点展开 |
 
 ```csharp
 private const string SlotId = "mode-picker";

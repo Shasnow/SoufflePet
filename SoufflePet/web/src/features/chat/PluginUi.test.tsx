@@ -78,6 +78,30 @@ describe('PluginUi', () => {
     expect(screen.queryByRole('button', { name: '关闭插件界面' })).toBeNull()
   })
 
+  it('minimizes and restores the composer panel', () => {
+    const panel: PluginUiStateDto = {
+      ...state,
+      view: { ...state.view, slot: 'composer.panel' },
+    }
+    render(<PluginUi sessionId="s1" state={panel} variant="panel" />)
+
+    expect(screen.queryByRole('button', { name: '最小化面板' })).toBeTruthy()
+    expect(screen.getByText('请确认操作')).toBeTruthy()
+    expect(screen.getByText('即将执行操作')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '最小化面板' }))
+    expect(screen.queryByRole('button', { name: '最小化面板' })).toBeNull()
+    expect(screen.queryByText('请确认操作')).toBeNull()
+    expect(screen.queryByText('即将执行操作')).toBeNull()
+    expect(screen.queryByLabelText('note')).toBeNull()
+    expect(screen.getByText('插件确认')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '展开面板' }))
+    expect(screen.getByText('请确认操作')).toBeTruthy()
+    expect(screen.getByText('即将执行操作')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '最小化面板' })).toBeTruthy()
+  })
+
   it('renders a slot popover and sends the selected action', async () => {
     const entry: PluginUiSlotDto = {
       entryId: 'demo:composer.leading:mode',

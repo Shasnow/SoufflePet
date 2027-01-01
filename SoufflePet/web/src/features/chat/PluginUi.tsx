@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
-import { Check, ChevronDown, X } from 'lucide-react'
+import { Check, ChevronDown, Minus, X } from 'lucide-react'
 import { useState } from 'react'
 import { invoke } from '@/bridge/client'
 import type { PluginUiNode, PluginUiSlotDto, PluginUiStateDto } from '@/bridge/contracts'
@@ -256,7 +256,7 @@ function NodeView({ node, ctx }: { node: PluginUiNode; ctx: RenderContext }) {
 
 /**
  * 通用插件 UI：按白名单组件树渲染，并把按钮点击与表单值回传给插件。
- * card 为消息流卡片；panel 为声明了 composer.panel 插槽的内联面板（输入卡上方，沿用原提问面板样式）。
+ * card 为消息流卡片；panel 为声明了 composer.panel 插槽的内联面板（输入卡上方，沿用原提问面板样式，可最小化为单行标题）。
  */
 export function PluginUi({
   sessionId,
@@ -273,6 +273,8 @@ export function PluginUi({
     return initial
   })
   const [submitting, setSubmitting] = useState(false)
+  const [minimized, setMinimized] = useState(false)
+  const isPanel = variant === 'panel'
 
   const submit = async (actionId: string): Promise<boolean> => {
     if (submitting) return false
@@ -313,23 +315,34 @@ export function PluginUi({
     submit,
   }
 
-  const className =
-    variant === 'panel'
-      ? 'ask-card mb-2.5 flex animate-[slide-up_140ms_ease] flex-col gap-2 rounded-lg border border-accent-line bg-surface-2 px-3.5 py-3 shadow-1'
-      : 'bubble bubble-plugin-ui relative w-full max-w-[min(86%,680px)] rounded-lg border border-line-strong bg-surface-2 p-3 text-text-1 shadow-1 wrap-anywhere'
+  const className = isPanel
+    ? `ask-card mb-2.5 flex animate-[slide-up_140ms_ease] flex-col rounded-lg border border-accent-line bg-surface-2 px-3.5 shadow-1 ${minimized ? 'py-2' : 'gap-2 py-3'}`
+    : 'bubble bubble-plugin-ui relative w-full max-w-[min(86%,680px)] rounded-lg border border-line-strong bg-surface-2 p-3 text-text-1 shadow-1 wrap-anywhere'
 
   return (
     <div className={className}>
-      {state.view.title || state.view.dismissible !== false ? (
-        <div className="mb-2 flex items-start gap-2">
+      {state.view.title || state.view.dismissible !== false || isPanel ? (
+        <div className={minimized ? 'flex items-center gap-2' : 'mb-2 flex items-start gap-2'}>
           <div className="min-w-0 flex-1">
             {state.view.title ? (
               <div className="text-[14px] font-semibold text-text-1">{state.view.title}</div>
             ) : null}
-            {state.view.description ? (
+            {!minimized && state.view.description ? (
               <div className="mt-0.5 text-[12px] text-text-3">{state.view.description}</div>
             ) : null}
           </div>
+          {isPanel ? (
+            <button
+              type="button"
+              className="icon-btn flex-none"
+              aria-label={minimized ? '展开面板' : '最小化面板'}
+              aria-expanded={!minimized}
+              title={minimized ? '展开' : '最小化'}
+              onClick={() => setMinimized((value) => !value)}
+            >
+              {minimized ? <ChevronDown size={13} /> : <Minus size={13} />}
+            </button>
+          ) : null}
           {state.view.dismissible !== false ? (
             <button
               type="button"
@@ -343,7 +356,7 @@ export function PluginUi({
           ) : null}
         </div>
       ) : null}
-      <NodeView node={state.view.content} ctx={ctx} />
+      {minimized ? null : <NodeView node={state.view.content} ctx={ctx} />}
     </div>
   )
 }
