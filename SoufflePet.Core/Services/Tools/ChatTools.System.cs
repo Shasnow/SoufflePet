@@ -69,8 +69,7 @@ public sealed partial class ChatTools
             return [new TextContent($"「{info.Name}」是视频（{FormatSize(info.Length)}，{videoType}），无法直接作为内容读取；"
                 + "如需分析，可用 pwsh 配合 ffmpeg 抽取关键帧或音频，再读取生成的文件。")];
 
-        offset = Math.Max(offset, 1);
-        limit = Math.Clamp(limit, 1, ReadFileMaxLines);
+        (offset, limit) = NormalizeReadFileRange(offset, limit);
 
         // 正文由 ToolFileReference 统一读取与排版：气泡与会话记录只留引用，完整内容按引用重读，
         // 不在磁盘或内存里另存一份读到的文件内容
@@ -83,6 +82,13 @@ public sealed partial class ChatTools
 
         return [ToolFileReference.Attach(text.Text, info.FullName, offset, limit, info.Length)];
     }
+
+    /// <summary>
+    /// 把 read_file 的 offset / limit 归一到实际读取时的取值（offset 至少 1、limit 限制在 1 到
+    /// <see cref="ReadFileMaxLines" />）：读取与气泡标题共用同一套规则，避免显示的参数范围与实际读到的范围脱钩。
+    /// </summary>
+    internal static (int Offset, int Limit) NormalizeReadFileRange(int offset, int limit) =>
+        (Math.Max(offset, 1), Math.Clamp(limit, 1, ReadFileMaxLines));
 
     /// <summary>图片归一化结果：<see cref="Data" /> 是要发送的字节，<see cref="Converted" /> 表示已取帧重编码为 PNG。</summary>
     internal readonly record struct ImageNormalization(byte[] Data, string MediaType, bool Converted);

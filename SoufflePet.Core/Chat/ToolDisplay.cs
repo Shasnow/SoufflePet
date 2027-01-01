@@ -56,7 +56,7 @@ public static class ToolDisplay
             ToolNames.SetExpression => ReadString(root, "name") is { Length: > 0 } expression
                 ? Compose("切换表情", expression)
                 : "恢复默认表情",
-            ToolNames.ReadFile => Compose("读取", FileName(ReadString(root, "path"))),
+            ToolNames.ReadFile => ReadFileTitle(root),
             ToolNames.Pwsh => Compose("运行命令", ReadString(root, "command")),
             "list_windows" => "列出窗口",
             "take_screenshot" => Compose("截图", Clip(ReadString(root, "window")) ?? "当前显示器"),
@@ -146,6 +146,23 @@ public static class ToolDisplay
             "delete" => Compose("删除任务", ReadString(root, "id")),
             _ => "定时任务",
         };
+    }
+
+    /// <summary>
+    /// read_file 的标题：文件名后附上请求的行范围（<c>第 11–60 行</c>）。只在模型显式传了 offset / limit
+    /// 时才加，整文件读取保持「读取 · a.txt」；只给 offset 时右界未知，写成「第 11 行起」。
+    /// </summary>
+    private static string? ReadFileTitle(JsonElement? root)
+    {
+        var name = FileName(ReadString(root, "path"));
+        var offsetArg = ReadInt(root, "offset");
+        var limitArg = ReadInt(root, "limit");
+        if (offsetArg is null && limitArg is null) return Compose("读取", name);
+
+        var (offset, limit) = ChatTools.NormalizeReadFileRange(
+            offsetArg ?? 1, limitArg ?? ChatTools.ReadFileDefaultLines);
+        var range = limitArg is null ? $"第 {offset} 行起" : $"第 {offset}–{offset + limit - 1} 行";
+        return Compose("读取", name is null ? range : $"{name} · {range}");
     }
 
     /// <summary>把参数值压成单行、折叠连续空白并按需截断。</summary>
@@ -238,6 +255,13 @@ public static class ToolDisplay
         {
             return null;
         }
+    }
+
+    /// <summary>读整数参数：数字或数字字符串都接受，其他（缺失、非数字、小数）返回 null。</summary>
+    private static int? ReadInt(JsonElement? root, string property)
+    {
+        var text = ReadString(root, property)?.Trim();
+        return int.TryParse(text, out var value) ? value : null;
     }
 
     private static string? ReadString(JsonElement? root, string property)

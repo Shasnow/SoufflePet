@@ -48,8 +48,8 @@ public sealed partial class ChatTools
     };
 
     /// <summary>读取文本文件时默认与允许返回的最大行数。</summary>
-    private const int ReadFileDefaultLines = 2000;
-    private const int ReadFileMaxLines = 8000;
+    internal const int ReadFileDefaultLines = 2000;
+    internal const int ReadFileMaxLines = 8000;
 
     /// <summary>单行过长时的截断字符数，防止压缩代码 / 单行 JSON 一次占满上下文。</summary>
     internal const int ReadFileMaxLineChars = 16384;
