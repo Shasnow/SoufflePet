@@ -102,6 +102,15 @@
     z-index: 50;
   }
 
+  /* 弹窗与其它浮层：半透明表面会透出下方文字，统一加背景模糊避免重叠干扰 */
+  .dialog,
+  .mention-popover,
+  .slash-popover,
+  .toast {
+    backdrop-filter: blur(var(--glass-blur));
+    -webkit-backdrop-filter: blur(var(--glass-blur));
+  }
+
   /* Radix 的 Popover / DropdownMenu 会给内容挂上 data-state；关闭态靠退出动画让 Presence 等动画播完再卸载 */
   .popover[data-state='open'] {
     animation: pop-in 120ms ease both;
