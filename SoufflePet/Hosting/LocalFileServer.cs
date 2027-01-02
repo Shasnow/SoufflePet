@@ -26,7 +26,7 @@ public interface ILocalFileServer : IDisposable
     /// </summary>
     string RegisterFile(string path);
 
-    /// <summary>为超大 JSON（snapshot / event）登记一次性访问 token，页面拼成 <c>/state?token=…</c>。</summary>
+    /// <summary>为超大 JSON（snapshot / event / 大回包）登记一次性访问 token，页面拼成 <c>/state?token=…</c>。</summary>
     string RegisterJson(string json);
 }
 

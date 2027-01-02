@@ -243,6 +243,19 @@ public sealed class WebBridgeServer : IDisposable
 
     private void SendResponse(int id, bool ok, object? result, object? error)
     {
+        if (ok && result is not null)
+        {
+            var payload = WebJson.Serialize(result);
+            if (Utf8Size(payload) > MaxInlineBytes)
+            {
+                // 大回包与 snapshot / event 共用 /state token 通道：InvokeScript 只传一个小信封，
+                // 不再把整个结果当 JS 字面量注入页面。
+                var token = _files.RegisterJson(payload);
+                SendInline(new { v = 1, id, type = "response-file", url = $"/state?token={token}" });
+                return;
+            }
+        }
+
         object envelope = ok
             ? new { v = 1, id, ok = true, result }
             : new { v = 1, id, ok = false, error };

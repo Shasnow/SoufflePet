@@ -128,6 +128,10 @@ describe('protocol', () => {
     expect(
       parseIncoming({ v: 1, type: 'snapshot', rev: 1, data: { protocolVersion: 2 } }),
     ).toMatchObject({ type: 'snapshot', rev: 1 })
+    expect(
+      parseIncoming({ v: 1, id: 9, type: 'response-file', url: '/state?token=t' }),
+    ).toMatchObject({ id: 9, type: 'response-file', url: '/state?token=t' })
+    expect(parseIncoming({ v: 1, id: 9, type: 'response-file' })).toBeNull()
     expect(parseIncoming({ v: 2, id: 1, ok: true })).toBeNull()
     expect(parseIncoming(null)).toBeNull()
   })

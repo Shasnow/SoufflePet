@@ -29,6 +29,14 @@ export interface ResponseErrorEnvelope {
   }
 }
 
+/** 结果超过内联上限：result 改由 /state token 异步取回，成功与否在取回后结算。 */
+export interface ResponseFileEnvelope {
+  v: 1
+  id: number
+  type: 'response-file'
+  url: string
+}
+
 export interface EventEnvelope {
   v: 1
   type: 'event'
@@ -63,6 +71,7 @@ export interface EventFileEnvelope {
 export type IncomingEnvelope =
   | ResponseOkEnvelope
   | ResponseErrorEnvelope
+  | ResponseFileEnvelope
   | EventEnvelope
   | SnapshotEnvelope
   | SnapshotFileEnvelope
@@ -98,6 +107,10 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function parseIncoming(value: unknown): IncomingEnvelope | null {
   if (!isRecord(value) || value.v !== 1) return null
+
+  if (value.type === 'response-file' && typeof value.id === 'number' && typeof value.url === 'string') {
+    return value as unknown as ResponseFileEnvelope
+  }
 
   if (value.type === 'snapshot' && typeof value.rev === 'number' && isRecord(value.data)) {
     return value as unknown as SnapshotEnvelope
