@@ -40,9 +40,8 @@ public class App : Application
             // 桌宠只有 Live2DCSharpSDK OpenGL 原生渲染；对话/设置统一走 React SPA 主窗口
             var args = desktop.Args ?? [];
             var loadedSettings = SouffleSettings.Load();
-            // Debug 从源码启动默认走 Vite dev server（自动热更新）；--no-web-dev 可关，--web-dev 在 Release 下强制开启。
-            var webDev = args.Contains("--web-dev")
-                || (!args.Contains("--no-web-dev") && WebDevServer.CanAutoStart());
+            // 前端热更新模式
+            var webDev = args.Contains("--web-dev") && WebDevServer.CanAutoStart();
             Logger.Information("Lifetime initialized webDev={WebDev}", webDev);
 
             // 附件保留期清理只在启动时做一次，不挂在每次添加附件的热路径上
