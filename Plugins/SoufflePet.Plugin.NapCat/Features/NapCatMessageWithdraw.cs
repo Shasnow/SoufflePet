@@ -20,10 +20,10 @@ namespace SoufflePet.Plugins.NapCat.Features;
 /// 群聊里机器人是管理员 / 群主时，可以撤回其他普通成员的消息，同样不限发送时间，
 /// 但撤不了管理员与群主的消息。撤回成功后同步从本地会话历史里删掉这条记录。
 /// </summary>
-internal sealed class NapCatMessageRecall
+internal sealed class NapCatMessageWithdraw
 {
     /// <summary>QQ 允许撤回自己消息的时间窗口。</summary>
-    private static readonly TimeSpan SelfRecallWindow = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan SelfWithdrawWindow = TimeSpan.FromMinutes(2);
 
     private readonly ILogger _logger;
     private readonly INapCatConnection _connection;
@@ -31,7 +31,7 @@ internal sealed class NapCatMessageRecall
     private readonly INapCatHistoryStore _store;
     private readonly NapCatSelfIdentity _identity;
 
-    public NapCatMessageRecall(
+    public NapCatMessageWithdraw(
         ILogger logger,
         INapCatConnection connection,
         NapCatConfig config,
@@ -48,7 +48,7 @@ internal sealed class NapCatMessageRecall
     /// <summary>
     /// 撤回一条消息：<paramref name="messageId" /> 为空时，撤回自己在 <paramref name="conversationId" /> 里最近发送的一条。
     /// </summary>
-    public async Task<string> RecallAsync(
+    public async Task<string> WithdrawAsync(
         string? messageId,
         string? conversationId,
         CancellationToken cancellationToken)
@@ -58,7 +58,7 @@ internal sealed class NapCatMessageRecall
 
         var id = messageId?.Trim();
         if (id is not { Length: > 0 })
-            return await RecallLatestSentAsync(conversationId, cancellationToken).ConfigureAwait(false);
+            return await WithdrawLatestSentAsync(conversationId, cancellationToken).ConfigureAwait(false);
 
         var data = await GetMessageAsync(id, cancellationToken).ConfigureAwait(false);
         var senderId = PluginJson.GetInt64(data, "user_id");
@@ -71,10 +71,10 @@ internal sealed class NapCatMessageRecall
         var isSelf = senderId > 0 && senderId == selfId;
 
         if (isSelf)
-            await EnsureSelfRecallAllowedAsync(groupId, messageType, PluginJson.GetInt64(data, "time"), cancellationToken)
+            await EnsureSelfWithdrawAllowedAsync(groupId, messageType, PluginJson.GetInt64(data, "time"), cancellationToken)
                 .ConfigureAwait(false);
         else
-            await EnsureAdminRecallAllowedAsync(groupId, messageType, senderId, cancellationToken)
+            await EnsureAdminWithdrawAllowedAsync(groupId, messageType, senderId, cancellationToken)
                 .ConfigureAwait(false);
 
         await SendDeleteAsync(id, cancellationToken).ConfigureAwait(false);
@@ -96,7 +96,7 @@ internal sealed class NapCatMessageRecall
     }
 
     /// <summary>撤回自己最近发送的一条消息；先按服务器返回的发送时间校验 2 分钟窗口。</summary>
-    private async Task<string> RecallLatestSentAsync(string? conversationId, CancellationToken cancellationToken)
+    private async Task<string> WithdrawLatestSentAsync(string? conversationId, CancellationToken cancellationToken)
     {
         if (!NapCatConversationId.TryParse(conversationId ?? string.Empty, out var conversation))
             throw new ArgumentException(
@@ -112,13 +112,13 @@ internal sealed class NapCatMessageRecall
         var age = sentAt > 0
             ? DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeSeconds(sentAt)
             : DateTimeOffset.UtcNow - latest.ReceivedAt;
-        if (age > SelfRecallWindow)
+        if (age > SelfWithdrawWindow)
         {
             // 超过 2 分钟：群管理员 / 群主仍可撤回自己的消息，私聊没有这个特权
             if (conversation.Kind != "group")
                 throw new InvalidOperationException("自己最近一条消息已经超过 2 分钟，QQ 不允许撤回。");
 
-            await EnsureSelfRecallByAdminAsync(conversation.Id, cancellationToken).ConfigureAwait(false);
+            await EnsureSelfWithdrawByAdminAsync(conversation.Id, cancellationToken).ConfigureAwait(false);
         }
 
         await SendDeleteAsync(latest.MessageId, cancellationToken).ConfigureAwait(false);
@@ -131,7 +131,7 @@ internal sealed class NapCatMessageRecall
     /// <summary>
     /// 撤回自己消息的时间校验：2 分钟内直接允许；超过 2 分钟只允许群管理员 / 群主撤回。
     /// </summary>
-    private async Task EnsureSelfRecallAllowedAsync(
+    private async Task EnsureSelfWithdrawAllowedAsync(
         long groupId,
         string? messageType,
         long sentAtUnix,
@@ -141,16 +141,16 @@ internal sealed class NapCatMessageRecall
         if (sentAtUnix <= 0) return;
 
         var age = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - sentAtUnix;
-        if (age <= (long)SelfRecallWindow.TotalSeconds) return;
+        if (age <= (long)SelfWithdrawWindow.TotalSeconds) return;
 
         if (messageType != "group" || groupId <= 0)
             throw new InvalidOperationException("自己发送的消息已超过 2 分钟，QQ 不允许撤回。");
 
-        await EnsureSelfRecallByAdminAsync(groupId, cancellationToken).ConfigureAwait(false);
+        await EnsureSelfWithdrawByAdminAsync(groupId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>超过 2 分钟撤回自己的消息：只有群管理员 / 群主才允许。</summary>
-    private async Task EnsureSelfRecallByAdminAsync(long groupId, CancellationToken cancellationToken)
+    private async Task EnsureSelfWithdrawByAdminAsync(long groupId, CancellationToken cancellationToken)
     {
         var selfId = _identity.Value;
         if (selfId <= 0)
@@ -162,7 +162,7 @@ internal sealed class NapCatMessageRecall
     }
 
     /// <summary>撤回他人消息：仅限群聊，机器人必须是管理员 / 群主，目标必须是普通成员。</summary>
-    private async Task EnsureAdminRecallAllowedAsync(
+    private async Task EnsureAdminWithdrawAllowedAsync(
         long groupId,
         string? messageType,
         long targetUserId,

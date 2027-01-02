@@ -15,13 +15,13 @@ namespace SoufflePet.Plugins.Tests;
 /// 撤回消息：自己的消息限 2 分钟，群管理员可以撤回其他普通成员的消息且不限时间，
 /// 管理员 / 群主的消息与不在可管理范围内的群一律拒绝。
 /// </summary>
-public sealed class NapCatRecallTests : IDisposable
+public sealed class NapCatWithdrawTests : IDisposable
 {
     private const long SelfId = 90001;
     private static readonly long Now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
     private readonly string _root = Path.Combine(
-        Path.GetTempPath(), "soufflepet-napcat-recall", Guid.NewGuid().ToString("N"));
+        Path.GetTempPath(), "soufflepet-napcat-withdraw", Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {
@@ -36,7 +36,7 @@ public sealed class NapCatRecallTests : IDisposable
     }
 
     [Fact]
-    public async Task RecallsLatestOwnMessageWithinTwoMinutes()
+    public async Task WithdrawsLatestOwnMessageWithinTwoMinutes()
     {
         var store = new NapCatConversationStore(NullLogger.Instance, _root);
         store.RecordSentMessage("group:1", "42", "我马上撤回", "桌宠", SelfId);
@@ -50,8 +50,8 @@ public sealed class NapCatRecallTests : IDisposable
             },
         };
 
-        var result = await CreateRecall(connection, store)
-            .RecallAsync(messageId: null, conversationId: "group:1", CancellationToken.None);
+        var result = await CreateWithdraw(connection, store)
+            .WithdrawAsync(messageId: null, conversationId: "group:1", CancellationToken.None);
 
         Assert.Contains("42", result);
         Assert.Contains(connection.Calls, call => call.Action == "delete_msg");
@@ -59,7 +59,7 @@ public sealed class NapCatRecallTests : IDisposable
     }
 
     [Fact]
-    public async Task AdminCanRecallOwnMessageOlderThanTwoMinutes()
+    public async Task AdminCanWithdrawOwnMessageOlderThanTwoMinutes()
     {
         var store = new NapCatConversationStore(NullLogger.Instance, _root);
         var connection = new FakeConnection
@@ -72,8 +72,8 @@ public sealed class NapCatRecallTests : IDisposable
             },
         };
 
-        var result = await CreateRecall(connection, store)
-            .RecallAsync("43", "group:123", CancellationToken.None);
+        var result = await CreateWithdraw(connection, store)
+            .WithdrawAsync("43", "group:123", CancellationToken.None);
 
         Assert.Contains("43", result);
         Assert.Contains(connection.Calls, call => call.Action == "delete_msg");
@@ -94,14 +94,14 @@ public sealed class NapCatRecallTests : IDisposable
         };
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => CreateRecall(connection, store).RecallAsync("42", null, CancellationToken.None));
+            () => CreateWithdraw(connection, store).WithdrawAsync("42", null, CancellationToken.None));
 
         Assert.Contains("不是管理员", error.Message);
         Assert.DoesNotContain(connection.Calls, call => call.Action == "delete_msg");
     }
 
     [Fact]
-    public async Task AdminCanRecallLatestOwnOldMessage()
+    public async Task AdminCanWithdrawLatestOwnOldMessage()
     {
         var store = new NapCatConversationStore(NullLogger.Instance, _root);
         // 用远端历史合并一条十分钟前自己发的消息：本地记录时间也是旧的
@@ -120,8 +120,8 @@ public sealed class NapCatRecallTests : IDisposable
             },
         };
 
-        var result = await CreateRecall(connection, store)
-            .RecallAsync(messageId: null, conversationId: "group:123", CancellationToken.None);
+        var result = await CreateWithdraw(connection, store)
+            .WithdrawAsync(messageId: null, conversationId: "group:123", CancellationToken.None);
 
         Assert.Contains("55", result);
         Assert.Contains(connection.Calls, call => call.Action == "delete_msg");
@@ -129,7 +129,7 @@ public sealed class NapCatRecallTests : IDisposable
     }
 
     [Fact]
-    public async Task AdminCanRecallMemberMessageWithoutTimeLimit()
+    public async Task AdminCanWithdrawMemberMessageWithoutTimeLimit()
     {
         var store = new NapCatConversationStore(NullLogger.Instance, _root);
         store.RecordMessage("group:123", "77", "违规内容", 10002, "小明", "群 123");
@@ -145,8 +145,8 @@ public sealed class NapCatRecallTests : IDisposable
             },
         };
 
-        var result = await CreateRecall(connection, store, managedGroups: 123)
-            .RecallAsync("77", "group:123", CancellationToken.None);
+        var result = await CreateWithdraw(connection, store, managedGroups: 123)
+            .WithdrawAsync("77", "group:123", CancellationToken.None);
 
         Assert.Contains("10002", result);
         Assert.Contains(connection.Calls, call => call.Action == "delete_msg");
@@ -154,7 +154,7 @@ public sealed class NapCatRecallTests : IDisposable
     }
 
     [Fact]
-    public async Task RefusesRecallingAdminMessage()
+    public async Task RefusesWithdrawingAdminMessage()
     {
         var store = new NapCatConversationStore(NullLogger.Instance, _root);
         var connection = new FakeConnection
@@ -169,8 +169,8 @@ public sealed class NapCatRecallTests : IDisposable
         };
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => CreateRecall(connection, store, managedGroups: 123)
-                .RecallAsync("78", "group:123", CancellationToken.None));
+            () => CreateWithdraw(connection, store, managedGroups: 123)
+                .WithdrawAsync("78", "group:123", CancellationToken.None));
 
         Assert.Contains("群主或管理员", error.Message);
         Assert.DoesNotContain(connection.Calls, call => call.Action == "delete_msg");
@@ -190,7 +190,7 @@ public sealed class NapCatRecallTests : IDisposable
         };
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => CreateRecall(connection, store).RecallAsync("79", "group:999", CancellationToken.None));
+            () => CreateWithdraw(connection, store).WithdrawAsync("79", "group:999", CancellationToken.None));
 
         Assert.Contains("允许管理", error.Message);
         Assert.DoesNotContain(connection.Calls, call => call.Action == "delete_msg");
@@ -215,7 +215,7 @@ public sealed class NapCatRecallTests : IDisposable
 
     private static object Ok() => new { retcode = 0, data = new { } };
 
-    private static NapCatMessageRecall CreateRecall(
+    private static NapCatMessageWithdraw CreateWithdraw(
         FakeConnection connection,
         NapCatConversationStore store,
         params long[] managedGroups)
@@ -224,7 +224,7 @@ public sealed class NapCatRecallTests : IDisposable
         identity.TrySet(SelfId);
 
         var config = new NapCatConfig { ManagedGroups = [.. managedGroups] };
-        return new NapCatMessageRecall(NullLogger.Instance, connection, config, store, identity);
+        return new NapCatMessageWithdraw(NullLogger.Instance, connection, config, store, identity);
     }
 
     /// <summary>按 action 返回预置 JSON 的连接桩；每次调用都记录下来供断言。</summary>

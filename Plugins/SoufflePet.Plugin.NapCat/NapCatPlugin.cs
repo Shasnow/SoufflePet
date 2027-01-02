@@ -44,7 +44,7 @@ public sealed class NapCatPlugin : PluginBase, IMessagePlatform
         "需要引用某条消息时，在回复开头写 [quote:消息 id]，"
         + "也可以写 [quote:被引用的原句片段] 让插件按内容反查。"
         + "需要 @ 某人时写 [at:QQ号或昵称]，[at:all] 表示 @全体成员。"
-        + "插件会把这些标记替换成真实引用和 @；不需要时就不要写。";
+        + "插件会把这些标记替换成真实引用和 @；不需要时就不要写。使用qq_withdraw_message 撤回消息。";
 
     private readonly NapCatSelfIdentity _identity = new();
 
@@ -56,7 +56,7 @@ public sealed class NapCatPlugin : PluginBase, IMessagePlatform
     private NapCatEventDispatcher? _dispatcher;
     private NapCatMessageRouter? _router;
     private NapCatGroupTools? _groupTools;
-    private NapCatRecallTools? _recallTools;
+    private NapCatWithdrawTools? _withdrawTools;
 
     /// <summary>平台 id，供工具的 platform 参数使用。</summary>
     public string Id => "napcat";
@@ -104,8 +104,8 @@ public sealed class NapCatPlugin : PluginBase, IMessagePlatform
         var forwardResolver = new NapCatForwardResolver(Context.Logger, connection, _identity);
         var groupAdmin = new NapCatGroupAdmin(Context.Logger, connection, _config);
         _groupTools = new NapCatGroupTools(groupAdmin, _config);
-        _recallTools = new NapCatRecallTools(
-            new NapCatMessageRecall(Context.Logger, connection, _config, store, _identity));
+        _withdrawTools = new NapCatWithdrawTools(
+            new NapCatMessageWithdraw(Context.Logger, connection, _config, store, _identity));
         var joinApprover = new NapCatGroupJoinApprover(Context.Logger, connection, _config);
 
         var wake = new NapCatWakeService(store, _config, _identity, Id, groupNames, EmitMentioned);
@@ -169,7 +169,7 @@ public sealed class NapCatPlugin : PluginBase, IMessagePlatform
     protected override void OnToolsBuilding(ICollection<AIFunction> tools)
     {
         _groupTools?.Register(tools);
-        _recallTools?.Register(tools);
+        _withdrawTools?.Register(tools);
     }
 
     /// <summary>向指定会话发送消息；conversationId 形如 group:12345 或 private:777。</summary>
