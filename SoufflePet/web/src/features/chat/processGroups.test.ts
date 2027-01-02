@@ -198,6 +198,65 @@ describe('buildTimeline', () => {
     ])
   })
 
+  it('show_file 展示的文件气泡不进入过程分组，前后过程各自成组', () => {
+    const timeline = buildTimeline(
+      [
+        message('u1', 'user', '看看这个文件'),
+        message('r1', 'reasoning', '找一下'),
+        message('t1', 'tool', '展示文件'),
+        message('f1', 'attachment', ''),
+        message('t2', 'tool', '读一下'),
+        message('t3', 'tool', '改一下'),
+        message('a1', 'assistant', '好了'),
+      ],
+      false,
+    )
+
+    expect(timeline.map((item) => item.type)).toEqual([
+      'message', // u1
+      'process', // r1 + t1
+      'message', // f1：文件气泡留在组外
+      'process', // t2 + t3
+      'message', // a1
+    ])
+    expect((timeline[1] as TimelineProcess).messages.map((item) => item.id)).toEqual(['r1', 't1'])
+    expect(timeline[2]).toMatchObject({ type: 'message', index: 3 })
+    expect((timeline[3] as TimelineProcess).messages.map((item) => item.id)).toEqual(['t2', 't3'])
+    expect(timeline[4]).toMatchObject({ type: 'message', index: 6 })
+  })
+
+  it('文件气泡两侧只剩单条过程消息时不成组，文件气泡仍可见', () => {
+    const timeline = buildTimeline(
+      [
+        message('u1', 'user', '看看这个文件'),
+        message('t1', 'tool', '展示文件'),
+        message('f1', 'attachment', ''),
+        message('t2', 'tool', '读一下'),
+        message('a1', 'assistant', '好了'),
+      ],
+      false,
+    )
+
+    expect(timeline.map((item) => item.type)).toEqual(['message', 'message', 'message', 'message', 'message'])
+    expect(timeline[2]).toMatchObject({ type: 'message', index: 2 })
+  })
+
+  it('最终回复之后的文件气泡照常可见', () => {
+    const timeline = buildTimeline(
+      [
+        message('u1', 'user', '看看这个文件'),
+        message('r1', 'reasoning', '找一下'),
+        message('t1', 'tool', '展示文件'),
+        message('a1', 'assistant', '好了'),
+        message('f1', 'attachment', ''),
+      ],
+      false,
+    )
+
+    expect(timeline.map((item) => item.type)).toEqual(['message', 'process', 'message', 'message'])
+    expect(timeline[3]).toMatchObject({ type: 'message', index: 4 })
+  })
+
   it('没有思考与工具时用中间记录数描述', () => {
     const process: TimelineProcess = {
       type: 'process',

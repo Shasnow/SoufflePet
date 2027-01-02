@@ -171,4 +171,21 @@ describe('MessageList', () => {
     expect(container.querySelector('[data-kind="reasoning"]')).not.toBeNull()
     expect(container.querySelector('[data-kind="tool"]')).not.toBeNull()
   })
+
+  it('思考气泡的折叠头带脑图标，悬停 / 聚焦时换成展开箭头', () => {
+    const messages: ChatMessageDto[] = [
+      { id: 'u1', kind: 'user', text: '帮我看看', time },
+      { id: 'r1', kind: 'reasoning', text: '先读文件', time, reasoningDone: true, expanded: false },
+    ]
+
+    const { container } = render(<MessageList sessionId="s1" messages={messages} generating={false} />)
+
+    const button = container.querySelector('.bubble-reasoning button') as HTMLButtonElement
+    expect(button).not.toBeNull()
+    const icons = button.querySelectorAll('svg')
+    expect(icons).toHaveLength(2)
+    expect(icons[0].getAttribute('class')).toContain('lucide-brain')
+    expect(icons[0].getAttribute('class')).toContain('group-hover/reasoning:opacity-0')
+    expect(icons[1].getAttribute('class')).toContain('group-hover/reasoning:opacity-100')
+  })
 })

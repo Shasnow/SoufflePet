@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Shasnow
 
 import {
+  Brain,
   Check,
   ChevronDown,
   Copy,
@@ -168,11 +169,18 @@ function MessageItemInner({ sessionId, message, streaming, generating = false, o
       return (
         <div className="message-row group/row flex flex-col items-start py-1.5" data-kind="reasoning">
           <div className="bubble bubble-reasoning relative max-w-[min(90%,720px)] overflow-hidden rounded-lg border border-dashed border-line bg-surface-1 p-0 text-text-1 wrap-anywhere">
-            <button type="button" className={collapseHeadClass} onClick={toggleExpand}>
-              <ChevronDown
-                size={13}
-                style={{ transform: message.expanded ? 'rotate(0deg)' : 'rotate(-90deg)', transition: 'transform 120ms ease' }}
-              />
+            <button type="button" className={`${collapseHeadClass} group/reasoning`} onClick={toggleExpand}>
+              <span className="relative inline-flex h-[13px] w-[13px] flex-none items-center justify-center">
+                <Brain
+                  size={13}
+                  className="absolute transition-opacity duration-[120ms] ease-[ease] group-hover/reasoning:opacity-0 group-focus-visible/reasoning:opacity-0"
+                />
+                <ChevronDown
+                  size={13}
+                  className="absolute opacity-0 transition-[opacity,transform] duration-[120ms] ease-[ease] group-hover/reasoning:opacity-100 group-focus-visible/reasoning:opacity-100"
+                  style={{ transform: message.expanded ? 'rotate(0deg)' : 'rotate(-90deg)' }}
+                />
+              </span>
               <span className={collapseTitleClass}>{reasoningHeader(message)}</span>
             </button>
             {message.expanded ? <div className={collapseBodyClass}>{message.text}</div> : null}

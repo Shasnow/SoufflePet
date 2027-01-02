@@ -88,8 +88,30 @@ function emitSegment(
   }
 
   pushMessages(timeline, messages, start, processStart)
-  emitProcessRange(timeline, messages, processStart, finalAnswer)
+  emitProcessRangeExcludingFiles(timeline, messages, processStart, finalAnswer)
   pushMessages(timeline, messages, finalAnswer, end)
+}
+
+/** 展示类消息（show_file 插入的文件气泡）不属于过程，始终留在组外可见。 */
+function isShownFile(message: ChatMessageDto): boolean {
+  return message.kind === 'attachment'
+}
+
+/** 折叠 [start, end)，但遇到展示文件时断开：文件气泡单独留在时间线上，前后的过程各自成组。 */
+function emitProcessRangeExcludingFiles(
+  timeline: TimelineItem[],
+  messages: ChatMessageDto[],
+  start: number,
+  end: number,
+): void {
+  let rangeStart = start
+  for (let index = start; index < end; index++) {
+    if (!isShownFile(messages[index])) continue
+    emitProcessRange(timeline, messages, rangeStart, index)
+    pushMessages(timeline, messages, index, index + 1)
+    rangeStart = index + 1
+  }
+  emitProcessRange(timeline, messages, rangeStart, end)
 }
 
 /**
