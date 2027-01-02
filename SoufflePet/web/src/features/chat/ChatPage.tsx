@@ -191,6 +191,11 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
   // 已经向宿主确认过的会话：切换会话必须重新 open 一次，让宿主的活动会话与路由一致；
   // 用 ref 去重，避免 upsertSnapshot 引起的重渲染再次触发 open。
   const openedRef = useRef<string | null>(null)
+  // 响应归属判断用 ref 而不是单次 effect 的闭包标记：开发模式 StrictMode 会执行
+  // 挂载 → 清理 → 再挂载，闭包标记会被清理置为失效，而第二次 effect 又因 openedRef 去重不再
+  // 发请求，导致 session.open 的响应被丢弃、页面永远停在骨架屏。
+  const mountedRef = useRef(true)
+  const targetRef = useRef<string | null>(null)
 
   const targetId = sessionId ?? activeId ?? null
   const storedChat = useChatStore((state) =>
@@ -202,6 +207,14 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
   const chat = evicted ? null : storedChat
 
   useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    targetRef.current = targetId
     if (!targetId) return
     setActive(targetId)
     setChatActive(targetId)
@@ -212,27 +225,23 @@ export function ChatPage({ sessionId }: { sessionId?: string }) {
     if (openedRef.current === targetId) return
     openedRef.current = targetId
 
-    let alive = true
     setLoading(true)
     setMissing(false)
     invoke<ChatSnapshotDto>('session.open', { sessionId: targetId })
       .then((snapshot) => {
-        if (!alive) return
+        if (!mountedRef.current || targetRef.current !== targetId) return
         upsertSnapshot(snapshot)
         setLoading(false)
         if (!sessionId) navigate(chatRoute(targetId), true)
       })
       .catch((error) => {
-        if (!alive) return
+        if (!mountedRef.current || targetRef.current !== targetId) return
         // 允许下次重试同一个会话
         openedRef.current = null
         setLoading(false)
         setMissing(true)
         pushToast({ level: 'error', text: `打开会话失败：${error instanceof Error ? error.message : String(error)}` })
       })
-    return () => {
-      alive = false
-    }
   }, [targetId, sessionId, setActive, setChatActive, upsertSnapshot, pushToast])
 
   if (!targetId) {

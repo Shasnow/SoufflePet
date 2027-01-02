@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Shasnow
 
+import { StrictMode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ChatMessageDto, ChatSnapshotDto } from '@/bridge/contracts'
@@ -181,5 +182,34 @@ describe('ChatPage 拖拽附件', () => {
 
     fireEvent.keyDown(input, { key: 'Enter' })
     await waitFor(() => expect(input.value).toBe('@notes.md '))
+  })
+})
+
+describe('ChatPage 开发模式 StrictMode', () => {
+  it('切换会话后仍能渲染快照，不会停在骨架屏', async () => {
+    vi.mocked(invoke).mockClear()
+    vi.mocked(invoke).mockImplementation((async (method: string) => {
+      if (method === 'session.open') {
+        return { ...snapshot, sessionId: 's2', messages: [USER_MESSAGE] }
+      }
+      return null
+    }) as never)
+    useSessionStore.setState({ sessions: [], activeId: 's2' })
+    useChatStore.setState({ bySession: {}, evicted: {}, activeId: 's2' })
+
+    const { container } = render(
+      <StrictMode>
+        <ChatPage sessionId="s2" />
+      </StrictMode>,
+    )
+
+    await waitFor(() => {
+      expect(useChatStore.getState().bySession['s2']?.messages).toHaveLength(1)
+    })
+    expect(container.querySelector('.skeleton')).toBeNull()
+    expect(screen.getByLabelText('输入消息')).toBeTruthy()
+    expect(
+      vi.mocked(invoke).mock.calls.filter(([method]) => method === 'session.open'),
+    ).toHaveLength(1)
   })
 })
