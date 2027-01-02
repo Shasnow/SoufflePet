@@ -39,8 +39,8 @@ const scenarios = [
     hash: '#/settings/appearance',
   },
   // 设置子页与独立页：样式迁移时逐页比对，避免只覆盖外观页
-  { name: 'persona', query: '?mock=1', hash: '#/settings/persona' },
-  { name: 'memory', query: '?mock=1', hash: '#/settings/memory' },
+  { name: 'persona', query: '?mock=1', hash: '#/settings/personalization/persona' },
+  { name: 'memory', query: '?mock=1', hash: '#/settings/personalization/memory' },
   { name: 'llm', query: '?mock=1', hash: '#/settings/llm' },
   { name: 'models', query: '?mock=1', hash: '#/settings/models' },
   { name: 'plugins', query: '?mock=1', hash: '#/extensions/plugins' },

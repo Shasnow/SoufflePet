@@ -4,7 +4,7 @@
 import { useEffect } from 'react'
 import { useAppStore } from '@/stores/appStore'
 import { useSessionStore } from '@/stores/sessionStore'
-import { navigate, useRoute } from './router'
+import { navigate, routeKey, useRoute, type Route } from './router'
 import { AppShell } from './AppShell'
 import { ChatPage } from '@/features/chat/ChatPage'
 import { PluginPage } from '@/features/plugins/PluginPage'
@@ -41,24 +41,9 @@ function BridgeErrorScreen({ message }: { message: string }) {
   )
 }
 
-function RouteView() {
-  const route = useRoute()
-  const routeKey =
-    route.kind === 'chat'
-      ? `chat:${route.sessionId ?? ''}`
-      : route.kind === 'settings'
-        ? `settings:${route.panel}`
-        : route.kind === 'extensions'
-          ? `extensions:${route.tab}`
-          : route.kind === 'tasks'
-            ? `tasks:${route.tab}`
-            : route.kind === 'pluginPage'
-              ? `pluginPage:${route.pluginId}/${route.pageId}`
-              : 'unknown'
-
+function RouteView({ route }: { route: Route }) {
   let page
-  if (route.kind === 'settings') page = <SettingsPage panel={route.panel} />
-  else if (route.kind === 'extensions') page = <ExtensionsPage tab={route.tab} />
+  if (route.kind === 'extensions') page = <ExtensionsPage tab={route.tab} />
   else if (route.kind === 'tasks') page = <TasksPage tab={route.tab} />
   else if (route.kind === 'pluginPage') page = <PluginPage pluginId={route.pluginId} pageId={route.pageId} />
   else if (route.kind === 'chat') page = <ChatPage sessionId={route.sessionId} />
@@ -66,7 +51,7 @@ function RouteView() {
 
   // 以路由为 key 重挂载整页，配合 .page-frame 的入场过渡
   return (
-    <div key={routeKey} className="page-frame flex min-h-0 min-w-0 flex-1 flex-col">
+    <div key={routeKey(route)} className="page-frame flex min-h-0 min-w-0 flex-1 flex-col">
       {page}
     </div>
   )
@@ -101,9 +86,18 @@ export function App() {
 
   return (
     <ErrorBoundary>
-      <AppShell>
-        <RouteView />
-      </AppShell>
+      {route.kind === 'settings' ? (
+        // 设置是独立二级页面：整窗渲染，不套主界面外壳。
+        // 不按路由 key 重挂载：切换分类/页签只更新右侧内容区，顶栏、导航与壁纸保持不动。
+        <SettingsPage
+          panel={route.panel}
+          tab={route.panel === 'personalization' ? route.tab : undefined}
+        />
+      ) : (
+        <AppShell>
+          <RouteView route={route} />
+        </AppShell>
+      )}
       <ToastHost />
     </ErrorBoundary>
   )

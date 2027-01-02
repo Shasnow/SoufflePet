@@ -58,17 +58,19 @@ dotnet run --project SoufflePet
 前端独立开发与验收：
 
 ```powershell
-pnpm --dir SoufflePet/web dev          # http://127.0.0.1:5173/app/
+pnpm --dir SoufflePet/web dev          # http://127.0.0.1:5173/app/（独立浏览器调试）
 pnpm --dir SoufflePet/web test         # Vitest
 pnpm --dir SoufflePet/web screenshots  # 五档宽度截图 → .verifybuild/ui
 ```
 
-启动开关：
+前端热更新：Debug 构建从源码目录启动时会自动拉起 Vite dev server（已有 dev server 则直接复用），
+修改 React 源码后经 HMR 立即生效，无需重新 `dotnet build`；退出应用时自动回收子进程。
 
 ```powershell
-dotnet run --project SoufflePet -- --open-ui              # 启动即呼出主窗口
-pnpm --dir SoufflePet/web dev
-dotnet run --project SoufflePet -- --web-dev              # 前端热更新
+dotnet run --project SoufflePet                  # 自动热更新（需已安装 web 依赖）
+dotnet run --project SoufflePet -- --open-ui     # 启动即呼出主窗口
+dotnet run --project SoufflePet -- --no-web-dev  # 关闭自动 dev server，加载内置 wwwroot/app 产物
+dotnet run --project SoufflePet -- --web-dev     # Release 或无法自动判断时强制使用 Vite dev server
 ```
 
 后端单测与跳过前端构建：

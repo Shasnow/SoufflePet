@@ -266,7 +266,7 @@ export function TasksSettings({ view = 'tasks' }: { view?: 'tasks' | 'history' }
             <div className="task-list flex flex-col gap-2.5">
               {data.tasks.map((task) => (
                 <article
-                  className="task-card group/card relative rounded-md border border-line bg-surface-2 transition-[background-color,border-color] duration-[120ms] ease-[ease] hover:border-line-strong hover:bg-surface-hover"
+                  className="task-card group/card relative rounded-md border border-line bg-surface-2 transition-[background-color,border-color] duration-[120ms] ease-[ease] hover:border-accent hover:bg-surface-hover"
                   data-enabled={task.enabled.toString()}
                   key={task.id}
                 >

@@ -57,6 +57,7 @@ public sealed partial class AppWebWindow : Window, IAppWindowCommands
     private readonly ThemeService _theme;
     private readonly UiMode _mode;
     private readonly ILocalFileServer _server;
+    private readonly WebDevServer _devServer;
     private readonly SouffleSettings _settings;
     private readonly NativeWebView _view;
     private readonly WebBridgeServer _bridge;
@@ -67,6 +68,7 @@ public sealed partial class AppWebWindow : Window, IAppWindowCommands
     private IPlatformHandle? _webViewHandle;
 
     private bool _allowClose;
+    private bool _closed;
     private bool _positioned;
     private bool _hasNormalGeometry;
     private double _normalWidth = 1120;
@@ -96,11 +98,13 @@ public sealed partial class AppWebWindow : Window, IAppWindowCommands
         ILive2DModelService models,
         IUiDispatcher ui,
         UiMode mode,
-        DataTransferService dataTransfer)
+        DataTransferService dataTransfer,
+        WebDevServer devServer)
     {
         _theme = theme;
         _mode = mode;
         _server = files;
+        _devServer = devServer;
         _settings = settings;
 
         Title = $"{settings.PetName} · SoufflePet";
@@ -456,9 +460,35 @@ public sealed partial class AppWebWindow : Window, IAppWindowCommands
     {
         // 即使 WebDev 也启动本地服务器：页面里的 /local-file、/state 由 Vite proxy 转到这里。
         var port = _server.Start();
-        var baseUrl = _mode.WebDev
-            ? "http://127.0.0.1:5173/app/index.html"
-            : $"http://localhost:{port}/app/index.html";
+        if (_mode.WebDev)
+        {
+            _ = LoadDevPageAsync(port);
+            return;
+        }
+        NavigateToPage($"http://localhost:{port}/app/index.html");
+    }
+
+    /// <summary>等待（必要时自动拉起）Vite dev server；不可用时回退到内置 wwwroot 产物。</summary>
+    private async Task LoadDevPageAsync(int localPort)
+    {
+        var ready = false;
+        try
+        {
+            ready = await _devServer.EnsureStartedAsync(localPort).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning(ex, "ensure vite dev server failed");
+        }
+
+        if (!ready) Logger.Warning("vite dev server unavailable; falling back to built wwwroot");
+        var baseUrl = ready ? WebDevServer.PageUrl : $"http://localhost:{localPort}/app/index.html";
+        await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => NavigateToPage(baseUrl));
+    }
+
+    private void NavigateToPage(string baseUrl)
+    {
+        if (_closed) return;
         _appOrigin = new Uri(baseUrl);
         var theme = _theme.GetTheme();
         var accent = Uri.EscapeDataString(theme.Accent);
@@ -622,6 +652,7 @@ public sealed partial class AppWebWindow : Window, IAppWindowCommands
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        _closed = true;
         _theme.Changed -= OnThemeChanged;
         _settings.PropertyChanged -= OnSettingsChanged;
         _view.AdapterCreated -= OnAdapterCreated;

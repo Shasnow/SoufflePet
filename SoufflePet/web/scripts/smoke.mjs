@@ -57,8 +57,9 @@ await page.waitForTimeout(300)
 
 // 设置路由
 await page.goto(`${base}?mock=1#/settings/appearance`, { waitUntil: 'networkidle' })
-await page.waitForSelector('.settings-layout', { timeout: 10_000 })
-console.log(`settings title: ${await page.locator('.settings-title').innerText()}`)
+const settingsNav = page.locator('nav[aria-label="设置分类"]')
+await settingsNav.waitFor({ timeout: 10_000 })
+console.log(`settings title: ${await settingsNav.locator('[data-active="true"]').innerText()}`)
 
 await browser.close()
 

@@ -105,9 +105,6 @@ export function Sidebar() {
     [pluginUiSlots],
   )
 
-  const currentPanel = route.kind === 'settings' ? route.panel : null
-  const moreActive = currentPanel !== null
-
   const closeDrawer = () => {
     if (window.innerWidth < 720) setDrawerOpen(false)
   }
@@ -390,11 +387,7 @@ export function Sidebar() {
             side="right"
             align="start"
             trigger={
-              <button
-                type="button"
-                className="nav-item"
-                data-active={moreActive ? 'true' : 'false'}
-              >
+              <button type="button" className="nav-item">
                 <Ellipsis size={17} className="h-4.5 w-4.5 flex-none" />
                 <span className="nav-label">更多</span>
               </button>
@@ -406,7 +399,6 @@ export function Sidebar() {
                 key={item.id}
                 type="button"
                 className="menu-item"
-                data-active={currentPanel === item.id ? 'true' : 'false'}
                 onClick={() => openSettings(item.id)}
               >
                 {item.label}

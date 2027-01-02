@@ -24,6 +24,11 @@ function repoChecks(): Plugin {
   }
 }
 
+// 宿主的本地文件/大状态通道端口：运行时由 WebDevServer 经 SOUFFLE_LOCAL_PORT 传入实际监听端口，
+// 独立执行 pnpm dev 时回退默认值。目标写 localhost 以匹配 HttpListener 的 localhost 前缀。
+const localPort = process.env.SOUFFLE_LOCAL_PORT ?? '18923'
+const localProxyTarget = `http://localhost:${localPort}`
+
 // 产物写入宿主 wwwroot/app，由 LocalFileServer 以 /app/ 前缀提供。
 // base 必须是 /app/，否则 WebView 里用 /app/index.html 打开页面时资源路径会落到站点根。
 export default defineConfig({
@@ -54,6 +59,9 @@ export default defineConfig({
     },
   },
   server: {
+    // 显式绑 IPv4 回环：WebView2 与截图脚本都访问 127.0.0.1:5173，
+    // 默认的 localhost 在部分 Windows 机器上只监听 ::1。
+    host: '127.0.0.1',
     port: 5173,
     strictPort: true,
     watch: {
@@ -61,9 +69,10 @@ export default defineConfig({
       ignored: ['**/*.tmpdir/**', '**/.tmp/**'],
     },
     proxy: {
-      // --web-dev 时页面在 5173，宿主的本地文件/大状态 token 仍在 18923。
-      '/local-file': 'http://127.0.0.1:18923',
-      '/state': 'http://127.0.0.1:18923',
+      // --web-dev 时页面在 5173，宿主本地文件/大状态 token 在本实例的 LocalFileServer；
+      // changeOrigin 把 Host 改成 localhost:端口，匹配 HttpListener 的 localhost 前缀。
+      '/local-file': { target: localProxyTarget, changeOrigin: true },
+      '/state': { target: localProxyTarget, changeOrigin: true },
     },
   },
 })

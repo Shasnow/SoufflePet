@@ -6,7 +6,7 @@ import { useEffect } from 'react'
 import { useThemeStore } from '@/stores/themeStore'
 import { useUiStore } from '@/stores/uiStore'
 import { AppBackground } from './AppBackground'
-import { useRoute } from './router'
+import { routeKey, useRoute } from './router'
 import { Sidebar } from './Sidebar'
 import { TopBar } from './TopBar'
 import { WindowEdges } from './WindowEdges'
@@ -19,22 +19,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     (state) => state.theme.backgroundType !== 'none' && Boolean(state.theme.backgroundUrl),
   )
   const route = useRoute()
-  const routeKey =
-    route.kind === 'chat'
-      ? `chat:${route.sessionId ?? ''}`
-      : route.kind === 'settings'
-        ? `settings:${route.panel}`
-        : route.kind === 'extensions'
-          ? `extensions:${route.tab}`
-          : route.kind === 'tasks'
-            ? `tasks:${route.tab}`
-            : route.kind === 'pluginPage'
-              ? `pluginPage:${route.pluginId}/${route.pageId}`
-              : 'unknown'
+  const key = routeKey(route)
 
   useEffect(() => {
     if (window.innerWidth >= 720) setDrawerOpen(false)
-  }, [routeKey, setDrawerOpen])
+  }, [key, setDrawerOpen])
 
   return (
     <div

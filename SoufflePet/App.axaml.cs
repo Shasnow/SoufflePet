@@ -40,7 +40,9 @@ public class App : Application
             // 桌宠只有 Live2DCSharpSDK OpenGL 原生渲染；对话/设置统一走 React SPA 主窗口
             var args = desktop.Args ?? [];
             var loadedSettings = SouffleSettings.Load();
-            var webDev = args.Contains("--web-dev");
+            // Debug 从源码启动默认走 Vite dev server（自动热更新）；--no-web-dev 可关，--web-dev 在 Release 下强制开启。
+            var webDev = args.Contains("--web-dev")
+                || (!args.Contains("--no-web-dev") && WebDevServer.CanAutoStart());
             Logger.Information("Lifetime initialized webDev={WebDev}", webDev);
 
             // 附件保留期清理只在启动时做一次，不挂在每次添加附件的热路径上
@@ -52,6 +54,7 @@ public class App : Application
             services.AddLogging(builder => builder.AddSerilog(Log.Logger, dispose: false));
             services.AddSingleton(loadedSettings);
             services.AddSingleton(new UiMode(webDev));
+            services.AddSingleton<WebDevServer>();
             services.AddSingleton<ThemeService>();
             services.AddSingleton<IProcessDetector, ProcessDetector>();
             services.AddSingleton<IForegroundDetector, ForegroundDetector>();
@@ -83,6 +86,14 @@ public class App : Application
                 ValidateOnBuild = true,   // 构建时即校验漏注册/循环依赖
                 ValidateScopes = true,
             });
+
+            // 开发模式提前启动本地文件服务器并拉起 Vite dev server（传入实际端口供代理使用），
+            // 等用户首次呼出主窗口时页面已就绪。
+            if (webDev)
+            {
+                var localPort = _provider.GetRequiredService<ILocalFileServer>().Start();
+                _ = _provider.GetRequiredService<WebDevServer>().EnsureStartedAsync(localPort);
+            }
 
             // ===== 解析与接线 =====
             var petOps = _provider.GetRequiredService<IPetWindow>();

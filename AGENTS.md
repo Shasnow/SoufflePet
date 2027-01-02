@@ -18,7 +18,7 @@ dotnet test SoufflePet.Core.Tests\SoufflePet.Core.Tests.csproj        # 后端�
 dotnet test SoufflePet.Plugins.Tests\SoufflePet.Plugins.Tests.csproj  # 插件单测
 dotnet run --project SoufflePet                    # 原生桌宠（Live2DCSharpSDK + OpenGL ES2）
 dotnet run --project SoufflePet -- --open-ui       # 启动即呼出 React 主窗口（默认只显示桌宠）
-pnpm --dir SoufflePet/web dev && dotnet run --project SoufflePet -- --web-dev  # 前端热更新
+dotnet run --project SoufflePet  # Debug 从源码启动自动拉起 Vite dev server，前端热更新（--no-web-dev 关闭）
 pnpm --dir SoufflePet/web verify                   # 前端全量门禁：typecheck + 颜色 + CSS + 契约 + 仓库结构 + 单测 + 构建
 node scripts/check-docs.mjs                        # 只跑仓库结构检查
 node scripts/check-docs.mjs --list                 # 列出所有面向智能体的文档及字节数

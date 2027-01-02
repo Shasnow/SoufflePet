@@ -89,7 +89,7 @@
 | `app/` | 应用外壳、路由、顶栏、侧栏（会话/工作区分组） |
 | `bridge/` | `client.ts`、`protocol.ts`、`contracts.ts`、`mock/` 与 mock 宿主入口 |
 | `features/chat/` | 消息列表、输入框、工具/附件/差异气泡、流式渲染 |
-| `features/settings/` | `llm/ mcp/ plugins/ tasks/ memory/ skills/ appearance/ persona/ models/ shared/` |
+| `features/settings/` | `llm/ mcp/ plugins/ tasks/ memory/ skills/ appearance/ persona/ personalization/ models/ shared/` |
 | `features/sessions/` | 会话列表与搜索 |
 | `stores/` | 客户端状态与偏好 |
 | `ui/` | 通用组件与格式化（`Dialog`、`Popover`、`format.ts`） |
