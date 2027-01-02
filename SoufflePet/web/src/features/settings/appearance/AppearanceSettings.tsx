@@ -10,7 +10,7 @@ import { ACCENT_PRESETS } from '@/theme/presets'
 import { hexToOklch, harmonizeAccent, oklchToHex } from '@/theme/oklch'
 import { previewAccent } from '@/theme/apply'
 import { useToastStore } from '@/stores/toastStore'
-import { errorMessage, SettingsCard, SettingsError, Toggle } from '../shared/SettingsShared'
+import { errorMessage, SettingsCard, SettingsError } from '../shared/SettingsShared'
 
 const MODE_OPTIONS: { id: ThemeModePreference; label: string; icon: typeof Moon }[] = [
   { id: 'dark', label: '深色', icon: Moon },
@@ -23,6 +23,7 @@ export function AppearanceSettings() {
   const setTheme = useThemeStore((state) => state.setTheme)
   const pushToast = useToastStore((state) => state.push)
   const [accent, setAccent] = useState(theme.accent)
+  const accentTimer = useRef<number | null>(null)
   const [opacity, setOpacity] = useState(theme.backgroundOpacity)
   const opacityTimer = useRef<number | null>(null)
   const [blur, setBlur] = useState(theme.backgroundBlur)
@@ -33,7 +34,9 @@ export function AppearanceSettings() {
 
   const parsed = hexToOklch(accent) ?? { l: theme.accentL, c: theme.accentC, h: theme.accentH }
   const harmonized = harmonizeAccent(parsed)
-  const activePreset = ACCENT_PRESETS.find((preset) => oklchToHex(preset.oklch) === accent)?.id
+  const activePreset = theme.followSystem
+    ? undefined
+    : ACCENT_PRESETS.find((preset) => oklchToHex(preset.oklch) === accent)?.id
 
   const preview = (hex: string) => {
     setAccent(hex)
@@ -54,21 +57,36 @@ export function AppearanceSettings() {
     }
   }
 
-  const apply = async () => {
-    setBusy(true)
+  const commitAccent = async (hex: string) => {
     setError(null)
     try {
-      const updated = await invoke<typeof theme>('settings.appearance.setAccent', { accent })
+      const updated = await invoke<typeof theme>('settings.appearance.setAccent', { accent: hex })
       setTheme(updated)
-      pushToast({ level: 'success', text: '强调色已保存' })
+      setAccent(updated.accent)
     } catch (applyError) {
       setError(`保存强调色失败：${errorMessage(applyError)}`)
-    } finally {
-      setBusy(false)
     }
   }
 
+  const clearAccentTimer = () => {
+    if (accentTimer.current !== null) {
+      window.clearTimeout(accentTimer.current)
+      accentTimer.current = null
+    }
+  }
+
+  /** 自定义颜色与 L/C/H 滑杆：先即时预览，停顿后自动落盘（无需手动点应用）。 */
+  const changeAccent = (hex: string) => {
+    preview(hex)
+    clearAccentTimer()
+    accentTimer.current = window.setTimeout(() => {
+      accentTimer.current = null
+      void commitAccent(hex)
+    }, 180)
+  }
+
   const setFollow = async (enabled: boolean) => {
+    clearAccentTimer()
     setBusy(true)
     setError(null)
     try {
@@ -83,6 +101,7 @@ export function AppearanceSettings() {
   }
 
   const reset = async () => {
+    clearAccentTimer()
     setBusy(true)
     setError(null)
     try {
@@ -370,16 +389,11 @@ export function AppearanceSettings() {
 
       <SettingsCard
         title="强调色"
-        desc="只存一个强调色，其余表面、描边、悬停色由 OKLCH 派生；修改后即时生效。"
+        desc="只存一个强调色，其余表面、描边、悬停色由 OKLCH 派生；开启跟随系统时使用 Windows 系统强调色，修改后即时生效。"
         actions={
-          <>
-            <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => void reset()}>
-              <RotateCcw size={13} /> 恢复默认
-            </button>
-            <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void apply()}>
-              {busy ? '保存中…' : '应用强调色'}
-            </button>
-          </>
+          <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => void reset()}>
+            <RotateCcw size={13} /> 恢复默认
+          </button>
         }
       >
         <div className="settings-presets mb-3.5 grid grid-cols-4 gap-[7px] @max-[899px]:grid-cols-2">
@@ -394,10 +408,12 @@ export function AppearanceSettings() {
                 title={preset.name}
                 aria-label={`使用${preset.name}强调色`}
                 onClick={() => void (async () => {
+                  clearAccentTimer()
                   preview(hex)
                   try {
                     const updated = await invoke<typeof theme>('settings.appearance.setAccent', { accent: hex })
                     setTheme(updated)
+                    setAccent(updated.accent)
                   } catch (presetError) {
                     setError(`切换强调色失败：${errorMessage(presetError)}`)
                   }
@@ -409,6 +425,22 @@ export function AppearanceSettings() {
               </button>
             )
           })}
+          <button
+            type="button"
+            className="settings-preset flex items-center gap-1.5 rounded-sm border border-line bg-surface-1 px-2 py-[7px] text-[11.5px] text-text-2 hover:border-accent hover:text-text-1 data-[active=true]:border-accent data-[active=true]:text-text-1"
+            data-active={theme.followSystem ? 'true' : 'false'}
+            title={theme.followSystem ? '正在跟随系统强调色，点击改用自定义强调色' : '跟随 Windows 系统强调色'}
+            aria-label="跟随系统强调色"
+            aria-pressed={theme.followSystem}
+            disabled={busy}
+            onClick={() => void setFollow(!theme.followSystem)}
+          >
+            <span className="settings-swatch grid h-[18px] w-[18px] flex-none place-items-center rounded-full border border-line-strong bg-surface-2 text-text-2">
+              <Monitor size={11} />
+            </span>
+            <span>跟随系统</span>
+            {theme.followSystem ? <Check size={12} /> : null}
+          </button>
         </div>
 
         <div className="settings-color-row flex flex-wrap items-center gap-2.5 border-t border-line py-[9px]">
@@ -419,7 +451,7 @@ export function AppearanceSettings() {
               type="color"
               value={accent}
               aria-label="自定义强调色"
-              onChange={(event) => preview(event.target.value)}
+              onChange={(event) => changeAccent(event.target.value)}
             />
           </label>
           <span className="settings-color-value font-mono text-[11.5px] text-text-3">{accent.toUpperCase()}</span>
@@ -438,7 +470,7 @@ export function AppearanceSettings() {
               step={0.005}
               value={parsed.l}
               onChange={(event) =>
-                preview(oklchToHex({ l: Number(event.target.value), c: parsed.c, h: parsed.h }))
+                changeAccent(oklchToHex({ l: Number(event.target.value), c: parsed.c, h: parsed.h }))
               }
             />
             <span className="settings-slider-value text-right text-[11.5px] text-text-3 tabular-nums">{parsed.l.toFixed(3)}</span>
@@ -452,7 +484,7 @@ export function AppearanceSettings() {
               step={0.002}
               value={parsed.c}
               onChange={(event) =>
-                preview(oklchToHex({ l: parsed.l, c: Number(event.target.value), h: parsed.h }))
+                changeAccent(oklchToHex({ l: parsed.l, c: Number(event.target.value), h: parsed.h }))
               }
             />
             <span className="settings-slider-value text-right text-[11.5px] text-text-3 tabular-nums">{parsed.c.toFixed(3)}</span>
@@ -466,7 +498,7 @@ export function AppearanceSettings() {
               step={1}
               value={parsed.h}
               onChange={(event) =>
-                preview(oklchToHex({ l: parsed.l, c: parsed.c, h: Number(event.target.value) }))
+                changeAccent(oklchToHex({ l: parsed.l, c: parsed.c, h: Number(event.target.value) }))
               }
             />
             <span className="settings-slider-value text-right text-[11.5px] text-text-3 tabular-nums">{parsed.h.toFixed(0)}°</span>
@@ -476,18 +508,6 @@ export function AppearanceSettings() {
         <div className="field-hint">
           {harmonized.gamutClamped ? '颜色超出 sRGB 色域，已自动夹回。' : '颜色在 sRGB 色域内。'}
           {harmonized.contrastAdjusted ? ' 为保证可读性，明度已微调。' : ''}
-        </div>
-      </SettingsCard>
-
-      <SettingsCard title="跟随系统" desc="开启后使用 Windows 系统强调色，忽略上面的自定义颜色。">
-        <Toggle
-          checked={theme.followSystem}
-          disabled={busy}
-          onChange={(enabled) => void setFollow(enabled)}
-          label="跟随系统强调色"
-        />
-        <div className="field-hint">
-          当前使用：{theme.followSystem ? 'Windows 系统强调色' : '自定义强调色'}。
         </div>
       </SettingsCard>
     </div>

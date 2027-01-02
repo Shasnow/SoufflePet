@@ -45,8 +45,11 @@ beforeEach(() => {
   useThemeStore.setState({ theme: makeTheme() })
   vi.mocked(invoke).mockReset()
   vi.mocked(invoke).mockImplementation(async (method: string, params?: unknown) => {
-    const input = (params ?? {}) as { kind?: string; fileName?: string; opacity?: number; blur?: number }
+    const input = (params ?? {}) as { kind?: string; fileName?: string; opacity?: number; blur?: number; accent?: string }
     switch (method) {
+      case 'settings.appearance.setAccent':
+        theme = { ...theme, accent: String(input.accent ?? theme.accent), followSystem: false }
+        return theme
       case 'settings.appearance.listBackgrounds':
         return { backgrounds: library.map((entry) => ({ ...entry })) }
       case 'settings.appearance.pickBackground': {
@@ -85,6 +88,19 @@ beforeEach(() => {
       default:
         return theme
     }
+  })
+})
+
+describe('AppearanceSettings 强调色', () => {
+  it('已移除手动应用按钮，自定义强调色改动后自动保存', async () => {
+    render(<AppearanceSettings />)
+    expect(screen.queryByRole('button', { name: '应用强调色' })).toBeNull()
+
+    fireEvent.change(screen.getByLabelText('自定义强调色'), { target: { value: '#123456' } })
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith('settings.appearance.setAccent', { accent: '#123456' })
+    })
   })
 })
 
